@@ -31,25 +31,27 @@ import { CoachingTab } from "./coaching-tab";
 import type { OpenIssueRequest } from "./cleaner-expanded";
 import { LaundryTeamSection } from "./laundry-team-section";
 import { RegisterTab, type RegisterSharedFilters } from "./register-tab";
+import { NeedsReviewTab } from "./needs-review-tab";
 
-const MANAGER_TABS: readonly QualityTab[] = ["review", "issues", "register", "cleaners", "inspectors", "categories", "coaching"];
+const MANAGER_TABS: readonly QualityTab[] = ["review", "needs-review", "issues", "register", "cleaners", "inspectors", "categories", "coaching"];
 const INSPECTOR_TABS: readonly QualityTab[] = ["issues"];
 /** A manager whose packs refuse the coaching endpoints never gets a blank tab. */
 const MANAGER_TABS_WITHOUT_COACHING: readonly QualityTab[] = MANAGER_TABS.filter((tab) => tab !== "coaching");
 
 type OpenDetail = { issue: QualityIssueRow; action: IssueActionKey | null };
 
-/** "All issues" sits after Issues, only where the pilot is on for this person. */
-function withRegister(tabs: readonly QualityTab[], visible: boolean): readonly QualityTab[] {
-  return visible ? tabs : tabs.filter((tab) => tab !== "register");
+/** "All issues" sits after Issues and "Needs review" after Review queue, each only where its pilot is on. */
+function withPilotTabs(tabs: readonly QualityTab[], visible: { register: boolean; needsReview: boolean }): readonly QualityTab[] {
+  return tabs.filter((tab) => (tab === "register" ? visible.register : tab === "needs-review" ? visible.needsReview : true));
 }
 
 export function QualityHub({ context }: { context: HubContext }) {
   const coaching = context.coaching ?? { visible: true, canManage: context.canManage, fullPageLink: true };
   const registerVisible = !context.inspectorView && context.register?.visible === true;
+  const needsReviewVisible = !context.inspectorView && context.needsReview?.visible === true;
   const tabs = React.useMemo(
-    () => withRegister(context.inspectorView ? INSPECTOR_TABS : coaching.visible ? MANAGER_TABS : MANAGER_TABS_WITHOUT_COACHING, registerVisible),
-    [context.inspectorView, coaching.visible, registerVisible],
+    () => withPilotTabs(context.inspectorView ? INSPECTOR_TABS : coaching.visible ? MANAGER_TABS : MANAGER_TABS_WITHOUT_COACHING, { register: registerVisible, needsReview: needsReviewVisible }),
+    [context.inspectorView, coaching.visible, registerVisible, needsReviewVisible],
   );
   const defaultTab: QualityTab = context.inspectorView ? "issues" : "cleaners";
   const { state, update, hrefForTab } = useHubState(tabs, defaultTab);
@@ -98,6 +100,8 @@ export function QualityHub({ context }: { context: HubContext }) {
     : {};
   const exportParams = new URLSearchParams(issueQuery);
   const onRegister = state.tab === "register";
+  // The register and Needs review carry their own filters and figures.
+  const ownFilters = onRegister || state.tab === "needs-review";
   const onRegisterShared = React.useCallback((patch: Partial<RegisterSharedFilters>) => update({ filters: patch }), [update]);
 
   return (
@@ -108,7 +112,7 @@ export function QualityHub({ context }: { context: HubContext }) {
         actions={
           <>
             <PeriodControl period={state.period} onChange={(period) => update({ period })} />
-            {onRegister ? null : (
+            {ownFilters ? null : (
             <EButton asChild size="sm" variant="outline">
               <a href={`/api/admin/quality/issues/export?${exportParams.toString()}`} download title="Download the issues for this period and these filters as CSV">
                 <Download aria-hidden className="h-3.5 w-3.5" /> Export
@@ -119,11 +123,11 @@ export function QualityHub({ context }: { context: HubContext }) {
         }
       />
 
-      {context.inspectorView || onRegister ? null : <QualityStatCards summary={summary.data} loading={summary.loading} error={summary.error} />}
+      {context.inspectorView || ownFilters ? null : <QualityStatCards summary={summary.data} loading={summary.loading} error={summary.error} />}
 
       <QualityTabs tabs={tabs} active={state.tab} counts={counts} hrefFor={(tab) => hrefForTab(tab)} />
 
-      {onRegister ? null : (
+      {ownFilters ? null : (
       <SharedFilters
         filters={state.filters}
         options={options.data}
@@ -149,6 +153,17 @@ export function QualityHub({ context }: { context: HubContext }) {
               hrefForTab={hrefForTab}
               onSort={onSort}
               onOpenIssue={openIssueRequest}
+              onChanged={onChanged}
+            />
+          ) : null}
+          {state.tab === "needs-review" && needsReviewVisible ? (
+            <NeedsReviewTab
+              period={state.period}
+              shared={{ q: state.filters.q, propertyId: state.filters.propertyId, cleanerId: state.filters.cleanerId }}
+              page={state.page}
+              timeZone={context.timeZone}
+              refreshToken={refreshToken}
+              onPage={onPage}
               onChanged={onChanged}
             />
           ) : null}

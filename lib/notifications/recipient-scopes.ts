@@ -6,6 +6,9 @@ import { propertyIsVisibleToLaundry } from "@/lib/laundry/teams";
 import { EMPTY_OPS_POLICY, isOpsSubject, opsPolicySchema, resolveOpsLevels } from "@/lib/rbac/ops-policy";
 import { evaluateCapability } from "@/lib/rbac/access-evaluator";
 import { isAgentWriteScopeKey, agentWriteScope } from "@/lib/agents/write-scopes";
+import { OPEN_RECTIFICATION_STATUSES } from "@/lib/quality/types";
+
+const OPEN_FIX_STATUSES: readonly string[] = OPEN_RECTIFICATION_STATUSES;
 
 /** The AppSetting key of the operations policy (same as lib/rbac/ops-access.ts, which needs request headers). */
 const OPS_POLICY_SETTING_KEY = "ops_feature_permissions_v1";
@@ -84,11 +87,20 @@ const OPS_POLICY_SETTING_KEY = "ops_feature_permissions_v1";
  *   active CLEANER or QA_INSPECTOR who submitted that invoice (its cleanerId),
  *   for the office's amendment notice. A deleted invoice is skipped.
  *
+ * - QA_ISSUE_CLEANER (id = QA issue id, 2026-11-28): the active CLEANER who is
+ *   the issue's cleaner, while a fix is still owed (an issue fixed before
+ *   dispatch is skipped). Used for the QA 48-hour clock reminders.
+ *
+ * - QA_ISSUE_OFFICE (id = QA issue id, 2026-11-28): the office people who may
+ *   see quality: an active ADMIN, or an active OPS_MANAGER whose pack gives
+ *   the quality feature at least "read" (re-read each time), while a fix is
+ *   still owed.
+ *
  * In every scope the role recorded in the envelope must still be the
  * recipient's role: a role change between queueing and dispatch skips the
  * delivery instead of disclosing to a different kind of account.
  */
-export const RECIPIENT_SCOPE_TYPES = ["JOB_ASSIGNED_CLEANER", "LAUNDRY_TASK_CLEANER", "LAUNDRY_TASK_SUPPLIER_TEAM", "STAFF_MEMBER", "JOB_CLIENT_CONTACT", "LOST_ITEM_PROPERTY_CLIENT", "URGENT_STOCK_PURCHASE_ASK", "URGENT_STOCK_OFFICE", "JOB_OFFICE", "AGENT_ACTION_APPROVER", "ACCOUNT_HOLDER", "MAINTENANCE_ITEM_CLIENT", "MAINTENANCE_OFFICE", "LOST_ITEM_OFFICE", "CLEANER_INVOICE_PAYEE"] as const;
+export const RECIPIENT_SCOPE_TYPES = ["JOB_ASSIGNED_CLEANER", "LAUNDRY_TASK_CLEANER", "LAUNDRY_TASK_SUPPLIER_TEAM", "STAFF_MEMBER", "JOB_CLIENT_CONTACT", "LOST_ITEM_PROPERTY_CLIENT", "URGENT_STOCK_PURCHASE_ASK", "URGENT_STOCK_OFFICE", "JOB_OFFICE", "AGENT_ACTION_APPROVER", "ACCOUNT_HOLDER", "MAINTENANCE_ITEM_CLIENT", "MAINTENANCE_OFFICE", "LOST_ITEM_OFFICE", "CLEANER_INVOICE_PAYEE", "QA_ISSUE_CLEANER", "QA_ISSUE_OFFICE"] as const;
 export type RecipientScopeType = (typeof RECIPIENT_SCOPE_TYPES)[number];
 
 export { STAFF_MESSAGE_ROLES };
@@ -97,7 +109,7 @@ export type RecipientAuthorization =
   | { ok: true; role: Role }
   | { ok: false; errorCode: "recipient_unavailable" | "recipient_not_in_scope" | "unsupported_recipient_scope" };
 
-type ScopeReader = Pick<Prisma.TransactionClient, "user" | "jobAssignment" | "laundryTask" | "job"> & Partial<Pick<Prisma.TransactionClient, "lostFoundItem" | "property" | "urgentStockPurchaseAsk" | "appSetting" | "agentActionRequest" | "propertyMaintenanceItem" | "cleanerInvoiceSubmission">>;
+type ScopeReader = Pick<Prisma.TransactionClient, "user" | "jobAssignment" | "laundryTask" | "job"> & Partial<Pick<Prisma.TransactionClient, "lostFoundItem" | "property" | "urgentStockPurchaseAsk" | "appSetting" | "agentActionRequest" | "propertyMaintenanceItem" | "cleanerInvoiceSubmission" | "qaIssue">>;
 type Recipient = NotificationEnvelope["recipient"];
 
 export function isSupportedEntityScope(type: string): type is RecipientScopeType {
@@ -110,6 +122,14 @@ async function activeAssignment(reader: ScopeReader, jobId: string, userId: stri
     select: { id: true },
   });
   return Boolean(assignment);
+}
+
+/** The QA issue's cleaner while a fix is still owed, or null (fixed, missing or unreadable). */
+async function openQaIssueCleanerId(reader: ScopeReader, issueId: string): Promise<string | null | undefined> {
+  if (!reader.qaIssue) return undefined;
+  const issue = await reader.qaIssue.findUnique({ where: { id: issueId }, select: { cleanerId: true, rectificationStatus: true } });
+  if (!issue || !OPEN_FIX_STATUSES.includes(issue.rectificationStatus)) return undefined;
+  return issue.cleanerId;
 }
 
 async function jobClientId(reader: ScopeReader, jobId: string) {
@@ -140,7 +160,7 @@ export async function urgentStockOfficeRecipientAllowed(reader: ScopeReader, use
  * operations feature? ADMIN always; an operations manager by that feature of
  * their pack (read or manage). Fails closed when the policy cannot be read.
  */
-export async function officeFeatureRecipientAllowed(reader: ScopeReader, user: { id: string; role: Role }, feature: "inventory" | "jobs" | "maintenance" | "lost-found"): Promise<boolean> {
+export async function officeFeatureRecipientAllowed(reader: ScopeReader, user: { id: string; role: Role }, feature: "inventory" | "jobs" | "maintenance" | "lost-found" | "quality"): Promise<boolean> {
   if (user.role === "ADMIN") return true;
   if (user.role !== "OPS_MANAGER" || !reader.appSetting) return false;
   const account = await reader.user.findUnique({ where: { id: user.id }, select: { extraRoles: { select: { role: true } } } });
@@ -249,6 +269,14 @@ export async function authorizeEntityRecipient(reader: ScopeReader, recipient: R
       if ((user.role !== "CLEANER" && user.role !== "QA_INSPECTOR") || !reader.cleanerInvoiceSubmission) return { ok: false, errorCode: "recipient_not_in_scope" };
       const submission = await reader.cleanerInvoiceSubmission.findUnique({ where: { id: scope.id }, select: { cleanerId: true } });
       return submission && submission.cleanerId === user.id ? { ok: true, role: user.role } : { ok: false, errorCode: "recipient_not_in_scope" };
+    }
+    case "QA_ISSUE_CLEANER": {
+      if (user.role !== "CLEANER") return { ok: false, errorCode: "recipient_not_in_scope" };
+      return (await openQaIssueCleanerId(reader, scope.id)) === user.id ? { ok: true, role: user.role } : { ok: false, errorCode: "recipient_not_in_scope" };
+    }
+    case "QA_ISSUE_OFFICE": {
+      if ((await openQaIssueCleanerId(reader, scope.id)) === undefined) return { ok: false, errorCode: "recipient_not_in_scope" };
+      return (await officeFeatureRecipientAllowed(reader, user, "quality")) ? { ok: true, role: user.role } : { ok: false, errorCode: "recipient_not_in_scope" };
     }
     case "LOST_ITEM_OFFICE": {
       if (!reader.lostFoundItem) return { ok: false, errorCode: "recipient_not_in_scope" };

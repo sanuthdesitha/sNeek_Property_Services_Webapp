@@ -60,7 +60,7 @@ function extForMime(mime: string | undefined): string {
  * watermark. Audio is mixed in from the camera stream's audio track. Auto-stops
  * at maxDurationSec.
  *
- * Falls back to <input type="file" accept="video/*" capture> when getUserMedia
+ * Falls back to <input type="file" accept="video/*"> (gallery, other apps or recording) when getUserMedia
  * or MediaRecorder is unavailable.
  */
 export function VideoRecorder({
@@ -374,11 +374,13 @@ export function VideoRecorder({
           <Upload className="mr-2 size-4" />
           Upload
         </Button>
+        {/* No `capture`: on a phone that would open the camera only. Without it
+            the picker offers the gallery, other camera apps and recording
+            (owner rule 2026-11-28: videos from anywhere are allowed). */}
         <input
           ref={fallbackInputRef}
           type="file"
           accept="video/*"
-          capture="environment"
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];

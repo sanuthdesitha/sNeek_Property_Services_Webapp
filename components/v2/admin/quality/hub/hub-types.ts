@@ -77,6 +77,11 @@ export type HubContext = {
    * for this person. Absent or not visible = the hub exactly as before.
    */
   register?: { visible: boolean; canLog: boolean };
+  /**
+   * The "Needs review" tab (pilot "Review flags and Needs review list"),
+   * decided on the server. Absent or not visible = the hub exactly as before.
+   */
+  needsReview?: { visible: boolean };
 };
 
 export type CoachingAccess = {
