@@ -388,6 +388,16 @@ export const SETTINGS_DESTINATIONS = [
     href: "/v2/admin/settings/reminder-rules",
   },
   {
+    // Review flags (pilot "Review flags and Needs review list", 2026-11-28).
+    // Operations managers view with the Quality settings pack; administrators change.
+    key: "review-flags",
+    label: "Review flags",
+    description: "When a submitted job is flagged for the Needs review list: much shorter than expected, photos taken in a few minutes, the random sample, and the bedroom and bathroom estimate.",
+    group: "quality",
+    adminOnly: false,
+    href: "/v2/admin/settings/review-flags",
+  },
+  {
     // Pilot features (2026-11-28): new behaviours switched off / on / for a
     // few people or properties. Operations managers view; administrators change.
     key: "pilot-features",

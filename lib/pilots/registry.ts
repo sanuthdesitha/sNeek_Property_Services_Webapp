@@ -86,10 +86,10 @@ export const PILOTS: readonly PilotDefinition[] = [
   {
     key: "review-flags",
     name: "Review flags and Needs review list",
-    description: "Submitted jobs much shorter than expected, check-in location reasons and office overrides are flagged into a Needs review list with a random sample.",
-    affects: "The office (Quality).",
-    whenOff: "No new flags are made; flags already recorded stay readable.",
-    built: false,
+    description: "Quality gets a \"Needs review\" tab: submitted jobs much shorter than expected, photos all taken in a few minutes, check-in location reasons, office overrides, photo integrity and AI flags, plus a random 1 in 5 of the rest. The office marks each reviewed or raises a QA issue. Thresholds: Settings › Review flags. Cleaners see nothing; nothing blocks or changes pay.",
+    affects: "The office: administrators and operations managers with the Quality pack. On for selected people or properties: only their submissions are listed.",
+    whenOff: "The tab is hidden, nothing is worked out and its route refuses. Review decisions and QA issues already recorded stay.",
+    built: true,
   },
   {
     key: "qa-fix-reminders",

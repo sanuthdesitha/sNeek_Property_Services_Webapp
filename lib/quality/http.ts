@@ -11,7 +11,8 @@ import type { IssueListFilters, QualityFilters } from "./types";
 export type HubQuery = { period: QualityPeriod; filters: QualityFilters };
 export type IssueHubQuery = { period: QualityPeriod; filters: IssueListFilters };
 
-function readPeriod(params: URLSearchParams, now: Date): QualityPeriod {
+/** The hub period from `period` / `from` / `to` (400 on a malformed value). */
+export function readPeriod(params: URLSearchParams, now: Date = new Date()): QualityPeriod {
   return resolveQualityPeriod(
     { period: readQueryValue(params, "period"), from: readQueryValue(params, "from"), to: readQueryValue(params, "to") },
     now,

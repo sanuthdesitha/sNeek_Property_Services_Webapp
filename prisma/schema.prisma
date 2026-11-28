@@ -6951,3 +6951,29 @@ model QaFixNotice {
   @@unique([qaIssueId, kind])
   @@index([createdAt])
 }
+
+/// "Needs review" (pilot "Review flags and Needs review list", 2026-11-28):
+/// the office's decision on one cleaner submission from the list. One row per
+/// submission, decided once. Flags themselves are worked out when the list is
+/// read (nothing is stored on the submission and nothing reaches the cleaner).
+model SubmissionReview {
+  id           String   @id @default(cuid())
+  submissionId String   @unique
+  jobId        String
+  /// REVIEWED or QA_ISSUE_RAISED.
+  outcome      String
+  /// The QA issue raised from the list, when outcome is QA_ISSUE_RAISED.
+  qaIssueId    String?
+  note         String?  @db.Text
+  /// What the row showed when it was decided (flags and sample), for the record.
+  shown        Json?
+  /// Actual actor and the role acted as.
+  reviewedById String
+  reviewedRole String
+  /// The client's key: a retry of the same request answers the first result.
+  requestKey   String?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([jobId])
+}
