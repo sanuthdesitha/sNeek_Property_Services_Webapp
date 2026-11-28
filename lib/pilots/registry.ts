@@ -94,10 +94,10 @@ export const PILOTS: readonly PilotDefinition[] = [
   {
     key: "qa-fix-reminders",
     name: "QA fix reminders",
-    description: "A reminder at 36 hours and an overdue alert at 48 hours for an open QA fix, to the cleaner and the office.",
-    affects: "Cleaners with open QA fixes; the office.",
-    whenOff: "No reminders are queued.",
-    built: false,
+    description: "When a QA issue's fix is still open 36 hours after the inspection, the cleaner and the office get one inbox reminder; past 48 hours, one overdue alert. Inbox only, once per issue. Closing a fix is unchanged (recorded in Quality).",
+    affects: "Cleaners with an open QA fix (inbox); the office: administrators and operations managers with the Quality pack (inbox).",
+    whenOff: "No reminders or alerts are queued from the next sweep. Notices already in inboxes stay. Issues that passed 36 or 48 hours before it was switched on get none.",
+    built: true,
   },
   {
     key: "issues-register",

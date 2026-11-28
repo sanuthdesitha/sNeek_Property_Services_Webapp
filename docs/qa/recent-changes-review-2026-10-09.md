@@ -2800,3 +2800,18 @@ Migration `20261128160000_reminder_suggestions` (additive: table `ReminderSugges
 - DB suites on a fresh disposable database (`--no-file-parallelism`): 79 files passed, 1 skipped; 480 tests passed, 1 skipped; database dropped.
 - TypeScript passed. Production build (`.next-prod`) passed (exit 0); generated service workers deleted, not committed.
 - `lib/scheduling-rules/**`, `mobile/`, `mobile-app/`, `sneek-nextgen/` unchanged. Nothing is emailed, texted or pushed by any part of item 9; clients and guests see nothing new.
+
+## Cleaner job flow v2 — 7. QA 48-hour clock (2026-11-28)
+
+Spec item 7 under the pilot "QA fix reminders" (flipped to built). Migration `20261128170000_qa_fix_notices` (additive: table `QaFixNotice`).
+
+**Found first (not changed):** a fix closes only through "Mark fixed" (`rectifyQaIssue`: single action or the hub's bulk action) by ADMIN, OPS_MANAGER or a QA inspector; cleaners cannot close one. An after photo is **optional** (single action) or absent (bulk). So "closes only when the office confirms the after photo" is not fully true; making the photo mandatory would change the bulk action and is left for the owner. Only reminders were added.
+
+**Added:** `lib/quality/fix-reminder-rules.ts` (pure: 36 h reminder while not overdue, 48 h overdue alert, nothing for a moment before the pilot's switch-on time, state from outcomes), `lib/quality/fix-reminders.ts` (sweep; pilot decided per issue at sweep time; claim row first; inbox only), worker job `qa-fix-reminders` (every 30 min) and its System health entry, recipient scopes `QA_ISSUE_CLEANER` / `QA_ISSUE_OFFICE`, notification type `job.qa_fix_reminder` with editable inbox wording (four parts).
+
+**Decisions made for the owner (pending confirmation):** inbox only, no phone push (no exact precedent for this audience); a notice that came due before the pilot was switched on is not sent; the 36 h reminder is skipped when the first sweep after it finds the issue already past 48 h; the office audience is every active ADMIN plus OPS_MANAGERs with the Quality pack (no per-person "QA owner" exists).
+
+- **Tests:** `tests/lib/qa-fix-reminder-rules.test.ts` (5: windows, fixed issues, switch-on bound and unknown, state never more than taken, wording parts and pilot built), `tests/db/qa-fix-reminders.test.ts` (6, PostgreSQL: pilot off/unsaved → nothing; 36 h once across sweeps then 48 h once, inbox only and no phone push, issue unchanged; past 48 h → only overdue; fixed / under 36 h / before switch-on → none; scoped pilot; ops manager without Quality not told and a deactivated cleaner recorded as skipped). Re-run green: notification catalog, wording, entity scope, system health, worker registration/startup, scheduler parity, pilot features.
+- **Migration:** `npx prisma migrate deploy` twice on a fresh disposable database and twice on `sneek_ui` (second run "No pending migrations to apply"); `prisma migrate diff --from-url … --to-schema-datamodel prisma/schema.prisma --exit-code` = 0 on both.
+- **Browser:** no screen changed (the pilot card text comes from the registry). Not inspected.
+

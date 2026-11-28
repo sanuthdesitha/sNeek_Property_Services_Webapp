@@ -6930,3 +6930,24 @@ model ReminderSuggestion {
   @@unique([rule, evidenceKey])
   @@index([status, createdAt])
 }
+
+/// QA 48-hour clock (pilot "QA fix reminders", 2026-11-28): one row per QA
+/// issue and notice (36 h reminder, 48 h overdue alert), written before any
+/// notice is queued so each is sent once per issue across sweeps and restarts.
+/// `state` records what the pipeline took, never more: CLAIMED (sending),
+/// IN_INBOX (an inbox row exists for at least one person), QUEUED (queued for
+/// delivery, not yet in an inbox) or NOT_QUEUED (nobody could receive it).
+model QaFixNotice {
+  id        String   @id @default(cuid())
+  qaIssueId String
+  /// REMINDER_36H or OVERDUE_48H.
+  kind      String
+  state     String   @default("CLAIMED")
+  /// Per person and audience: { userId, audience, state, errorCode }.
+  outcomes  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([qaIssueId, kind])
+  @@index([createdAt])
+}
