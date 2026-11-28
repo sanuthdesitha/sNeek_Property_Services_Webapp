@@ -366,5 +366,23 @@ export const JOB_NOTIFICATION_TYPES: NotificationTypeEntry[] = [
     producers: ["lib/jobs/attendance-notice.ts"],
     notes: "Explicit transports: the inbox row plus the approvals phone push, as the cleaner's other requests to the office. Never email or SMS, and never to the client. The notice changes nothing on the job: the office reassigns or reschedules through the existing job flows.",
   },
+  {
+    key: "job.qa_fix_reminder",
+    name: "QA fix reminders (36 h and 48 h)",
+    group: "Cleaners",
+    trigger: "A QA issue's fix is still owed 36 hours after the inspection raised it (reminder), and again past 48 hours (overdue). Only where the pilot \"QA fix reminders\" is on for the issue's cleaner or property.",
+    audience: "The issue's cleaner (scope QA_ISSUE_CLEANER) and the office: active administrators, and operations managers whose pack gives Quality at least read (scope QA_ISSUE_OFFICE). Both re-checked when queued and at dispatch; an issue fixed meanwhile is skipped.",
+    audienceKeys: ["CLEANER", "STAFF_ADMIN"],
+    initiator: "SCHEDULED",
+    transports: ["INBOX"],
+    defaultTransports: ["INBOX"],
+    path: "PIPELINE",
+    eventKeys: ["qa_fix.reminder_36h", "qa_fix.overdue_48h"],
+    switches: [{ kind: "TYPE_CONTROL" }],
+    template: { kind: "NONE" },
+    preferences: "RESPECTS",
+    producers: ["lib/quality/fix-reminders.ts"],
+    notes: "Inbox row only, chosen explicitly: never email, SMS or a device push (no phone-push precedent for this audience and subject). Each notice once per issue (QaFixNotice claim row, worker job qa-fix-reminders). The record says what the pipeline took (in an inbox, queued, or not queued), never \"sent\". Never to clients.",
+  },
 
 ];

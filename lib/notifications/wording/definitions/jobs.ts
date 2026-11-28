@@ -15,6 +15,7 @@ import { DECISIONS_WORDING } from "./decisions";
 import { UNUSED_CHECK_WORDING } from "./unused-check";
 import { EVIDENCE_OVERRIDE_WORDING } from "./evidence-override";
 import { ATTENDANCE_NOTICE_WORDING } from "./attendance-notice";
+import { QA_FIX_REMINDER_WORDING } from "./qa-fix-reminder";
 
 const MANUAL_REMINDER_EMAIL = `
               <p>Hi {{recipientName}},</p>
@@ -148,4 +149,5 @@ export const JOB_WORDING: readonly TypeWordingDefinition[] = [
   UNUSED_CHECK_WORDING,
   EVIDENCE_OVERRIDE_WORDING,
   ATTENDANCE_NOTICE_WORDING,
+  QA_FIX_REMINDER_WORDING,
 ];
