@@ -7,6 +7,7 @@ import { qualityHubAccess } from "@/lib/quality/hub-access";
 import { QualityHub } from "@/components/v2/admin/quality/hub/quality-hub";
 import { isPilotOn } from "@/lib/pilots/state";
 import { registerCanLog } from "@/lib/quality/register/access";
+import { reviewFlagsSetting } from "@/lib/quality/review/access";
 
 export const metadata = { title: "Quality · Estate admin" };
 export const dynamic = "force-dynamic";
@@ -28,6 +29,9 @@ export const dynamic = "force-dynamic";
  * Laundry statistics shows only when the laundry pack allows that page.
  * "All issues" (pilot "All issues register") shows for ADMIN and OPS_MANAGER
  * where the pilot is on for them; its route re-checks everything.
+ * "Needs review" (pilot "Review flags and Needs review list") shows for ADMIN
+ * and OPS_MANAGER (Quality pack) while that pilot is not Off; its route
+ * re-checks the role, pack and pilot on every call.
  */
 export default async function AdminQualityPage() {
   const session = await requireRole([Role.ADMIN, Role.OPS_MANAGER, Role.QA_INSPECTOR]);
@@ -40,6 +44,8 @@ export default async function AdminQualityPage() {
   const deduction = settings?.accountability.scoring.falseConfirmationExtraDeduction;
   // "All issues" (pilot "All issues register"): off = the hub exactly as before.
   const registerVisible = isManager && (await isPilotOn("issues-register", { userId: session.user.id }));
+  // "Needs review" (pilot "Review flags and Needs review list"): off = no tab and nothing computed.
+  const needsReviewVisible = isManager && (await reviewFlagsSetting()) !== null;
 
   return (
     <QualityHub
@@ -53,6 +59,7 @@ export default async function AdminQualityPage() {
         falseConfirmationDeduction: typeof deduction === "number" ? deduction : null,
         laundryStatsLink: isManager && (!levels || canUseOpsPath(levels, "/v2/admin/laundry/stats")),
         register: { visible: registerVisible, canLog: registerVisible && !session.impersonation && registerCanLog(levels) },
+        needsReview: { visible: needsReviewVisible },
       }}
     />
   );

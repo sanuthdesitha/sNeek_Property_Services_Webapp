@@ -47,15 +47,7 @@ export async function perceptualHash(bytes: Buffer): Promise<string> {
 }
 
 /** Number of differing bits between two 64-bit hex hashes. */
-export function hammingDistance(a: string, b: string): number {
-  if (a.length !== b.length) return Number.POSITIVE_INFINITY;
-  let count = 0;
-  for (let index = 0; index < a.length; index++) {
-    let nibble = parseInt(a[index], 16) ^ parseInt(b[index], 16);
-    while (nibble) { count += nibble & 1; nibble >>= 1; }
-  }
-  return count;
-}
+export { hammingDistance } from "./photo-integrity-rules";
 
 type ExifTime = { local: string; offset: string | null };
 
