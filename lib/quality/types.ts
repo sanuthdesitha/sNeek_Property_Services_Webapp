@@ -7,11 +7,13 @@
  * QA issue register already used; they are not new rules.
  */
 
-export const QUALITY_TABS = ["review", "issues", "register", "cleaners", "inspectors", "categories", "coaching"] as const;
+export const QUALITY_TABS = ["review", "needs-review", "issues", "register", "cleaners", "inspectors", "categories", "coaching"] as const;
 export type QualityTab = (typeof QUALITY_TABS)[number];
 
 export const QUALITY_TAB_LABEL: Record<QualityTab, string> = {
   review: "Review queue",
+  /** Needs review (pilot "Review flags and Needs review list"): shown only where the pilot is on. */
+  "needs-review": "Needs review",
   issues: "Issues",
   /** All issues register (pilot "All issues register"): shown only where the pilot is on. */
   register: "All issues",

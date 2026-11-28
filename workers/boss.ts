@@ -341,6 +341,19 @@ async function main() {
     }));
   }
 
+  // QA 48-hour clock (pilot "QA fix reminders", 2026-11-28): one inbox
+  // reminder at 36 h and one overdue alert at 48 h per open QA fix, to the
+  // cleaner and the office. The pilot is decided inside the sweep; off = no reads.
+  if (jobEnabled("qa-fix-reminders")) {
+    await boss.schedule("qa-fix-reminders", "*/30 * * * *", {}, { tz: TZ });
+    await boss.work("qa-fix-reminders", safeHandler("qa-fix-reminders", async () => {
+      const { sweepQaFixReminders } = await import("@/lib/quality/fix-reminders");
+      const result = await sweepQaFixReminders();
+      if (result.notices || result.failed) logger.info(result, "[qa-fix-reminders] done");
+      if (result.failed) throw new Error(`${result.failed} QA fix notice(s) could not be queued; the next run retries them`);
+    }));
+  }
+
   // Agent requests nobody decided within their time (24 h) become EXPIRED.
   if (jobEnabled("agent-request-expiry")) {
     await boss.schedule("agent-request-expiry", "10 * * * *", {}, { tz: TZ });

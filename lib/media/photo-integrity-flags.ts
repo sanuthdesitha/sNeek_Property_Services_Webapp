@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { hammingDistance } from "./photo-integrity";
+import { CLOCK_GRACE_MINUTES, REUSE_NEAR_BITS, SAME_JOB_NEAR_BITS, hammingDistance } from "./photo-integrity-rules";
 
 /**
  * Flags for a person (QA and office only, never clients): facts that may
@@ -8,12 +8,7 @@ import { hammingDistance } from "./photo-integrity";
  * recorded"; they never count as a clean result.
  */
 
-/** Within one job: this many differing bits (of 64) or fewer reads as "looks the same". */
-export const SAME_JOB_NEAR_BITS = 2;
-/** Across jobs at one property the same spot is photographed every clean, so only near-identical images are flagged. */
-export const REUSE_NEAR_BITS = 2;
-/** Grace around the job's clock times for the capture-time comparison. */
-export const CLOCK_GRACE_MINUTES = 30;
+export { CLOCK_GRACE_MINUTES, REUSE_NEAR_BITS, SAME_JOB_NEAR_BITS };
 
 export type IntegrityFlagKind = "duplicate_in_job" | "near_duplicate_in_job" | "reused_from_earlier_job" | "outside_clock_window";
 

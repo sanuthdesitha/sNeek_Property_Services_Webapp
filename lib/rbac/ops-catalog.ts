@@ -476,6 +476,8 @@ const SETTINGS_TABS: Record<string, OpsFeature | "owner"> = {
   pilots: "settings",
   // Property reminder rules (2026-11-28): operations managers view with Settings; only administrators switch.
   "reminder-rules": "settings",
+  // Review flag thresholds (2026-11-28): operations managers view with Quality settings; only administrators change.
+  "review-flags": "quality-settings",
   "property-form": "property-form",
   safeguards: "quality-settings",
   accountability: "quality-settings",
