@@ -139,7 +139,7 @@ export const TEST_AS_RULES: readonly TestAsRule[] = [
   },
   {
     key: "decisions",
-    label: "Raise QA issues, reset someone's PIN, answer the office, re-confirm a changed job briefing, ask the office about a property that looks unused or about photos that cannot be taken, say they can't attend or are running late",
+    label: "Raise QA issues, reset someone's PIN, answer the office, re-confirm a changed job briefing, ask the office about a property that looks unused or about photos that cannot be taken, say they can't attend or are running late, confirm a property reminder",
     viewOnly: REFUSED,
     full: REFUSED,
     how: "These are the reviewer's or partner's own acts; the routes refuse while testing.",
@@ -161,6 +161,8 @@ export const TEST_AS_RULES: readonly TestAsRule[] = [
       route("cleaner/jobs/[id]/evidence-override"),
       // "I can't attend" / "Running late" is the cleaner's own statement to the office.
       route("cleaner/jobs/[id]/attendance-notice"),
+      // "Done" on a property reminder is the cleaner's own confirmation on the job.
+      route("cleaner/jobs/[id]/reminders/ack"),
     ],
   },
   {
