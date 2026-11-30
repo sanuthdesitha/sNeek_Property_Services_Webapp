@@ -24,6 +24,16 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.11.30-cleaning-focus",
+    date: "2026-11-30",
+    author: "Cleaning focus (pilot)",
+    items: [
+      { change: "Pilot Cleaning focus: Today shows This fortnight's focus (or This week's focus) while a focus period is active.", covered: { tourKey: "cleaner.today", version: 3, stepIds: ["focus"] } },
+      { change: "Pilot Cleaning focus: a popup with the focus when a job in the period opens (Got it), and Focus proof in Wrap up (photos, or Not possible at this property with a reason); submitting waits for it when proof is required.", noVisibleChange: "Only on the real job page with the pilot on; the practice job (the toured page) has no pilots and is unchanged." },
+      { change: "Settings › Cleaners & quality › Cleaning focus: plan focus periods, see each period's jobs with proof, not possible and missing; the admin job page shows the job's focus proof.", noVisibleChange: "A new settings page and an admin job page panel, neither of which has a tour; the Settings hub list gains one row." },
+    ],
+  },
+  {
     release: "2026.11.28-cleaner-job-flow-v2",
     date: "2026-11-28",
     author: "Cleaner job flow v2 (pilots)",

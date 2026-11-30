@@ -25,6 +25,7 @@ export const PILOT_KEYS = [
   "review-flags",
   "qa-fix-reminders",
   "issues-register",
+  "cleaning-focus",
 ] as const;
 
 export type PilotKey = (typeof PILOT_KEYS)[number];
@@ -105,6 +106,14 @@ export const PILOTS: readonly PilotDefinition[] = [
     description: "Quality gets an \"All issues\" tab: QA issues, client complaints, cleaner reports, damage, maintenance, stock and automatic flags in one list with filters, figures and CSV, \"Log an issue\" for a complaint by hand, and \"Issue history\" on property and cleaner pages.",
     affects: "The office (ADMIN and operations managers with the Quality pack).",
     whenOff: "The tab and the history links are hidden and the register's routes refuse. Issues logged by hand stay as internal cases in Cases.",
+    built: true,
+  },
+  {
+    key: "cleaning-focus",
+    name: "Cleaning focus",
+    description: "The office sets one extra area to clean at every property for a week or two (Settings › Cleaning focus). Cleaners see it on Today, as a popup when they open a job in the period, and add a proof photo (or say why it is not possible) in Wrap up before submitting.",
+    affects: "Cleaners with jobs in a focus period; the office (proof on the job page and per period).",
+    whenOff: "No card, popup or proof area, and submitting never waits for focus proof. Focus periods stay in Settings and can still be planned; proof already added stays on the job.",
     built: true,
   },
 ];

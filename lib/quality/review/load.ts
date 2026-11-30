@@ -21,6 +21,7 @@ import {
   integrityFlags,
   locationFlags,
   overrideFlag,
+  focusNotPossibleFlag,
   photoBurst,
   timeCheck,
   timeCheckDetail,
@@ -104,16 +105,33 @@ function matchesQuery(row: ReviewRow, q: string): boolean {
   return [row.jobNumber, row.propertyName, ...row.cleaners.map((cleaner) => cleaner.name)].some((value) => value.toLowerCase().includes(needle));
 }
 
+/** Cleaning focus proofs marked "not possible" on these jobs. A failed read adds no flag (logged). */
+async function focusNotPossibleProofs(jobIds: string[]): Promise<Array<{ jobId: string; notPossibleReason: string | null; photoKeys: string[]; focus: { title: string } }>> {
+  if (jobIds.length === 0) return [];
+  try {
+    return await db.cleaningFocusProof.findMany({
+      where: { jobId: { in: jobIds }, notPossibleReason: { not: null } },
+      select: { jobId: true, notPossibleReason: true, photoKeys: true, focus: { select: { title: true } } },
+    });
+  } catch (error) {
+    console.error("[needs-review] cleaning focus proof could not be read", error);
+    return [];
+  }
+}
+
 /** Rows for the submissions read, flags worked out now. */
 async function buildRows(submissions: SubmissionFacts[], settings: Awaited<ReturnType<typeof loadReviewFlagSettings>>["settings"]): Promise<ReviewRow[]> {
   const ids = submissions.map((submission) => submission.id);
   const jobIds = Array.from(new Set(submissions.map((submission) => submission.jobId)));
-  const [segments, overrides, reused, reviews] = await Promise.all([
+  const [segments, overrides, reused, reviews, focusProofs] = await Promise.all([
     db.timeLog.findMany({ where: { jobId: { in: jobIds } }, select: { jobId: true, userId: true, startedAt: true, stoppedAt: true, startVerdict: true, startReasonCode: true, startNote: true } }),
     overridesFor(ids),
     reusedFiles(submissions),
     db.submissionReview.findMany({ where: { submissionId: { in: ids } } }),
+    // Cleaning focus "not possible" reasons on these jobs (a failed read adds no flag; logged).
+    focusNotPossibleProofs(jobIds),
   ]);
+  const focusByJob = new Map(focusProofs.map((proof) => [proof.jobId, { title: proof.focus.title, notPossibleReason: proof.notPossibleReason, photoCount: proof.photoKeys.length }] as const));
   const peopleIds = Array.from(new Set([...segments.map((segment) => segment.userId), ...reviews.map((review) => review.reviewedById)]));
   const people = peopleIds.length ? await db.user.findMany({ where: { id: { in: peopleIds } }, select: { id: true, name: true, email: true } }) : [];
   const names = new Map(people.map((person) => [person.id, personName(person)] as const));
@@ -139,6 +157,8 @@ async function buildRows(submissions: SubmissionFacts[], settings: Awaited<Retur
     if (location.unknown) unknowns.push(location.unknown);
     const override = overrideFlag({ __evidenceOverrides: overrides.get(submission.id) ?? null });
     if (override) flags.push(override);
+    const focus = focusNotPossibleFlag(focusByJob.get(submission.jobId));
+    if (focus) flags.push(focus);
     const integrity = integrityFlags(photos, reused.get(submission.id) ?? new Set(), jobSegments);
     flags.push(...integrity.flags);
     if (integrity.unknown) unknowns.push(integrity.unknown);

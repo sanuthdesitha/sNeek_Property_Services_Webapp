@@ -398,6 +398,17 @@ export const SETTINGS_DESTINATIONS = [
     href: "/v2/admin/settings/review-flags",
   },
   {
+    // Cleaning focus (pilot "Cleaning focus", 2026-11-30): one extra area at
+    // every property for a week or two. Operations managers view and manage
+    // with the Quality settings pack.
+    key: "cleaning-focus",
+    label: "Cleaning focus",
+    description: "One extra area to clean at every property for a week or two, rotated so untouched areas get done: shown to cleaners on Today and on each job, with proof in Wrap up.",
+    group: "quality",
+    adminOnly: false,
+    href: "/v2/admin/settings/cleaning-focus",
+  },
+  {
     // Pilot features (2026-11-28): new behaviours switched off / on / for a
     // few people or properties. Operations managers view; administrators change.
     key: "pilot-features",

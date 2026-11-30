@@ -18,6 +18,7 @@ import { JobDetailManage, TaskRequestReviews } from "../job-detail-reviews";
 import { QuickQaReview } from "../quick-qa-review";
 import { AccessMediaGallery } from "../submission-review";
 import { TaskEvidence } from "../task-evidence";
+import { CleaningFocusPanel } from "../cleaning-focus-panel";
 import { JobDisclosure } from "./job-disclosure";
 import { titleCase, type JobPageData } from "./job-page-data";
 import { Muted, StageSection, StageShell } from "./stage-shell";
@@ -98,6 +99,8 @@ export function StageSubmission({ data, stage, collapsed }: { data: JobPageData;
       ) : (
         <Muted>The cleaner has not submitted a job form yet.</Muted>
       )}
+      {/* Cleaning focus (pilot "Cleaning focus"): shows only when a focus covers this job. */}
+      <CleaningFocusPanel jobId={job.id} />
       <PhotoReviewPanel jobId={job.id} />
       <StageSection title="Task requests" aside={pendingTasks > 0 ? <EBadge tone="warning" soft>{pendingTasks} pending</EBadge> : null}>
         <TaskRequestReviews jobId={job.id} tasks={data.taskRows} />
