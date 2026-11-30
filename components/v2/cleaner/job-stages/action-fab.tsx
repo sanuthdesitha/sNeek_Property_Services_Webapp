@@ -209,7 +209,7 @@ function ActionBody({
     case "damage":
       return <DamageReportForm jobId={jobId} onSubmitted={onDone} embedded />;
     case "maintenance":
-      return <ReportMaintenance jobId={jobId} onChanged={onDone} />;
+      return <ReportMaintenance key={jobId} jobId={jobId} onChanged={onDone} embedded />;
     case "pay":
       return <ExtraPayRequest jobId={jobId} onChanged={onDone} embedded />;
     case "continuation":

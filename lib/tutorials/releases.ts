@@ -24,6 +24,15 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.11.30-plus-menu-maintenance",
+    date: "2026-11-30",
+    author: "Job + menu fix",
+    items: [
+      { change: "Job + menu › Maintenance issue shows the report form in the menu itself; it used to open a second box that was cut off on a phone.", noVisibleChange: "A fix inside the + menu, which no tour step points at; the toured job controls are unchanged." },
+      { change: "Boxes and photo viewers opened from inside the job + menu (a lost item's timeline, a photo) now cover the whole screen instead of being cut off.", noVisibleChange: "A layout fix only; same controls, same wording." },
+    ],
+  },
+  {
     release: "2026.11.30-cleaning-focus",
     date: "2026-11-30",
     author: "Cleaning focus (pilot)",
