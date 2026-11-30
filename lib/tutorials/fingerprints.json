@@ -9,7 +9,15 @@
   },
   "welcome.cleaner": {
     "version": 1,
-    "fingerprint": "0aa21d058f53790f"
+    "fingerprint": "0aa21d058f53790f",
+    "noVisibleChange": [
+      {
+        "fingerprint": "39fa016ef56a4080",
+        "reason": "Today gained the cleaning focus card (pilot); the welcome steps do not point at Today's cards, and the Today tour v3 teaches it.",
+        "by": "Cleaning focus change",
+        "date": "2026-11-30"
+      }
+    ]
   },
   "welcome.client": {
     "version": 2,
@@ -68,8 +76,8 @@
     "fingerprint": "133ea8309b6d9dbe"
   },
   "cleaner.today": {
-    "version": 2,
-    "fingerprint": "4dcd86b9a5f83a4b"
+    "version": 3,
+    "fingerprint": "fbc9499a3466b148"
   },
   "cleaner.job.practice": {
     "version": 2,

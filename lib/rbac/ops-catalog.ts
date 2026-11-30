@@ -478,6 +478,8 @@ const SETTINGS_TABS: Record<string, OpsFeature | "owner"> = {
   "reminder-rules": "settings",
   // Review flag thresholds (2026-11-28): operations managers view with Quality settings; only administrators change.
   "review-flags": "quality-settings",
+  // Cleaning focus (2026-11-30): operations managers view and manage with Quality settings.
+  "cleaning-focus": "quality-settings",
   "property-form": "property-form",
   safeguards: "quality-settings",
   accountability: "quality-settings",

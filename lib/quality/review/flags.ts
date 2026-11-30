@@ -50,7 +50,7 @@ export type TimeCheck =
   | { state: "short" | "ok"; onSiteMinutes: number; expectedMinutes: number; cleaners: number; source: ExpectedSource; sharePercent: number }
   | { state: "unknown"; onSiteMinutes: number | null; expectedMinutes: number | null; cleaners: number; source: ExpectedSource | null; reason: string };
 
-export type ReviewFlagKind = "time_short" | "photo_burst" | "location" | "override" | "duplicate_in_job" | "reused_from_earlier_job" | "outside_clock_window" | "ai_criteria";
+export type ReviewFlagKind = "time_short" | "photo_burst" | "location" | "override" | "duplicate_in_job" | "reused_from_earlier_job" | "outside_clock_window" | "ai_criteria" | "focus_not_possible";
 
 export type ReviewFlag = { kind: ReviewFlagKind; label: string; detail: string };
 export type ReviewUnknown = { kind: "time" | "photo_time" | "location" | "integrity" | "ai"; detail: string };
@@ -64,7 +64,15 @@ export const REVIEW_FLAG_LABEL: Record<ReviewFlagKind, string> = {
   reused_from_earlier_job: "Photo from an earlier clean",
   outside_clock_window: "Photo time outside the clock times",
   ai_criteria: "AI criteria",
+  focus_not_possible: "Focus proof: not possible",
 };
+
+/** Cleaning focus (pilot "Cleaning focus"): the cleaner said the focus was not possible at the property. */
+export function focusNotPossibleFlag(proof: { title: string; notPossibleReason: string | null; photoCount: number } | null | undefined): ReviewFlag | null {
+  const reason = proof?.notPossibleReason?.trim();
+  if (!proof || !reason || proof.photoCount > 0) return null;
+  return { kind: "focus_not_possible", label: REVIEW_FLAG_LABEL.focus_not_possible, detail: `"${proof.title}": ${reason.slice(0, 200)}` };
+}
 
 const MINUTE = 60_000;
 
