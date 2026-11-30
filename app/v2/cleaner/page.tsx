@@ -39,6 +39,9 @@ import {
 } from "@/components/v2/cleaner/today/today-cards";
 import { toneNoticeClass } from "@/components/v2/ui/tone-band";
 import { tourTarget } from "@/lib/tutorials/targets";
+import { cleanerDashboardFocus } from "@/lib/cleaning-focus/job";
+import { organisationTodayKey } from "@/lib/properties/reminders/load";
+import { CleaningFocusCard } from "@/components/v2/cleaner/today/cleaning-focus-card";
 
 export const metadata = { title: "Today · Estate cleaner" };
 export const dynamic = "force-dynamic";
@@ -75,6 +78,7 @@ async function getCleanerWeekJobs(userId: string, todayStart: Date, nextWeek: Da
         isRework: true,
         reworkPayAmount: true,
         internalNotes: true,
+        propertyId: true,
         assignments: { where: { removedAt: null }, select: { userId: true, payRate: true, responseStatus: true } },
         property: { select: { name: true, address: true, suburb: true, state: true, postcode: true, cleaningDurationMinutes: true } },
       },
@@ -178,6 +182,13 @@ export default async function CleanerTodayPage() {
   const weekCount = jobs.filter((job) => !isOffer(job) && job.scheduledDate >= todayStart && job.scheduledDate < nextWeek).length;
   const visibleAttention = (attentionResult ?? []).filter((item) => Number(item.count) > 0);
 
+  // Cleaning focus (pilot "Cleaning focus"): the period active today, for this
+  // cleaner or one of today's job properties; nothing when none applies.
+  const todayProperties = Array.from(new Map(todayJobs.map((job) => [job.propertyId, { id: job.propertyId, name: job.property.name }])).values());
+  const cleaningFocus = await organisationTodayKey()
+    .then((focusDayKey) => cleanerDashboardFocus(session.user.id, focusDayKey, todayProperties))
+    .catch(() => ({ status: "unavailable" as const }));
+
   const myDayRows: MyDayRow[] = todayJobs.map((job) => ({
     id: job.id,
     time: job.startTime ?? "TBC",
@@ -212,6 +223,13 @@ export default async function CleanerTodayPage() {
       <div {...tourTarget("cleaner.today.clock")} data-tour-busy={clock.kind === "clocked-in" ? "clock" : undefined}>
         <ClockStateCard state={clock} />
       </div>
+
+      {/* This week's or fortnight's cleaning focus: the one extra thing at every property. */}
+      {cleaningFocus.status !== "none" ? (
+        <div {...tourTarget("cleaner.today.focus")}>
+          <CleaningFocusCard focus={cleaningFocus} />
+        </div>
+      ) : null}
 
       {/* Today's brief before the jobs: reading it after the list is too late to plan the day. */}
       <DailyBriefing />
