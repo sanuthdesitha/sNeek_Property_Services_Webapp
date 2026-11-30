@@ -8,7 +8,8 @@ import { db } from "@/lib/db";
 import { OPEN_RECTIFICATION_STATUSES } from "@/lib/quality/types";
 import type { OpenQaIssueReminder, PropertyReminderSource } from "@/lib/properties/property-reminders";
 import { confirmedReminderKeys, loadReminderCandidates, organisationTodayKey } from "@/lib/properties/reminders/load";
-import { remindersForJob, unconfirmedRequired, type ReminderCandidate, type ReminderItem } from "@/lib/properties/reminders/model";
+import { planJobReminders, remindersForJob, unconfirmedRequired, type ReminderCandidate, type ReminderItem } from "@/lib/properties/reminders/model";
+import type { ReminderSchemaSection } from "@/lib/properties/reminders/sections";
 import { pilotApplies, type PilotState, type PilotSubject } from "./registry";
 import { isPilotOn, loadPilotState } from "./state";
 
@@ -126,8 +127,9 @@ type JobStartReader = { timeLog: { findFirst: (args: { where: { jobId: string };
 export type CleanerJobFlowSubject = { jobId: string; userId: string; propertyId: string | null };
 
 /**
- * "New cleaner job flow" (arrival video lock, room by room, submit blocker
- * with office override, hold while "Looks unused" is open) for this cleaner,
+ * "New cleaner job flow" (arrival video lock, free section navigation with
+ * what is still missing, submit blocker by section with office override,
+ * hold while "Looks unused" is open) for this cleaner,
  * property and job, decided now. A job whose first clock-in (anyone's) came
  * before the pilot was switched on — or its scope last changed — keeps the
  * previous flow to the end, so switching on mid-job never blocks it. The time
@@ -140,21 +142,43 @@ export async function cleanerJobFlowOn(database: JobStartReader, subject: Cleane
   return pilotApplies(state, "cleaner-job-flow", { userId: subject.userId, propertyId: subject.propertyId, jobStartedAt: first?.startedAt ?? null });
 }
 
+/** A must-confirm reminder still waiting for this cleaner's "Done"; `sectionId` for a room reminder. */
+export type UnconfirmedReminder = ReminderItem & { sectionId: string | null };
+
 /**
- * Must-confirm "before leaving" reminders this cleaner has not confirmed on
- * this job (pilot "Property reminders", decided at the time of the submit).
+ * Must-confirm reminders this cleaner has not confirmed on this job (pilot
+ * "Property reminders", decided at the time of the submit): every "before
+ * leaving" one, and — when the form's visible sections are given — every room
+ * one shown at the top of one of those sections (the same plan the job form
+ * payload draws, so a reminder the cleaner never saw never holds a submit).
  * Pilot off → none. A failed read is logged and gives none: a submit is never
  * held by a read that could not be made.
  */
-export async function unconfirmedLeavingReminders<T extends PropertyReminderSource>(property: T, subject: PilotSubject, jobId: string): Promise<ReminderItem[]> {
+export async function unconfirmedSubmitReminders<T extends PropertyReminderSource>(
+  property: T,
+  subject: PilotSubject,
+  jobId: string,
+  visibleSections: readonly ReminderSchemaSection[] = [],
+): Promise<UnconfirmedReminder[]> {
   try {
     const source = await reminderSource(property, subject, jobId);
-    const required = (source?.reminders ?? []).filter((item) => item.moment === "BEFORE_LEAVING" && item.mustConfirm);
+    const items = source?.reminders ?? [];
+    const leaving = items.filter((item) => item.moment === "BEFORE_LEAVING" && item.mustConfirm).map((item) => ({ ...item, sectionId: null }));
+    const rooms = planJobReminders({ items, sections: visibleSections }).rooms.flatMap((group) =>
+      group.items.filter((item) => item.mustConfirm).map((item) => ({ ...item, sectionId: group.sectionId })),
+    );
+    const required: UnconfirmedReminder[] = [...rooms, ...leaving];
     if (required.length === 0 || !subject.userId) return [];
     const confirmed = await confirmedReminderKeys(jobId, subject.userId);
-    return unconfirmedRequired(required, confirmed);
+    const missingKeys = new Set(unconfirmedRequired(required, confirmed).map((item) => item.key));
+    return required.filter((item) => missingKeys.has(item.key));
   } catch (error) {
-    console.error("[pilots] before-leaving reminders could not be checked", error);
+    console.error("[pilots] must-confirm reminders could not be checked", error);
     return [];
   }
+}
+
+/** Only the "before leaving" ones (kept for callers that check no room). */
+export async function unconfirmedLeavingReminders<T extends PropertyReminderSource>(property: T, subject: PilotSubject, jobId: string): Promise<ReminderItem[]> {
+  return unconfirmedSubmitReminders(property, subject, jobId, []);
 }

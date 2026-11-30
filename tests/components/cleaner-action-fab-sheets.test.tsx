@@ -1,0 +1,122 @@
+/**
+ * The job + menu sheet on phones (bug 2026-11-30): "Maintenance issue" opened a
+ * card whose button opened a second dialog INSIDE the sheet. The sheet's
+ * entrance animation kept a transform, which makes it the containing block of
+ * every position: fixed child, so that dialog was laid out inside the sheet and
+ * only its bottom ~300px could be seen at 390×700.
+ *
+ * Now the maintenance form renders inline in the sheet (like Report damage,
+ * Lost item found and Extra pay request), and the sheet's animation leaves no
+ * transform behind, so a dialog or photo viewer opened from any action is
+ * positioned against the screen again.
+ */
+import React from "react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/components/v2/cleaner/media-capture", () => ({ MediaCapture: () => <p>Photo picker</p> }));
+vi.mock("@/components/v2/cleaner/damage-report-form", () => ({ DamageReportForm: () => <p>Damage form</p> }));
+vi.mock("@/components/v2/cleaner/lost-found-form", () => ({ LostFoundForm: () => <p>Lost form</p> }));
+vi.mock("@/components/inventory/urgent-stock-workspace", () => ({ UrgentStockWorkspace: () => null }));
+vi.mock("@/components/v2/cleaner/unused-check", () => ({ UnusedCheckRequest: () => null }));
+vi.mock("@/components/v2/cleaner/attendance-notice-form", () => ({ AttendanceNoticeForm: () => null }));
+vi.mock("@/components/v2/cleaner/job-actions", () => ({ ExtraPayRequest: () => <p>Pay form</p>, ContinuationRequest: () => null, SafetyCheckin: () => null }));
+
+import { ActionFab, SHEET_ENTRANCE_STYLE } from "@/components/v2/cleaner/job-stages/action-fab";
+import { ReportMaintenance } from "@/components/v2/cleaner/report-maintenance";
+
+const formPayload = { job: { propertyId: "property-1", jobType: "AIRBNB_TURNOVER", property: { address: "42 Campbell Parade", suburb: "Bondi Beach" } } };
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(formPayload), { status: 200, headers: { "Content-Type": "application/json" } })));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function fabApi() {
+  return {
+    locked: false,
+    needsAcceptance: false,
+    activeStage: 4,
+    job: { jobType: "AIRBNB_TURNOVER", propertyId: "property-1" },
+    jobId: "job-1",
+    payload: {},
+    laundryEnabled: false,
+    load: vi.fn(),
+    setActiveStage: vi.fn(),
+  } as never;
+}
+
+describe("job + menu: Maintenance issue", () => {
+  it("shows the whole form inline in the sheet, from the first field to Submit report, with no second dialog", async () => {
+    render(<ActionFab api={fabApi()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Quick actions" }));
+    fireEvent.click(screen.getByRole("button", { name: /Maintenance issue/ }));
+    const sheet = screen.getByRole("dialog", { name: "Quick actions" });
+    expect(await within(sheet).findByText("What needs attention?")).toBeInTheDocument();
+    for (const label of ["Category", "Area / room (optional)", "Recommended action", "Priority", "Details (optional)", "Photos (optional)"]) {
+      expect(within(sheet).getByText(label)).toBeInTheDocument();
+    }
+    expect(within(sheet).getByRole("button", { name: /Submit report/ })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: /Report something to fix \/ replace/ })).toBeNull();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("the sheet animates in without keeping a transform (no containing block for fixed dialogs)", () => {
+    render(<ActionFab api={fabApi()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Quick actions" }));
+    const panel = screen.getByRole("dialog", { name: "Quick actions" }).querySelector(".e-rise") as HTMLElement;
+    expect(SHEET_ENTRANCE_STYLE.animationFillMode).toBe("backwards");
+    expect(panel.style.animationFillMode).toBe("backwards");
+  });
+
+  it("the neighbouring sheets still render their forms inline", () => {
+    render(<ActionFab api={fabApi()} />);
+    for (const [row, text] of [[/Report damage/, "Damage form"], [/Lost item found/, "Lost form"], [/Extra pay request/, "Pay form"]] as const) {
+      fireEvent.click(screen.getByRole("button", { name: "Quick actions" }));
+      fireEvent.click(screen.getByRole("button", { name: row }));
+      expect(within(screen.getByRole("dialog", { name: "Quick actions" })).getByText(text)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    }
+  });
+});
+
+describe("ReportMaintenance outside the sheet", () => {
+  it("keeps the card with its button that opens the dialog", async () => {
+    render(<ReportMaintenance jobId="job-1" />);
+    const open = await screen.findByRole("button", { name: /Report something to fix \/ replace/ });
+    expect(screen.queryByText("What needs attention?")).toBeNull();
+    await act(async () => {
+      fireEvent.click(open);
+    });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("What needs attention?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+  });
+
+  it("embedded: freezes the fields while the report is being sent", async () => {
+    let finish: (value: Response) => void = () => undefined;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith("/api/maintenance")) return new Promise<Response>((resolve) => { finish = resolve; });
+      return new Response(JSON.stringify(formPayload), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ReportMaintenance jobId="job-1" embedded />);
+    const title = await screen.findByPlaceholderText("e.g. Cracked bedside lamp");
+    fireEvent.change(title, { target: { value: "Cracked bedside lamp" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Submit report/ }));
+    });
+    expect(title).toBeDisabled();
+    expect(screen.getByPlaceholderText("e.g. Master bedroom")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await act(async () => {
+      finish(new Response(JSON.stringify({ error: "Could not submit. Please retry." }), { status: 500, headers: { "Content-Type": "application/json" } }));
+    });
+    // A failed send keeps what was typed.
+    expect(screen.getByPlaceholderText("e.g. Cracked bedside lamp")).toHaveValue("Cracked bedside lamp");
+    expect(screen.getByText("Could not submit. Please retry.")).toBeInTheDocument();
+  });
+});

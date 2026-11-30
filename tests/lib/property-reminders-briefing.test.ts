@@ -33,7 +33,7 @@ vi.mock("@/lib/pilots/state", async () => {
   };
 });
 
-import { reminderSource, reminderSourceByUser, unconfirmedLeavingReminders } from "@/lib/pilots/gates";
+import { reminderSource, reminderSourceByUser, unconfirmedLeavingReminders, unconfirmedSubmitReminders } from "@/lib/pilots/gates";
 import { checkIncomingAckVersion, resolveStartBriefingItems, startBriefingHash } from "@/lib/forms/start-briefing";
 
 const on = (extra: Record<string, unknown> = {}) => ({ mode: "ON", userIds: [], propertyIds: [], onSince: null, changedAt: null, changedById: null, ...extra });
@@ -154,5 +154,43 @@ describe("before leaving: must confirm", () => {
     m.acks = [];
     m.state = parsePilotState(null);
     expect(await unconfirmedLeavingReminders(property, subject, "job-1")).toEqual([]);
+  });
+});
+
+describe("room reminders: must confirm at submit (the room-by-room stepper that held Room done was removed 2026-11-30)", () => {
+  const kitchen = { id: "kitchen", fields: [{ id: "bench", type: "photo", evidenceCategory: "KITCHEN" }] };
+  const bathroom = { id: "bathroom", fields: [{ id: "mirror", type: "photo", evidenceCategory: "BATHROOM" }] };
+
+  it("an unconfirmed must-confirm room reminder in a visible section holds the submit until Done; soft ones never do", async () => {
+    m.reminders = [
+      reminder("sink", { moment: "ROOM", roomKey: "kitchen", mustConfirm: true }),
+      reminder("soft", { moment: "ROOM", roomKey: "kitchen" }),
+      reminder("leave", { moment: "BEFORE_LEAVING", mustConfirm: true }),
+    ];
+    const pending = await unconfirmedSubmitReminders(property, subject, "job-1", [kitchen, bathroom]);
+    expect(pending.map((item) => [item.key, item.sectionId])).toEqual([["office:sink", "kitchen"], ["office:leave", null]]);
+    m.acks = [{ reminderKey: "office:sink" }];
+    expect((await unconfirmedSubmitReminders(property, subject, "job-1", [kitchen, bathroom])).map((item) => item.key)).toEqual(["office:leave"]);
+    m.acks = [{ reminderKey: "office:sink" }, { reminderKey: "office:leave" }];
+    expect(await unconfirmedSubmitReminders(property, subject, "job-1", [kitchen, bathroom])).toEqual([]);
+  });
+
+  it("a room the visible sections lack (hidden or not in the form) never holds a submit, and the leaving-only check ignores rooms", async () => {
+    m.reminders = [reminder("sink", { moment: "ROOM", roomKey: "kitchen", mustConfirm: true })];
+    expect(await unconfirmedSubmitReminders(property, subject, "job-1", [bathroom])).toEqual([]);
+    expect(await unconfirmedSubmitReminders(property, subject, "job-1")).toEqual([]);
+    expect(await unconfirmedLeavingReminders(property, subject, "job-1")).toEqual([]);
+  });
+
+  it("pilot off at the time of the submit, or a failed read: nothing holds", async () => {
+    m.reminders = [reminder("sink", { moment: "ROOM", roomKey: "kitchen", mustConfirm: true })];
+    m.state = parsePilotState(null);
+    expect(await unconfirmedSubmitReminders(property, subject, "job-1", [kitchen])).toEqual([]);
+    m.state = parsePilotState({ "property-reminders": on() });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { db } = await import("@/lib/db");
+    const reads = vi.spyOn(db.propertyReminderAck, "findMany").mockRejectedValueOnce(new Error("db down"));
+    expect(await unconfirmedSubmitReminders(property, subject, "job-1", [kitchen])).toEqual([]);
+    reads.mockRestore();
   });
 });

@@ -7,7 +7,6 @@ import {
   locationFlags,
   onSiteMinutes,
   overrideFlag,
-  photoBurst,
   timeCheck,
   timeCheckDetail,
   type ClockSegment,
@@ -61,14 +60,15 @@ describe("expected time and the flag", () => {
 });
 
 describe("photos", () => {
-  it("burst only where every photo has a capture time and there are enough of them", () => {
-    const quick = Array.from({ length: 10 }, (_, index) => photo(`p${index}`, { capturedAt: at(10, index % 4) }));
-    expect(photoBurst(quick, S).flag?.kind).toBe("photo_burst");
-    expect(photoBurst(quick.slice(0, 9), S)).toEqual({ flag: null, unknown: null });
-    const oneMissing = quick.map((item, index) => (index === 0 ? { ...item, capturedAt: null } : item));
-    expect(photoBurst(oneMissing, S)).toMatchObject({ flag: null, unknown: { kind: "photo_time" } });
-    const spread = quick.map((item, index) => ({ ...item, capturedAt: at(10, index * 3) }));
-    expect(photoBurst(spread, S).flag).toBeNull();
+  it("photo timing is never a flag: ten photos taken within a minute of each other add no flag and no unknown (owner decision 2026-11-30)", async () => {
+    const flags = await import("@/lib/quality/review/flags");
+    expect(Object.keys(flags.REVIEW_FLAG_LABEL)).not.toContain("photo_burst");
+    expect(Object.values(flags.REVIEW_FLAG_LABEL)).not.toContain("Photos taken in a few minutes");
+    expect("photoBurst" in flags).toBe(false);
+    // Photos all taken within the clock times and close together: no integrity flag either.
+    const quick = Array.from({ length: 10 }, (_, index) => photo(`p${index}`, { capturedAt: at(10, index % 2), contentSha256: `sha-${index}`, perceptualHash: index.toString(16).repeat(16) }));
+    const result = integrityFlags(quick, new Set(), [seg("a", at(9, 30), at(12))]);
+    expect(result.flags).toEqual([]);
   });
 
   it("integrity is source-independent: duplicates, a file from an earlier clean, a time far outside the clock; unchecked photos are unknown", () => {
@@ -119,6 +119,15 @@ describe("settings, filters, pilot and pack", () => {
     expect(parseReviewFlagSettings(null)).toMatchObject({ readable: true, settings: S });
     expect(parseReviewFlagSettings({ settings: { shortSharePercent: 5 } }).readable).toBe(false);
     expect(S.estimate.baseMinutes).toBeNull();
+  });
+
+  it("a stored value from before the photo window was removed still loads, without the removed keys", () => {
+    const old = { settings: { shortSharePercent: 40, photoBurstMinutes: 5, photoBurstMinPhotos: 10, sampleOneIn: 3, estimate: { baseMinutes: 60, perBedroomMinutes: 20, perBathroomMinutes: 15 } }, changedAt: "2026-11-29T01:00:00.000Z", changedById: "admin-1" };
+    const read = parseReviewFlagSettings(old);
+    expect(read).toEqual({ readable: true, settings: { shortSharePercent: 40, sampleOneIn: 3, estimate: { baseMinutes: 60, perBedroomMinutes: 20, perBathroomMinutes: 15 } }, changedAt: "2026-11-29T01:00:00.000Z", changedById: "admin-1" });
+    expect(Object.keys(DEFAULT_REVIEW_FLAG_SETTINGS).sort()).toEqual(["estimate", "sampleOneIn", "shortSharePercent"]);
+    // Even out-of-range values of the removed keys do not make the value unreadable.
+    expect(parseReviewFlagSettings({ settings: { ...old.settings, photoBurstMinutes: 999 } }).readable).toBe(true);
   });
 
   it("the API refuses unknown filter values; the browser drops them", () => {

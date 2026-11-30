@@ -159,7 +159,7 @@ describe("practice job, offer to submit", () => {
       await waitFor(() => expect(screen.queryByRole("dialog", { name: new RegExp(`Tour step ${guard + 1} of`) })).toBeNull());
     }
     expect(seenTitles).toEqual([
-      "Accept the job", "On your way", "Check in on site", "No location fix?", "Room by room",
+      "Accept the job", "On your way", "Check in on site", "No location fix?", "Any order",
       "Photos are stamped", "Submit and wait for the receipt", "Took longer?",
     ]);
     const writes = mutatingCalls().filter(([input]) => !String(input).startsWith("/api/me/tours"));

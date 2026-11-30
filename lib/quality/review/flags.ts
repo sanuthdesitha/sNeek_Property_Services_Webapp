@@ -14,8 +14,9 @@
  *   and bathrooms; allocated hours are person-hours (pay splits them between
  *   cleaners), so the expected time on site is divided by the number of
  *   cleaners who clocked time. Neither → "expected time unknown", no flag.
- * - Photo burst (only where capture times exist): every photo captured inside
- *   a very short window.
+ * - Photo timing is never a flag: cleaners take photos whenever they like, in
+ *   any order, including all at the end (owner decision 2026-11-30; the
+ *   former "Photos taken in a few minutes" flag was removed).
  * - Check-in location: a clock start recorded off site, without a fix, or with
  *   an unreliable fix, with the reason the cleaner gave.
  * - Office override used: the submission was allowed without specific photos.
@@ -50,14 +51,13 @@ export type TimeCheck =
   | { state: "short" | "ok"; onSiteMinutes: number; expectedMinutes: number; cleaners: number; source: ExpectedSource; sharePercent: number }
   | { state: "unknown"; onSiteMinutes: number | null; expectedMinutes: number | null; cleaners: number; source: ExpectedSource | null; reason: string };
 
-export type ReviewFlagKind = "time_short" | "photo_burst" | "location" | "override" | "duplicate_in_job" | "reused_from_earlier_job" | "outside_clock_window" | "ai_criteria" | "focus_not_possible";
+export type ReviewFlagKind = "time_short" | "location" | "override" | "duplicate_in_job" | "reused_from_earlier_job" | "outside_clock_window" | "ai_criteria" | "focus_not_possible";
 
 export type ReviewFlag = { kind: ReviewFlagKind; label: string; detail: string };
-export type ReviewUnknown = { kind: "time" | "photo_time" | "location" | "integrity" | "ai"; detail: string };
+export type ReviewUnknown = { kind: "time" | "location" | "integrity" | "ai"; detail: string };
 
 export const REVIEW_FLAG_LABEL: Record<ReviewFlagKind, string> = {
   time_short: "Much shorter than expected",
-  photo_burst: "Photos taken in a few minutes",
   location: "Check-in location",
   override: "Office override used",
   duplicate_in_job: "Same photo twice",
@@ -169,22 +169,6 @@ export type ReviewPhoto = {
   integrityCheckedAt: Date | null;
   integrityError: string | null;
 };
-
-/** Every photo captured inside a very short window (only where capture times exist). */
-export function photoBurst(photos: readonly ReviewPhoto[], settings: ReviewFlagSettings): { flag: ReviewFlag | null; unknown: ReviewUnknown | null } {
-  if (photos.length < settings.photoBurstMinPhotos) return { flag: null, unknown: null };
-  const timed = photos.filter((photo) => photo.capturedAt && Number.isFinite(photo.capturedAt.getTime()));
-  if (timed.length < photos.length) {
-    return { flag: null, unknown: { kind: "photo_time", detail: `${photos.length - timed.length} of ${photos.length} photos have no capture time, so the photo window was not checked.` } };
-  }
-  const times = timed.map((photo) => photo.capturedAt!.getTime());
-  const span = (Math.max(...times) - Math.min(...times)) / MINUTE;
-  if (span >= settings.photoBurstMinutes) return { flag: null, unknown: null };
-  return {
-    flag: { kind: "photo_burst", label: REVIEW_FLAG_LABEL.photo_burst, detail: `All ${photos.length} photos were taken within ${Math.max(1, Math.ceil(span))} min (flagged under ${settings.photoBurstMinutes} min for ${settings.photoBurstMinPhotos}+ photos).` },
-    unknown: null,
-  };
-}
 
 function capitalise(text: string): string {
   return text ? text[0].toUpperCase() + text.slice(1) : text;

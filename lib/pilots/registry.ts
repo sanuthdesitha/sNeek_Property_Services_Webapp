@@ -47,7 +47,7 @@ export const PILOTS: readonly PilotDefinition[] = [
   {
     key: "cleaner-job-flow",
     name: "New cleaner job flow",
-    description: "The checklist stays locked until the arrival video is uploaded, sections are worked one at a time with what is still missing, the submit screen lists missing items by section, and the office can allow one job to submit without specific photos.",
+    description: "The checklist stays locked until the arrival video is uploaded; after that every section can be opened and filled in any order — take the photos whenever it suits you, the app shows what is still missing. The submit screen lists missing items by section, and the office can allow one job to submit without specific photos.",
     affects: "Cleaners on jobs started after it was switched on for them or their property; the office (override requests).",
     whenOff: "The existing checklist and submit screen. Answers, photos and drafts are kept. Jobs started before it was switched on keep the existing flow.",
     built: true,
@@ -87,7 +87,7 @@ export const PILOTS: readonly PilotDefinition[] = [
   {
     key: "review-flags",
     name: "Review flags and Needs review list",
-    description: "Quality gets a \"Needs review\" tab: submitted jobs much shorter than expected, photos all taken in a few minutes, check-in location reasons, office overrides, photo integrity and AI flags, plus a random 1 in 5 of the rest. The office marks each reviewed or raises a QA issue. Thresholds: Settings › Review flags. Cleaners see nothing; nothing blocks or changes pay.",
+    description: "Quality gets a \"Needs review\" tab: submitted jobs much shorter than expected, check-in location reasons, office overrides, photo integrity and AI flags, plus a random 1 in 5 of the rest. The office marks each reviewed or raises a QA issue. Thresholds: Settings › Review flags. Cleaners see nothing; nothing blocks or changes pay.",
     affects: "The office: administrators and operations managers with the Quality pack. On for selected people or properties: only their submissions are listed.",
     whenOff: "The tab is hidden, nothing is worked out and its route refuses. Review decisions and QA issues already recorded stay.",
     built: true,

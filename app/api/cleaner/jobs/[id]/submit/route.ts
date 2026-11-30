@@ -13,7 +13,7 @@ import { enqueuePropertyModelTraining } from "@/lib/ai/property-model-training";
 import { destinationOf, evidenceSubmissionChanged } from "@/lib/cleaner/evidence-destination";
 import { NextRequest, NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/session";
-import { cleanerJobFlowOn, unconfirmedLeavingReminders } from "@/lib/pilots/gates";
+import { cleanerJobFlowOn, unconfirmedSubmitReminders } from "@/lib/pilots/gates";
 import { missingFocusProof } from "@/lib/cleaning-focus/job";
 import { db } from "@/lib/db";
 import { ActionReceiptError, withCleanerAction } from "@/lib/cleaner/action-receipt";
@@ -36,7 +36,7 @@ import {
 import { buildClockReview } from "@/lib/time/clock-rules";
 import { sumRecordedTimeLogMinutes } from "@/lib/time/log-duration";
 import { clearSharedCleanerJobDraft, getSharedCleanerJobDraft, withSharedCleanerJobDraftLock } from "@/lib/cleaner/shared-job-draft";
-import { collectRequiredAnswerFields, collectRequiredUploadFields, flattenFieldsOneLevel } from "@/lib/forms/visibility";
+import { collectRequiredAnswerFields, collectRequiredUploadFields, flattenFieldsOneLevel, isTemplateNodeVisible } from "@/lib/forms/visibility";
 import { collectStockTableErrors, collectStructuredAnswerErrors, collectUploadMinimumErrors } from "@/lib/forms/validate-submission";
 import { planSubmissionEffects, schemaUsesEffectsOrStockCounts } from "@/lib/forms/form-effects";
 import { damageItemsForEffects, urgentRequestsForEffects } from "@/lib/forms/submission-effects";
@@ -634,14 +634,22 @@ export async function POST(
     }
 
     // Smart property reminders (pilot "Property reminders", decided now): a
-    // must-confirm "before leaving" reminder needs this cleaner's "Done".
-    const leavingUnconfirmed = await unconfirmedLeavingReminders(job.property, { userId: session.user.id, propertyId: job.propertyId }, job.id);
-    if (leavingUnconfirmed.length > 0) {
+    // must-confirm "before leaving" reminder, or a must-confirm room reminder
+    // at the top of a section the cleaner can see, needs this cleaner's "Done".
+    // (Room reminders used to hold "Room done" in the room-by-room stepper,
+    // which was removed on 2026-11-30: sections are filled in any order.)
+    const visibleReminderSections = (Array.isArray((effectiveSchema as { sections?: unknown })?.sections) ? (effectiveSchema as { sections: Array<{ id: string; repeatBy?: unknown; fields?: unknown }> }).sections : [])
+      .filter((section) => section && typeof section.id === "string" && isTemplateNodeVisible(section as never, answers, formProperty as Record<string, unknown>, legacyReady));
+    const remindersUnconfirmed = await unconfirmedSubmitReminders(job.property, { userId: session.user.id, propertyId: job.propertyId }, job.id, visibleReminderSections);
+    if (remindersUnconfirmed.length > 0) {
+      const roomPending = remindersUnconfirmed.some((item) => item.sectionId !== null);
       return NextResponse.json(
         {
-          error: "Confirm the before-you-leave reminders before submitting.",
+          error: roomPending
+            ? "Tap Done on the property reminders that must be confirmed before submitting."
+            : "Confirm the before-you-leave reminders before submitting.",
           code: "PROPERTY_REMINDERS_REQUIRED",
-          items: leavingUnconfirmed.map((item) => ({ key: item.key, text: item.text })),
+          items: remindersUnconfirmed.map((item) => ({ key: item.key, text: item.text, moment: item.moment, sectionId: item.sectionId })),
         },
         { status: 422 }
       );
