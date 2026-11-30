@@ -2869,4 +2869,6 @@ Report: on an Airbnb turnover job, + (Quick actions) › Maintenance issue › "
 
 **Full runs:** `npx tsc --noEmit -p .` clean. `npx vitest run --exclude 'tests/db/**'`: 1200 files passed, 1 skipped; 12662 tests passed, 1 skipped. Database suites not run (no schema or server change). `npx tsx scripts/tutorials/update-fingerprints.ts` changed nothing; release note added with a no-tour-change reason (no tour step points at the + menu).
 
+**Production build:** `npm run build` (wrapper heap 4096MB) compiled, then ran out of memory in "Linting and checking validity of types" and wrote no `BUILD_ID`, although the wrapper printed exit 0. `node --max-old-space-size=10240 node_modules/next/dist/bin/next build` completed: compiled, 851/851 static pages, `BUILD_ID` written. Placeholder `DATABASE_URL` and `NEXTAUTH_SECRET`; no database reached. The generated service worker files were deleted, not committed.
+
 **Not done:** the browser check renders the real components and CSS with stubbed API answers (the repo's existing cleaner spec pattern), not a signed-in server; no real phone; no photo taken or uploaded; not deployed. The spec was run through a local, uncommitted config pointing at the pre-installed Chromium, because the repo's pinned Playwright expects a browser build that is not installed here.
