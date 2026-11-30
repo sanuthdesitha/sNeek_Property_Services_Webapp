@@ -115,6 +115,8 @@ beforeEach(() => {
     if (url === "/api/cleaner/jobs/job/form-validation" && method === "GET") return Promise.resolve(json({ enforceExtended: false }));
     // Airbnb turnovers read "Looks unused — ask the office" for the job screen (2026-11-28).
     if (url === "/api/cleaner/jobs/job/unused-check" && method === "GET") return Promise.resolve(json({ jobId: "job", checks: [], canAsk: true, refusal: null }));
+    // The cleaning focus for the popup and Wrap up (pilot "Cleaning focus", 2026-11-30): none here.
+    if (url === "/api/cleaner/jobs/job/cleaning-focus" && method === "GET") return Promise.resolve(json({ jobId: "job", status: "none" }));
     if (url === "/api/cleaner/jobs/job/draft") {
       if (method === "GET") return readDraft();
       if (method === "DELETE") return Promise.resolve(json({ ok: true }));

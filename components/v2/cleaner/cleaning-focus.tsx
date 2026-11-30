@@ -172,7 +172,7 @@ export function CleaningFocusDialog({ api, suppressed }: { api: CleaningFocusApi
       <div className="space-y-4">
         <p className="whitespace-pre-wrap text-[0.9375rem] [overflow-wrap:anywhere]">{active.focus.instructions}</p>
         <p className="text-[0.8125rem] text-[hsl(var(--e-text-secondary))]">
-          One extra thing at every property, {formatDateRange(active.focus.startDate, active.focus.endDate)}.
+          Your one extra thing on each clean, {formatDateRange(active.focus.startDate, active.focus.endDate)}.
           {active.focus.proofRequired ? " Add a photo of it in Wrap up before you submit." : ""}
         </p>
         <EButton variant="gold" className="min-h-11 w-full" onClick={close} autoFocus>
