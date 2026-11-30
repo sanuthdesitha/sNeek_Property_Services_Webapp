@@ -400,7 +400,7 @@ function PeriodCard({ period, timeZone, canManage, onEdit, onEnded }: { period: 
       {period.status === "ENDED" ? (
         <p className={MUTED}>
           Ended by {period.endedBy ?? "Unknown person"}{period.endedAt ? ` on ${formatWhen(period.endedAt, timeZone)}` : ""}.{" "}
-          {period.lastDay ? `It applied up to ${formatDateKey(period.lastDay)}.` : "It ended before it started, so it applied to no job."}
+          {period.lastDay ? `It applied up to ${formatDateKey(period.lastDay)}.` : "It was ended on or before its first day, so it no longer applies to any job. Proof already added stays on the jobs."}
         </p>
       ) : null}
       <OutcomeCounts period={period} />
