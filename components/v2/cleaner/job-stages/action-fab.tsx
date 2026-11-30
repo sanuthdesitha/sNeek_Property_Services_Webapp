@@ -50,6 +50,9 @@ type ActionKey =
   | "runninglate"
   | "cantattend";
 
+/** Animate in, then leave no transform behind (see the sheet panel below). */
+export const SHEET_ENTRANCE_STYLE: React.CSSProperties = { animationFillMode: "backwards" };
+
 interface Row {
   key: ActionKey;
   label: string;
@@ -135,7 +138,14 @@ export function ActionFab({
       {open ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Quick actions">
           <div className="fixed inset-0 bg-[hsl(160_18%_8%/0.45)] backdrop-blur-[2px]" onClick={close} />
-          <div className="e-rise relative z-10 max-h-[85vh] w-full overflow-y-auto rounded-t-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] p-4 shadow-[var(--e-elevation-3)] sm:mx-4 sm:max-w-lg sm:rounded-[var(--e-radius-lg)]">
+          {/* The entrance animation must not keep a transform once it ends: a lasting
+              transform makes this sheet the containing block of every
+              position: fixed child (a dialog or photo viewer opened from an
+              action), which was then laid out inside the sheet and clipped. */}
+          <div
+            className="e-rise relative z-10 max-h-[85vh] w-full overflow-y-auto overscroll-contain rounded-t-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] p-4 shadow-[var(--e-elevation-3)] sm:mx-4 sm:max-w-lg sm:rounded-[var(--e-radius-lg)]"
+            style={SHEET_ENTRANCE_STYLE}
+          >
             <div className="mb-3 flex items-center justify-between gap-2">
               {active ? (
                 <button
@@ -209,7 +219,7 @@ function ActionBody({
     case "damage":
       return <DamageReportForm jobId={jobId} onSubmitted={onDone} embedded />;
     case "maintenance":
-      return <ReportMaintenance jobId={jobId} onChanged={onDone} />;
+      return <ReportMaintenance jobId={jobId} onChanged={onDone} embedded />;
     case "pay":
       return <ExtraPayRequest jobId={jobId} onChanged={onDone} embedded />;
     case "continuation":

@@ -125,4 +125,10 @@ describe("/api/admin/settings/review-flags", () => {
     expect(m.saveSettings).toHaveBeenCalledWith({ id: "admin-1", role: Role.ADMIN }, body.settings);
     expect((await patchSettings(sreq("PATCH", { settings: { ...DEFAULT_REVIEW_FLAG_SETTINGS, shortSharePercent: 95 } }))).status).toBe(400);
   });
+
+  it("PATCH from a screen that still sends the removed photo window keys: saved without them", async () => {
+    const response = await patchSettings(sreq("PATCH", { settings: { ...DEFAULT_REVIEW_FLAG_SETTINGS, photoBurstMinutes: 5, photoBurstMinPhotos: 10 } }));
+    expect(response.status).toBe(200);
+    expect(m.saveSettings).toHaveBeenLastCalledWith({ id: "admin-1", role: Role.ADMIN }, DEFAULT_REVIEW_FLAG_SETTINGS);
+  });
 });

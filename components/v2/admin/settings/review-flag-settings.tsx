@@ -24,7 +24,7 @@ type Load = { status: "loading" } | { status: "failed"; message: string } | { st
 type Save = { status: "idle" } | { status: "saving" } | { status: "failed"; message: string } | { status: "saved" };
 
 /** Text in the boxes, so a half-typed number is kept as typed. */
-type Draft = Record<"shortSharePercent" | "photoBurstMinutes" | "photoBurstMinPhotos" | "sampleOneIn" | "baseMinutes" | "perBedroomMinutes" | "perBathroomMinutes", string>;
+type Draft = Record<"shortSharePercent" | "sampleOneIn" | "baseMinutes" | "perBedroomMinutes" | "perBathroomMinutes", string>;
 
 const MUTED = "text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]";
 
@@ -32,8 +32,6 @@ function toDraft(settings: ReviewFlagSettings): Draft {
   const text = (value: number | null) => (value === null ? "" : String(value));
   return {
     shortSharePercent: text(settings.shortSharePercent),
-    photoBurstMinutes: text(settings.photoBurstMinutes),
-    photoBurstMinPhotos: text(settings.photoBurstMinPhotos),
     sampleOneIn: text(settings.sampleOneIn),
     baseMinutes: text(settings.estimate.baseMinutes),
     perBedroomMinutes: text(settings.estimate.perBedroomMinutes),
@@ -49,11 +47,11 @@ function whole(value: string): number | null {
 }
 
 function fromDraft(draft: Draft): ReviewFlagSettings | string {
-  const required = { shortSharePercent: whole(draft.shortSharePercent), photoBurstMinutes: whole(draft.photoBurstMinutes), photoBurstMinPhotos: whole(draft.photoBurstMinPhotos), sampleOneIn: whole(draft.sampleOneIn) };
-  if (Object.values(required).some((value) => value === null || Number.isNaN(value))) return "Fill in the share, the photo window and the sample with whole numbers.";
+  const required = { shortSharePercent: whole(draft.shortSharePercent), sampleOneIn: whole(draft.sampleOneIn) };
+  if (Object.values(required).some((value) => value === null || Number.isNaN(value))) return "Fill in the share and the sample with whole numbers.";
   const estimate = { baseMinutes: whole(draft.baseMinutes), perBedroomMinutes: whole(draft.perBedroomMinutes), perBathroomMinutes: whole(draft.perBathroomMinutes) };
   if (Object.values(estimate).some((value) => Number.isNaN(value))) return "The estimate takes whole minutes, or leave a box empty.";
-  return { shortSharePercent: required.shortSharePercent!, photoBurstMinutes: required.photoBurstMinutes!, photoBurstMinPhotos: required.photoBurstMinPhotos!, sampleOneIn: required.sampleOneIn!, estimate };
+  return { shortSharePercent: required.shortSharePercent!, sampleOneIn: required.sampleOneIn!, estimate };
 }
 
 function formatWhen(value: string, timeZone: string): string {
@@ -146,16 +144,8 @@ export function ReviewFlagSettingsForm({ timeZone }: { timeZone: string }) {
       </ECard>
 
       <ECard className="space-y-4 p-4">
-        <h2 className="text-[1rem] font-[650]">Photos and sample</h2>
-        <p className={MUTED}>Only photos whose camera time was recorded are compared. Where a photo comes from (in-app camera, another camera app or the gallery) is never a flag.</p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <EField label="All photos within (minutes)" hint={`1 to 60. Default ${data.defaults.photoBurstMinutes}.`}>
-            <EInput inputMode="numeric" value={draft.photoBurstMinutes} onChange={set("photoBurstMinutes")} disabled={locked} />
-          </EField>
-          <EField label="…when there are at least (photos)" hint={`2 to 200. Default ${data.defaults.photoBurstMinPhotos}.`}>
-            <EInput inputMode="numeric" value={draft.photoBurstMinPhotos} onChange={set("photoBurstMinPhotos")} disabled={locked} />
-          </EField>
-        </div>
+        <h2 className="text-[1rem] font-[650]">Random sample</h2>
+        <p className={MUTED}>When photos were taken is never a flag: cleaners take them whenever it suits them, in any order. Where a photo comes from (in-app camera, another camera app or the gallery) is never a flag either.</p>
         <EField label="Random sample: 1 in N submissions without a flag" hint={`0 = no sample. Default ${data.defaults.sampleOneIn}. The same submissions stay in the sample when the list reloads.`}>
           <EInput inputMode="numeric" value={draft.sampleOneIn} onChange={set("sampleOneIn")} disabled={locked} />
         </EField>

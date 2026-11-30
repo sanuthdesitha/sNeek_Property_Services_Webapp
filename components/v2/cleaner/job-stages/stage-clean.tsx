@@ -37,7 +37,7 @@ import { arrivalVideoLock } from "@/lib/forms/walkthrough-video";
 import { officeAllowedFieldIds, uploadFieldIdsOf, withoutAllowedUploads } from "@/lib/jobs/evidence-override-rules";
 import type { FormSchema } from "@/lib/forms/types";
 import type { FormRoomProgress } from "@/lib/forms/navigation";
-import { ArrivalVideoLockNotice, RoomStepperFooter, RoomStepperHeader, type RoomStep } from "@/components/v2/cleaner/job-stages/room-stepper";
+import { ArrivalVideoLockNotice, SectionOverview, openFormSection, type SectionMissingItem, type SectionStatus } from "@/components/v2/cleaner/job-stages/section-overview";
 import { MoreReminderNotes, RoomReminderNotes, roomItemsFor, unconfirmedRoomItems, type ReminderConfirmApi } from "@/components/v2/cleaner/property-reminder-notes";
 
 /** A device charge task (2026-11-20): high priority, photo always required, never "not applicable". */
@@ -74,57 +74,29 @@ function DeviceChargeExtras({ task, draft, locked, onChange }: { task: JobTask; 
   );
 }
 
-const ROOM_STORAGE_PREFIX = "sneek:cleaner-room:";
-
-function readStoredRoom(jobId: string): string | null {
-  try {
-    return window.sessionStorage.getItem(`${ROOM_STORAGE_PREFIX}${jobId}`);
-  } catch {
-    return null;
-  }
-}
-
-function storeRoom(jobId: string, roomId: string): void {
-  try {
-    window.sessionStorage.setItem(`${ROOM_STORAGE_PREFIX}${jobId}`, roomId);
-  } catch {
-    // Remembering the room is a convenience; the answers are in the draft.
-  }
-}
-
-/** Field id → section id, for every field of the form (one level of children). */
-function sectionOfField(schema: FormSchema | null): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const section of Array.isArray(schema?.sections) ? schema!.sections : []) {
-    for (const field of flattenFieldsOneLevel(section.fields)) map.set(String(field.id), String(section.id));
-  }
-  return map;
-}
-
-type RoomByRoom = {
-  rooms: RoomStep[];
-  activeId: string;
-  select: (roomId: string) => void;
-  jump: (fieldId: string) => void;
+type SectionOverviewApi = {
+  sections: SectionStatus[];
+  openSection: (sectionId: string) => void;
+  jump: (item: SectionMissingItem, sectionId: string) => void;
 };
 
 /**
- * Room by room for the New cleaner job flow pilot: the visible sections in
- * form order, the active one (kept for this job in the tab session), and
- * jumps from anywhere (Wrap up's list, the summary banner) that open the
- * right room first. Off → null, and the accordion renders as before.
+ * The section overview for the New cleaner job flow pilot: the visible
+ * sections in form order, each with what is still missing (photos the office
+ * allowed are not missing; an unconfirmed must-confirm room reminder is). It
+ * only informs and navigates — every section stays open to the cleaner in any
+ * order (owner decision 2026-11-30). Off → null, and the accordion renders as
+ * before.
  */
-function useRoomByRoom(
+function useSectionOverview(
   enabled: boolean,
-  jobId: string,
   schema: FormSchema | null,
   navigationRooms: FormRoomProgress[],
   allowedFieldIds: readonly string[],
   reminderConfirm?: ReminderConfirmApi,
-): RoomByRoom | null {
+): SectionOverviewApi | null {
   const allowedKey = allowedFieldIds.join("\n");
-  const rooms = React.useMemo<RoomStep[]>(() => {
-    // Photos the office allowed this job to be submitted without are not missing.
+  const sections = React.useMemo<SectionStatus[]>(() => {
     const uploadIds = uploadFieldIdsOf(schema);
     const allowed = allowedKey ? allowedKey.split("\n") : [];
     return navigationRooms
@@ -133,58 +105,20 @@ function useRoomByRoom(
         id: room.id,
         label: room.label,
         missing: [
-          ...withoutAllowedUploads(room.remaining, allowed, uploadIds).map((error) => ({ fieldId: String(error.fieldId), label: String(error.label ?? error.fieldId) })),
-          // A must-confirm room reminder keeps the room from being marked done until "Done" is tapped.
-          ...unconfirmedRoomItems(reminderConfirm, room.id),
+          ...withoutAllowedUploads(room.remaining, allowed, uploadIds).map((error): SectionMissingItem => ({ fieldId: String(error.fieldId), label: String(error.label ?? error.fieldId), kind: "field" })),
+          ...unconfirmedRoomItems(reminderConfirm, room.id).map((item): SectionMissingItem => ({ ...item, kind: "reminder" })),
         ],
       }));
   }, [navigationRooms, schema, allowedKey, reminderConfirm]);
-  const fieldSections = React.useMemo(() => sectionOfField(schema), [schema]);
-  const [chosen, setChosen] = React.useState<string | null>(null);
 
-  React.useEffect(() => {
-    setChosen(enabled ? readStoredRoom(jobId) : null);
-  }, [enabled, jobId]);
-
-  const firstOpen = rooms.find((room) => room.missing.length > 0)?.id ?? rooms[0]?.id ?? "";
-  const activeId = chosen && rooms.some((room) => room.id === chosen) ? chosen : firstOpen;
-
-  const select = React.useCallback(
-    (roomId: string) => {
-      setChosen(roomId);
-      storeRoom(jobId, roomId);
-      if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "auto" });
-    },
-    [jobId],
-  );
-
-  // The listener below opens the field's room first when it is another one.
-  const jump = React.useCallback((fieldId: string) => {
-    window.dispatchEvent(new CustomEvent("sneek:focus-field", { detail: { fieldId } }));
+  const jump = React.useCallback((item: SectionMissingItem, sectionId: string) => {
+    // A room reminder sits at the top of its section; a question has its own anchor.
+    if (item.kind === "reminder") openFormSection(sectionId);
+    else window.dispatchEvent(new CustomEvent("sneek:focus-field", { detail: { fieldId: item.fieldId } }));
   }, []);
 
-  // A jump aimed at a field in another room (Wrap up's list, "Report an
-  // exception") opens that room, then asks the form to scroll to the field.
-  React.useEffect(() => {
-    if (!enabled) return undefined;
-    const onFocusField = (event: Event) => {
-      const detail = (event as CustomEvent<{ fieldId?: string; match?: string }>).detail ?? {};
-      const exact = typeof detail.fieldId === "string" && detail.fieldId ? detail.fieldId : null;
-      const match = typeof detail.match === "string" ? detail.match.toLowerCase() : "";
-      const fieldId = exact ?? (match ? Array.from(fieldSections.keys()).find((id) => id.toLowerCase().includes(match)) ?? null : null);
-      if (!fieldId) return;
-      const sectionId = fieldSections.get(fieldId) ?? fieldSections.get(fieldId.replace(/_details$/, ""));
-      if (!sectionId || sectionId === activeId) return;
-      setChosen(sectionId);
-      storeRoom(jobId, sectionId);
-      window.setTimeout(() => window.dispatchEvent(new CustomEvent("sneek:focus-field", { detail: { fieldId } })), 60);
-    };
-    window.addEventListener("sneek:focus-field", onFocusField as EventListener);
-    return () => window.removeEventListener("sneek:focus-field", onFocusField as EventListener);
-  }, [enabled, fieldSections, activeId, jobId]);
-
-  if (!enabled || rooms.length === 0) return null;
-  return { rooms, activeId, select, jump };
+  if (!enabled || sections.length === 0) return null;
+  return { sections, openSection: openFormSection, jump };
 }
 
 export function StageClean({ api }: { api: WorkspaceApi }) {
@@ -206,13 +140,14 @@ export function StageClean({ api }: { api: WorkspaceApi }) {
   const newFlow = api.payload?.pilots?.cleanerJobFlow === true;
   const allowedFieldIds = officeAllowedFieldIds(api.payload);
   const videoLock = newFlow ? arrivalVideoLock(schema, uploadCounts, allowedFieldIds) : ({ locked: false } as const);
-  const roomByRoom = useRoomByRoom(newFlow, api.jobId, schema, navigation.rooms, allowedFieldIds, api.reminderConfirm);
+  const overview = useSectionOverview(newFlow, schema, navigation.rooms, allowedFieldIds, api.reminderConfirm);
   const reminderConfirm = api.reminderConfirm;
   const sectionTop = React.useCallback(
     (sectionId: string) => (reminderConfirm ? <RoomReminderNotes items={roomItemsFor(reminderConfirm, sectionId)} api={reminderConfirm} disabled={locked} /> : null),
     [reminderConfirm, locked],
   );
-  const shownSectionIds = videoLock.locked ? [videoLock.sectionId] : roomByRoom ? [roomByRoom.activeId] : undefined;
+  // Only the arrival video lock limits the sections shown; after it, every section in any order.
+  const shownSectionIds = videoLock.locked ? [videoLock.sectionId] : undefined;
   // Flat list of the form's upload fields (form order), for the bulk assign
   // sheet's destination list. Same flatten + visibility rules the renderer uses,
   // so a hidden section never shows up as a destination.
@@ -369,8 +304,8 @@ export function StageClean({ api }: { api: WorkspaceApi }) {
             </div>
           </div>
           {reminderConfirm && !videoLock.locked ? <MoreReminderNotes api={reminderConfirm} /> : null}
-          {roomByRoom && !videoLock.locked ? (
-            <RoomStepperHeader rooms={roomByRoom.rooms} activeId={roomByRoom.activeId} onSelect={roomByRoom.select} onJump={roomByRoom.jump} />
+          {overview && !videoLock.locked ? (
+            <SectionOverview sections={overview.sections} onOpenSection={overview.openSection} onJump={overview.jump} />
           ) : null}
           <FormRenderer
             onlySectionIds={shownSectionIds}
@@ -396,9 +331,6 @@ export function StageClean({ api }: { api: WorkspaceApi }) {
             stockTable={stockTable}
             onRetryStockTable={api.load}
           />
-          {roomByRoom && !videoLock.locked ? (
-            <RoomStepperFooter rooms={roomByRoom.rooms} activeId={roomByRoom.activeId} onSelect={roomByRoom.select} onFinished={() => api.setActiveStage(5)} />
-          ) : null}
         </div>
       ) : (
         <EAlert tone="warning" title="No form template">

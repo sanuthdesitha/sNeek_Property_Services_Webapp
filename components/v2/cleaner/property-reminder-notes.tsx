@@ -5,8 +5,10 @@
  * reminders", 2026-11-28): the notes at the top of a room section, the
  * "Before you leave" list in Wrap up and "More notes" (over the caps). Every
  * note says why it exists. "Done" records the cleaner's confirmation for this
- * job (POST /api/cleaner/jobs/[id]/reminders/ack); a must-confirm note keeps
- * its room from being marked done, or the job from being submitted, until then.
+ * job (POST /api/cleaner/jobs/[id]/reminders/ack); a must-confirm note (in a
+ * room or before leaving) keeps the job from being submitted until then — the
+ * submit route checks it too. Wrap up lists unconfirmed room notes among the
+ * blockers, each a jump to its section.
  *
  * The plan comes from the server (GET /api/jobs/[id]/form,
  * `propertyReminderPlan`); null = pilot off, nothing is drawn.
@@ -173,7 +175,7 @@ export function MoreReminderNotes({ api }: { api: ReminderConfirmApi }) {
   );
 }
 
-/** Must-confirm room notes not yet confirmed, as "still missing" entries for the room stepper. */
+/** Must-confirm room notes not yet confirmed, as "still missing" entries for one section. */
 export function unconfirmedRoomItems(api: ReminderConfirmApi | undefined, sectionId: string): Array<{ fieldId: string; label: string }> {
   if (!api || api.plan?.status !== "ok") return [];
   const group = api.plan.rooms.find((entry) => entry.sectionId === sectionId);
@@ -186,4 +188,22 @@ export function unconfirmedRoomItems(api: ReminderConfirmApi | undefined, sectio
 export function roomItemsFor(api: ReminderConfirmApi | undefined, sectionId: string): ReminderItem[] {
   if (!api || api.plan?.status !== "ok") return [];
   return api.plan.rooms.find((entry) => entry.sectionId === sectionId)?.items ?? [];
+}
+
+/** An unconfirmed must-confirm room note, for Wrap up's "Before you submit" list. */
+export type UnconfirmedRoomReminder = { key: string; text: string; sectionId: string };
+
+/**
+ * Every must-confirm room note not yet confirmed, in the sections the cleaner
+ * can see (form order of `visibleSectionIds`). The submit route refuses the
+ * same notes (422 PROPERTY_REMINDERS_REQUIRED).
+ */
+export function unconfirmedRoomReminders(api: ReminderConfirmApi | undefined, visibleSectionIds: readonly string[]): UnconfirmedRoomReminder[] {
+  if (!api || api.plan?.status !== "ok") return [];
+  const plan = api.plan;
+  return visibleSectionIds.flatMap((sectionId) =>
+    (plan.rooms.find((entry) => entry.sectionId === sectionId)?.items ?? [])
+      .filter((item) => item.mustConfirm && !api.confirmed.has(item.key))
+      .map((item) => ({ key: item.key, text: item.text, sectionId })),
+  );
 }

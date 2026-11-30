@@ -24,6 +24,16 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.11.30-photos-any-order",
+    date: "2026-11-30",
+    author: "Cleaner job flow v2 (owner decision: photos in any order)",
+    items: [
+      { change: "The practice job's checklist step now says the checklist can be filled in any order: take photos whenever it suits you; the app shows what is still missing.", covered: { tourKey: "cleaner.job.practice", version: 3, stepIds: ["checklist"] } },
+      { change: "Pilot New cleaner job flow: the room-by-room stepper (one section at a time, \"Room done — next room\") is gone. After the arrival video every section is open in any order, with a Checklist sections overview (Go to section, Still missing); unconfirmed must-confirm room reminders are listed under Before you submit and the submit route refuses them.", noVisibleChange: "Only on the real job page with the pilot on; the practice job (the toured page) has no pilots and its screen is unchanged." },
+      { change: "Settings › Review flags: the photo window (All photos within … minutes, …when there are at least … photos) is removed; Needs review no longer flags \"Photos taken in a few minutes\".", noVisibleChange: "A settings page and a Quality tab, neither of which has a tour." },
+    ],
+  },
+  {
     release: "2026.11.30-cleaning-focus",
     date: "2026-11-30",
     author: "Cleaning focus (pilot)",

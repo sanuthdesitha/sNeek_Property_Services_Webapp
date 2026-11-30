@@ -1,7 +1,8 @@
 /**
  * Settings › Cleaners & quality › Review flags (pilot "Review flags and Needs
- * review list", 2026-11-28): the thresholds of the time check, the photo
- * window, the random sample and the bedroom/bathroom estimate.
+ * review list", 2026-11-28): the thresholds of the time check, the random
+ * sample and the bedroom/bathroom estimate. (The photo window was removed on
+ * 2026-11-30; a client still sending its two keys has them dropped.)
  *
  * GET   ADMIN, and OPS_MANAGER with the Quality settings pack (view only).
  * PATCH { settings } — ADMIN only (OPS_MANAGER is refused by the live role
