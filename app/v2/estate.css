@@ -297,7 +297,13 @@
   [data-skin="estate"].e-nav-drawer[data-state="open"] { animation: none; }
 }
 @keyframes e-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-[data-skin="estate"] .e-rise { animation: e-rise var(--e-dur-slow) var(--e-ease-entrance) both; }
+/* Fill BACKWARDS only. The end state is the element's own (opacity 1, no
+   transform), so nothing needs holding after the animation — and a forwards
+   fill keeps the transform "in effect" for good, which makes the panel the
+   containing block for every `position: fixed` descendant. That is what
+   clipped dialogs and photo viewers opened from inside the cleaner + menu
+   sheet to the sheet's own box (2026-11-30). */
+[data-skin="estate"] .e-rise { animation: e-rise var(--e-dur-slow) var(--e-ease-entrance) backwards; }
 
 @media (prefers-reduced-motion: reduce) {
   [data-skin="estate"] .e-rise { animation: none; }
