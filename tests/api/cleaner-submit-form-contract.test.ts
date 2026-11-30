@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   settings: vi.fn(), continuation: vi.fn(), tasks: vi.fn(),
   report: vi.fn(), notify: vi.fn(), lifecycle: vi.fn(), automations: vi.fn(), qa: vi.fn(),
   clear: vi.fn(), lowStock: vi.fn(), unexpected: vi.fn(), templates: vi.fn(), anchor: vi.fn(), provision: vi.fn(),
-  draft: vi.fn(), lock: vi.fn(), query: vi.fn(),
+  draft: vi.fn(), lock: vi.fn(), query: vi.fn(), reminders: vi.fn(),
   office: vi.fn(), officeNotice: vi.fn(), resolveIssue: vi.fn(), resolveTask: vi.fn(), clockApproval: vi.fn(), caseCreate: vi.fn(), caseNotify: vi.fn(), stockReceipt: vi.fn(), stockWrite: vi.fn(), laundry: vi.fn(), pay: vi.fn(), payExisting: vi.fn(), followupQueue: vi.fn(),
 }));
 vi.mock("@/lib/cleaner/submission-followups", () => ({ enqueueSubmissionFollowups: mocks.followupQueue,
@@ -25,6 +25,8 @@ vi.mock("@/lib/db", () => ({ db: {
   $transaction: mocks.transaction,
 } }));
 vi.mock("@/lib/auth/session", () => ({ requireRole: mocks.role }));
+// Must-confirm property reminders (pilot "Property reminders"): only this check is replaced; the job flow decision stays real.
+vi.mock("@/lib/pilots/gates", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/pilots/gates")>()), unconfirmedSubmitReminders: mocks.reminders }));
 vi.mock("@/lib/settings", () => ({ getAppSettings: mocks.settings }));
 vi.mock("@/lib/jobs/continuation-requests", () => ({ listContinuationRequests: mocks.continuation }));
 vi.mock("@/lib/job-tasks/service", () => ({ listCleanerJobTasks: mocks.tasks, applyCleanerJobTaskUpdates: mocks.unexpected }));
@@ -91,6 +93,7 @@ beforeEach(() => {
     internalNotes: serializeJobInternalNotes({ additionals: extras }),
   };
   mocks.office.mockResolvedValue([]);
+  mocks.reminders.mockResolvedValue([]);
   mocks.role.mockResolvedValue({ user: { id: "cleaner", role: Role.CLEANER } });
   mocks.assignment.mockResolvedValue({ id: "assignment" });
   mocks.job.mockImplementation(async () => job);
@@ -130,6 +133,26 @@ beforeEach(() => {
   });
   for (const fn of [mocks.report, mocks.notify, mocks.lifecycle, mocks.automations, mocks.qa, mocks.clear, mocks.lowStock]) fn.mockResolvedValue(undefined);
   mocks.unexpected.mockImplementation(() => { throw new Error("Unexpected side-effect boundary"); });
+});
+
+describe("must-confirm property reminders at submit", () => {
+  it("an unconfirmed room reminder in a visible section refuses the submit before anything is written", async () => {
+    mocks.reminders.mockResolvedValue([{ key: "office:sink", text: "Check under the sink", moment: "ROOM", mustConfirm: true, sectionId: "kitchen" }]);
+    const response = await submit({ note: "Done", uploads: { photo: ["evidence.jpg"] } });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ code: "PROPERTY_REMINDERS_REQUIRED", items: [{ key: "office:sink", text: "Check under the sink", moment: "ROOM", sectionId: "kitchen" }] });
+    const [, subject, jobId, sections] = mocks.reminders.mock.calls[0];
+    expect(subject).toEqual({ userId: "cleaner", propertyId: "property" });
+    expect(jobId).toBe("job");
+    expect(Array.isArray(sections) && sections.length).toBeGreaterThan(0);
+    expectNoWrites();
+  });
+
+  it("none waiting (pilot off, all confirmed or a failed read, which the gate reports as none): the submit goes through", async () => {
+    const response = await submit({ note: "Done", uploads: { photo: ["evidence.jpg"] } });
+    expect(response.status, JSON.stringify(await response.json())).toBe(200);
+    expect(mocks.reminders).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("real cleaner submit form contract", () => {

@@ -30,7 +30,9 @@ import type { WorkspaceApi } from "@/components/v2/cleaner/job-stages/shared";
 import { LaundryHandoff, LAUNDRY_CARD_ID } from "@/components/v2/cleaner/job-stages/laundry-handoff";
 import { SubmittedSummary } from "@/components/v2/cleaner/job-stages/submitted-summary";
 import { SubmitBlockers } from "@/components/v2/cleaner/job-stages/submit-blockers";
-import { LeavingReminders } from "@/components/v2/cleaner/property-reminder-notes";
+import { LeavingReminders, unconfirmedRoomReminders } from "@/components/v2/cleaner/property-reminder-notes";
+import { openFormSection } from "@/components/v2/cleaner/job-stages/section-overview";
+import { isTemplateNodeVisible } from "@/lib/forms/visibility";
 import { FOCUS_PROOF_CARD_ID, FocusProofCard, focusProofMissing } from "@/components/v2/cleaner/cleaning-focus";
 import type { JumpBlocker } from "@/components/v2/cleaner/job-stages/submit-blockers";
 import { stripHtmlToText } from "@/lib/forms/sanitize";
@@ -111,6 +113,23 @@ export function StageWrapup({ api }: { api: WorkspaceApi }) {
       }]
     : [];
 
+  // Smart property reminders (pilot "Property reminders"): a must-confirm room
+  // reminder not yet confirmed. Listed, not disabling — the submit route
+  // refuses it at the time (422 PROPERTY_REMINDERS_REQUIRED).
+  const laundryReadyForVisibility = laundryEnabled ? api.laundryOutcome === "READY_FOR_PICKUP" : undefined;
+  const visibleSections = (schema?.sections ?? []).filter((section) => isTemplateNodeVisible(section as never, answers, property ?? {}, laundryReadyForVisibility));
+  const sectionTitle = new Map(visibleSections.map((section) => [String(section.id), stripHtmlToText(String(section.title ?? ""))] as const));
+  const reminderJumps: JumpBlocker[] = unconfirmedRoomReminders(api.reminderConfirm, visibleSections.map((section) => String(section.id))).map((reminder) => ({
+    key: `room-reminder-${reminder.key}`,
+    label: `Tap Done on the reminder: ${reminder.text}`,
+    where: `Clean · ${sectionTitle.get(reminder.sectionId) || "Checklist"}`,
+    onJump: () => {
+      api.setActiveStage(4);
+      setTimeout(() => openFormSection(reminder.sectionId), 60);
+    },
+  }));
+  const extraJumps = [...reminderJumps, ...focusJumps];
+
   function jumpToFormField(fieldId: string) {
     api.setActiveStage(4);
     setTimeout(() => {
@@ -134,7 +153,7 @@ export function StageWrapup({ api }: { api: WorkspaceApi }) {
   // items it shows, so an item is counted once.
   const usedCount = countItemsUsed(schema, answers, property ?? {}, laundryEnabled ? api.laundryOutcome === "READY_FOR_PICKUP" : undefined, api.payload?.stockTable);
 
-  const blockerCount = formErrors.length + laundryErrors.length + Number(tasksPending) + syncBlockers.length + focusJumps.length;
+  const blockerCount = formErrors.length + laundryErrors.length + Number(tasksPending) + syncBlockers.length + extraJumps.length;
   const submitDisabled = Boolean(busy) || tasksPending || syncBlockers.length > 0;
 
   return (
@@ -153,7 +172,7 @@ export function StageWrapup({ api }: { api: WorkspaceApi }) {
         onJumpToLaundry={jumpToLaundry}
         groupBySection={newFlow}
         sectionOrder={(schema?.sections ?? []).map((section) => stripHtmlToText(String(section.title ?? "")))}
-        extraJumps={focusJumps}
+        extraJumps={extraJumps}
       >
         {unusedCheckHold ? (
           <EButton size="sm" variant="outline" onClick={reloadForm}>Check for the office answer</EButton>

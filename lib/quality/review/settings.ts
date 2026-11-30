@@ -7,6 +7,12 @@
  * The bedroom/bathroom estimate is unset by default: "nobody has said how long
  * a clean takes" stays unknown (no flag) instead of becoming an invented
  * number.
+ *
+ * Photo timing is not a threshold (owner decision 2026-11-30: cleaners take
+ * photos whenever they like, in any order). The "Photos taken in a few
+ * minutes" flag and its two keys (`photoBurstMinutes`, `photoBurstMinPhotos`)
+ * were removed; a stored value that still carries them is read normally —
+ * the schema is not strict, so unknown keys are dropped, never "unreadable".
  */
 import { z } from "zod";
 
@@ -17,10 +23,6 @@ const minutes = z.number().int().min(0).max(1440);
 export const reviewFlagSettingsSchema = z.object({
   /** Flag "Much shorter than expected" when time on site is under this percentage of the expected time. */
   shortSharePercent: z.number().int().min(10).max(90),
-  /** Photo burst: all photos captured within this many minutes … */
-  photoBurstMinutes: z.number().int().min(1).max(60),
-  /** … when there are at least this many photos with a capture time. */
-  photoBurstMinPhotos: z.number().int().min(2).max(200),
   /** One in N unflagged submissions is listed as a random sample; 0 = no sample. */
   sampleOneIn: z.number().int().min(0).max(100),
   /** Settings-based estimate when the job and property carry no hours. Null base = no estimate. */
@@ -35,8 +37,6 @@ export type ReviewFlagSettings = z.infer<typeof reviewFlagSettingsSchema>;
 
 export const DEFAULT_REVIEW_FLAG_SETTINGS: ReviewFlagSettings = {
   shortSharePercent: 50,
-  photoBurstMinutes: 5,
-  photoBurstMinPhotos: 10,
   sampleOneIn: 5,
   estimate: { baseMinutes: null, perBedroomMinutes: null, perBathroomMinutes: null },
 };
