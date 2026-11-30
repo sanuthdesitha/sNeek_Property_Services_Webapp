@@ -22,7 +22,6 @@ import {
   locationFlags,
   overrideFlag,
   focusNotPossibleFlag,
-  photoBurst,
   timeCheck,
   timeCheckDetail,
   REVIEW_FLAG_LABEL,
@@ -149,9 +148,6 @@ async function buildRows(submissions: SubmissionFacts[], settings: Awaited<Retur
     const unknowns: ReviewUnknown[] = [];
     if (time.state === "short") flags.push({ kind: "time_short", label: REVIEW_FLAG_LABEL.time_short, detail: timeCheckDetail(time) });
     if (time.state === "unknown") unknowns.push({ kind: "time", detail: timeCheckDetail(time) });
-    const burst = photoBurst(photos, settings);
-    if (burst.flag) flags.push(burst.flag);
-    if (burst.unknown) unknowns.push(burst.unknown);
     const location = locationFlags(jobSegments, names);
     flags.push(...location.flags);
     if (location.unknown) unknowns.push(location.unknown);

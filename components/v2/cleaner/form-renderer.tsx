@@ -150,9 +150,9 @@ export function FormRenderer({
   hideExtras = false,
 }: {
   /**
-   * Room by room (cleaner job flow v2): render only these sections, open and
-   * not collapsible. Answers and uploads of the others are untouched. Omitted
-   * = every section, exactly as before.
+   * Render only these sections, open and not collapsible (the New cleaner job
+   * flow's arrival video lock). Answers and uploads of the others are
+   * untouched. Omitted = every section, exactly as before.
    */
   onlySectionIds?: readonly string[];
   /** Drawn at the top of a section's body (smart property reminders for that room). */
@@ -371,7 +371,7 @@ export function FormRenderer({
   const engagedErrors = revealAll
     ? errors
     : errors.filter((e) => touched.has(e.fieldId));
-  // Room by room: the summary lists only the rooms on screen (the stepper lists the rest).
+  // Limited to some sections (arrival video lock): the summary lists only those on screen.
   const visibleErrors = shownSections ? engagedErrors.filter((e) => shownSections.has(String(e.sectionId))) : engagedErrors;
 
   const stockTableCtx = React.useMemo<StockTableRenderCtx>(
@@ -648,6 +648,22 @@ function SectionBlock({
     window.addEventListener("sneek:open-form-field", reveal);
     return () => window.removeEventListener("sneek:open-form-field", reveal);
   }, [section.fields]);
+  // `sneek:open-form-section` { sectionId } (the New cleaner job flow's section
+  // overview and Wrap up's room reminder jumps): open this section and bring
+  // it into view. Nothing else dispatches it, so other callers are unchanged.
+  const sectionRef = React.useRef<HTMLElement | null>(null);
+  React.useEffect(() => {
+    const openSection = (event: Event) => {
+      if ((event as CustomEvent<{ sectionId?: unknown }>)?.detail?.sectionId !== section.id) return;
+      setOpen(true);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        sectionRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+      }));
+    };
+    window.addEventListener("sneek:open-form-section", openSection);
+    return () => window.removeEventListener("sneek:open-form-section", openSection);
+  }, [section.id]);
   const [guided, setGuided] = React.useState(false);
   const collapsible = forceCollapsible || Boolean(section.collapsible);
   const complete = progress != null && progress.total > 0 && progress.done >= progress.total;
@@ -684,7 +700,7 @@ function SectionBlock({
   }));
 
   return (
-    <section className="rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))]">
+    <section ref={sectionRef} className="rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))]">
       <button
         type="button"
         onClick={() => collapsible && setOpen((v) => !v)}

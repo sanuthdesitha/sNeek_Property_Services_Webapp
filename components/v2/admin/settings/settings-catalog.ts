@@ -392,7 +392,7 @@ export const SETTINGS_DESTINATIONS = [
     // Operations managers view with the Quality settings pack; administrators change.
     key: "review-flags",
     label: "Review flags",
-    description: "When a submitted job is flagged for the Needs review list: much shorter than expected, photos taken in a few minutes, the random sample, and the bedroom and bathroom estimate.",
+    description: "When a submitted job is flagged for the Needs review list: much shorter than expected, the random sample, and the bedroom and bathroom estimate.",
     group: "quality",
     adminOnly: false,
     href: "/v2/admin/settings/review-flags",
