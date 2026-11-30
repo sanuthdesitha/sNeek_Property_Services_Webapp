@@ -68,6 +68,7 @@ export const TOUR_TARGETS = {
   "cleaner.today.clock": { page: "/v2/cleaner", label: "Clocked in or not", portal: "cleaner" },
   "cleaner.today.nextJob": { page: "/v2/cleaner", label: "Next job card", portal: "cleaner" },
   "cleaner.today.offer": { page: "/v2/cleaner", label: "Offer card", portal: "cleaner" },
+  "cleaner.today.focus": { page: "/v2/cleaner", label: "This week's or fortnight's cleaning focus card", portal: "cleaner" },
   "cleaner.tabs.pay": { page: "*", label: "Pay tab", portal: "cleaner" },
 
   // Cleaner · practice job (/v2/cleaner/jobs/practice renders the real job stages)

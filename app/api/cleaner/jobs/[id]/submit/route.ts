@@ -14,6 +14,7 @@ import { destinationOf, evidenceSubmissionChanged } from "@/lib/cleaner/evidence
 import { NextRequest, NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/session";
 import { cleanerJobFlowOn, unconfirmedLeavingReminders } from "@/lib/pilots/gates";
+import { missingFocusProof } from "@/lib/cleaning-focus/job";
 import { db } from "@/lib/db";
 import { ActionReceiptError, withCleanerAction } from "@/lib/cleaner/action-receipt";
 import { submitJobSchema } from "@/lib/validations/job";
@@ -641,6 +642,21 @@ export async function POST(
           error: "Confirm the before-you-leave reminders before submitting.",
           code: "PROPERTY_REMINDERS_REQUIRED",
           items: leavingUnconfirmed.map((item) => ({ key: item.key, text: item.text })),
+        },
+        { status: 422 }
+      );
+    }
+
+    // Cleaning focus (pilot "Cleaning focus", decided now): when the focus
+    // asks for proof, a photo or "Not possible at this property" with a reason
+    // is needed. Pilot off, focus ended or edited away, or a failed read → none.
+    const focusMissing = await missingFocusProof({ jobId: job.id, userId: session.user.id, propertyId: job.propertyId, scheduledDate: job.scheduledDate });
+    if (focusMissing) {
+      return NextResponse.json(
+        {
+          error: `Add a focus proof photo for "${focusMissing.title}", or choose "Not possible at this property" with a reason.`,
+          code: "CLEANING_FOCUS_PROOF_REQUIRED",
+          focus: focusMissing,
         },
         { status: 422 }
       );

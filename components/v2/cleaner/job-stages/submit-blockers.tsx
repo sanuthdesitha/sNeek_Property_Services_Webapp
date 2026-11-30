@@ -20,6 +20,14 @@ export interface FormBlocker {
   sectionLabel?: string | null;
 }
 
+/** A blocker outside the form (for example the cleaning focus proof), with where it is fixed. */
+export interface JumpBlocker {
+  key: string;
+  label: string;
+  where: string;
+  onJump: () => void;
+}
+
 export interface SubmitBlockersProps {
   /** Device and sync blockers (uploads still on this phone, unused attachments, form contract). */
   syncBlockers: string[];
@@ -36,6 +44,8 @@ export interface SubmitBlockersProps {
   groupBySection?: boolean;
   /** Section titles in form order, so the groups follow the form. */
   sectionOrder?: string[];
+  /** Other blockers, each a jump (listed after the laundry ones). */
+  extraJumps?: JumpBlocker[];
   /** Draft save state and busy notes, rendered under the list. */
   children?: React.ReactNode;
 }
@@ -93,9 +103,10 @@ export function SubmitBlockers({
   onJumpToLaundry,
   groupBySection = false,
   sectionOrder = [],
+  extraJumps = [],
   children,
 }: SubmitBlockersProps) {
-  const total = formErrors.length + laundryErrors.length + Number(tasksPending) + syncBlockers.length;
+  const total = formErrors.length + laundryErrors.length + Number(tasksPending) + syncBlockers.length + extraJumps.length;
 
   return (
     <section aria-labelledby="wrapup-before-submit" className="space-y-2 rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border-gold)/0.4)] bg-[hsl(var(--e-surface))] p-4 shadow-[var(--e-elevation-gold)]">
@@ -131,6 +142,9 @@ export function SubmitBlockers({
                 ))}
             {laundryErrors.map((message, index) => (
               <JumpRow key={`laundry-${index}`} where="Wrap up · Laundry handoff" onClick={onJumpToLaundry}>{message}</JumpRow>
+            ))}
+            {extraJumps.map((jump) => (
+              <JumpRow key={jump.key} where={jump.where} onClick={jump.onJump}>{jump.label}</JumpRow>
             ))}
           </ul>
           {syncBlockers.length > 0 ? (

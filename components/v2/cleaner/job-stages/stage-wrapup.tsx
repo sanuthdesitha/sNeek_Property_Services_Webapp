@@ -31,6 +31,8 @@ import { LaundryHandoff, LAUNDRY_CARD_ID } from "@/components/v2/cleaner/job-sta
 import { SubmittedSummary } from "@/components/v2/cleaner/job-stages/submitted-summary";
 import { SubmitBlockers } from "@/components/v2/cleaner/job-stages/submit-blockers";
 import { LeavingReminders } from "@/components/v2/cleaner/property-reminder-notes";
+import { FOCUS_PROOF_CARD_ID, FocusProofCard, focusProofMissing } from "@/components/v2/cleaner/cleaning-focus";
+import type { JumpBlocker } from "@/components/v2/cleaner/job-stages/submit-blockers";
 import { stripHtmlToText } from "@/lib/forms/sanitize";
 import { StickyActionBar } from "@/components/v2/cleaner/job-stages/stage-footer";
 import { EvidenceOverrideRequest } from "@/components/v2/cleaner/evidence-override-request";
@@ -99,6 +101,15 @@ export function StageWrapup({ api }: { api: WorkspaceApi }) {
   }
 
   const tasksPending = jobTasks.length > 0 && !allTasksDecided;
+  // Cleaning focus (pilot "Cleaning focus"): listed, not disabling — the submit route decides at the time.
+  const focusJumps: JumpBlocker[] = focusProofMissing(api.cleaningFocus)
+    ? [{
+        key: "cleaning-focus",
+        label: `Add the focus proof: ${api.cleaningFocus?.active?.focus.title ?? "this week's focus"}`,
+        where: "Wrap up · Focus proof",
+        onJump: () => document.getElementById(FOCUS_PROOF_CARD_ID)?.scrollIntoView({ behavior: "smooth", block: "center" }),
+      }]
+    : [];
 
   function jumpToFormField(fieldId: string) {
     api.setActiveStage(4);
@@ -123,7 +134,7 @@ export function StageWrapup({ api }: { api: WorkspaceApi }) {
   // items it shows, so an item is counted once.
   const usedCount = countItemsUsed(schema, answers, property ?? {}, laundryEnabled ? api.laundryOutcome === "READY_FOR_PICKUP" : undefined, api.payload?.stockTable);
 
-  const blockerCount = formErrors.length + laundryErrors.length + Number(tasksPending) + syncBlockers.length;
+  const blockerCount = formErrors.length + laundryErrors.length + Number(tasksPending) + syncBlockers.length + focusJumps.length;
   const submitDisabled = Boolean(busy) || tasksPending || syncBlockers.length > 0;
 
   return (
@@ -142,6 +153,7 @@ export function StageWrapup({ api }: { api: WorkspaceApi }) {
         onJumpToLaundry={jumpToLaundry}
         groupBySection={newFlow}
         sectionOrder={(schema?.sections ?? []).map((section) => stripHtmlToText(String(section.title ?? "")))}
+        extraJumps={focusJumps}
       >
         {unusedCheckHold ? (
           <EButton size="sm" variant="outline" onClick={reloadForm}>Check for the office answer</EButton>
@@ -166,6 +178,11 @@ export function StageWrapup({ api }: { api: WorkspaceApi }) {
             : ""}
         </p>
       </SubmitBlockers>
+
+      {/* Cleaning focus proof (pilot "Cleaning focus"): photos, or not possible with a reason. */}
+      {api.cleaningFocus ? (
+        <FocusProofCard api={api.cleaningFocus} disabled={locked} addressLine={addressLine} propertyName={(property?.name as string) || undefined} />
+      ) : null}
 
       {/* Laundry — turnover only */}
       {laundryEnabled ? <LaundryHandoff api={api} /> : null}

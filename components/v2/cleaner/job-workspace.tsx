@@ -84,6 +84,7 @@ import { LAUNDRY_SKIP_REASONS } from "@/lib/laundry/constants";
 import { FinalCheckupDialog } from "@/components/v2/cleaner/final-checkup-dialog";
 import { useReminderConfirm } from "@/components/v2/cleaner/property-reminder-notes";
 import { StartBriefingDialog } from "@/components/v2/cleaner/start-briefing-dialog";
+import { CleaningFocusDialog, FOCUS_PROOF_CARD_ID, useCleaningFocus } from "@/components/v2/cleaner/cleaning-focus";
 import { TimingReconfirm, readTimingAckPayload } from "@/components/v2/cleaner/job-stages/timing-reconfirm";
 import {
   startBriefingHash,
@@ -208,6 +209,8 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
   const [payload, setPayload] = React.useState<any>(null);
   // Smart property reminders: confirmations shared by the room notes and Wrap up.
   const reminderConfirm = useReminderConfirm(jobId, payload, true);
+  // Cleaning focus (pilot "Cleaning focus"): the popup when the job opens and Wrap up's Focus proof.
+  const cleaningFocus = useCleaningFocus(jobId);
   const evidenceScope = React.useMemo(() => payload?.formRevision && payload?.template?.id ? {
     draftIdentity, jobId, templateId: payload.template.id as string, formRevision: payload.formRevision as string,
   } : null, [draftIdentity, jobId, payload?.formRevision, payload?.template?.id]);
@@ -1522,6 +1525,13 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
       actionError = e;
       // Server-side final check-up gate (R7): reopen the dialog for exactly the
       // items the server says are missing.
+      // Cleaning focus gate: re-read the focus (it may have changed) and show the proof area.
+      if (e?.code === "CLEANING_FOCUS_PROOF_REQUIRED") {
+        void cleaningFocus.reload();
+        flash("danger", e.message);
+        document.getElementById(FOCUS_PROOF_CARD_ID)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
       if (e?.code === "FINAL_CHECKUP_REQUIRED") {
         const serverItems = Array.isArray(e?.data?.items)
           ? (e.data.items as ResolvedFinalCheckupItem[]).filter(
@@ -1643,6 +1653,7 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
       });
     },
     reminderConfirm,
+    cleaningFocus,
     payload,
     job,
     property,
@@ -1992,6 +2003,14 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
           </EButton>
         </div>
       </EModal>
+
+      {/* Cleaning focus — once per job per cleaner, after the other popups; never blocks clock-in. */}
+      {!locked ? (
+        <CleaningFocusDialog
+          api={cleaningFocus}
+          suppressed={importantOpen || Boolean(briefingPrompt) || Boolean(gpsBlocked) || Boolean(offSitePrompt) || finalCheckupOpen}
+        />
+      ) : null}
 
       {/* Start briefing — opens on clock-in when the job carries anything the
           cleaner must have read first (timing rules, tasks, the job note). */}

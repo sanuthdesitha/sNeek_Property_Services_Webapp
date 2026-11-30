@@ -6977,3 +6977,72 @@ model SubmissionReview {
   @@index([createdAt])
   @@index([jobId])
 }
+
+/// Cleaning focus (pilot "Cleaning focus", 2026-11-30): one extra area to
+/// clean at every property for a week or two, set by the office. At most one
+/// focus applies to a job date and property (checked when saved). Ending early
+/// keeps the row; the focus stops applying from the day it was ended.
+model CleaningFocus {
+  id            String    @id @default(cuid())
+  title         String
+  instructions  String    @db.Text
+  /// First and last calendar day (organisation calendar, unshifted, inclusive).
+  startDate     DateTime  @db.Date
+  endDate       DateTime  @db.Date
+  proofRequired Boolean   @default(true)
+  /// True = every property; false = only `propertyIds`.
+  allProperties Boolean   @default(true)
+  propertyIds   String[]  @default([])
+  /// Actual actor and the role acted as (never an impersonated target).
+  createdById   String
+  createdByRole Role
+  updatedById   String?
+  updatedByRole Role?
+  endedAt       DateTime?
+  /// The organisation calendar day it was ended: it applies to no job from that day.
+  endedOn       DateTime? @db.Date
+  endedById     String?
+  endedByRole   Role?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  seen   CleaningFocusSeen[]
+  proofs CleaningFocusProof[]
+
+  @@index([startDate, endDate])
+}
+
+/// A cleaner read the cleaning focus popup on a job ("Got it"): shown once per job per cleaner.
+model CleaningFocusSeen {
+  id      String   @id @default(cuid())
+  focusId String
+  jobId   String
+  userId  String
+  seenAt  DateTime @default(now())
+
+  focus CleaningFocus @relation(fields: [focusId], references: [id], onDelete: Cascade)
+
+  @@unique([focusId, jobId, userId])
+  @@index([jobId])
+}
+
+/// The proof of a cleaning focus on one job (shared by the job's cleaners):
+/// photos, or "Not possible at this property" with a reason. Photos taken off
+/// the list are kept in `removedPhotoKeys`; the files are never deleted.
+model CleaningFocusProof {
+  id                String   @id @default(cuid())
+  focusId           String
+  jobId             String
+  photoKeys         String[] @default([])
+  removedPhotoKeys  String[] @default([])
+  notPossibleReason String?  @db.Text
+  recordedById      String
+  updatedById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  focus CleaningFocus @relation(fields: [focusId], references: [id], onDelete: Cascade)
+
+  @@unique([focusId, jobId])
+  @@index([jobId])
+}
