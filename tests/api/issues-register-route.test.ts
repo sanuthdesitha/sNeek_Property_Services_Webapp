@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** All issues register routes: live role, pilot, packs per source, impersonation, inputs. */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { Role } from "@prisma/client";
 import { allOpsLevels } from "@/lib/rbac/ops-catalog";
@@ -33,7 +33,10 @@ const qaRow = {
   category: "bathroom", categoryLabel: "Bathroom", severity: "HIGH", severityLabel: "Major", open: true, statusLabel: "Pending", closedAt: null, closedBy: null, href: "/x",
 };
 
+// The fixture row is dated 27 Nov 2026: pin "now" so its age (under 48 h) does not depend on the day the suite runs.
+afterEach(() => vi.useRealTimers());
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-28T02:00:00Z") });
   vi.resetAllMocks();
   m.role.mockResolvedValue({ user: { id: "admin-1", role: Role.ADMIN } });
   m.pilot.mockResolvedValue(true);
