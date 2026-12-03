@@ -1,5 +1,5 @@
 /**
- * Create "Airbnb Turnover v4 — Hotel standard" (docs/forms/airbnb-turnover-v4.json) as a DRAFT.
+ * Create "Airbnb Turnover v4 — Hotel standard (rev 2)" (docs/forms/airbnb-turnover-v4.json) as a DRAFT.
  *
  * Usage (run with the target DATABASE_URL):
  *
@@ -11,6 +11,11 @@
  * Dry run by default. It never publishes, never edits v1, v2, v3 or any other form,
  * and never changes which form jobs use: the draft is inactive until an admin
  * publishes it in Forms. Re-running skips a form whose name already exists.
+ *
+ * Revision 2 (2026-12-02) is named "Airbnb Turnover v4 — Hotel standard (rev 2)",
+ * so a database that already holds the first v4 draft ("… Hotel standard")
+ * gets the revision as a second, separate draft. The earlier draft is never
+ * edited or deleted here; the owner archives or deletes it in Forms.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";

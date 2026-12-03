@@ -1,10 +1,10 @@
 {
   "format": "sneek.form-templates",
   "formatVersion": 1,
-  "exportedAt": "2026-11-28T00:00:00.000Z",
+  "exportedAt": "2026-12-02T00:00:00.000Z",
   "forms": [
     {
-      "name": "Airbnb Turnover v4 — Hotel standard",
+      "name": "Airbnb Turnover v4 — Hotel standard (rev 2)",
       "serviceType": "AIRBNB_TURNOVER",
       "tags": [
         "v4",
@@ -13,7 +13,7 @@
         "Needs review"
       ],
       "source": "draft",
-      "sourceVersion": 1,
+      "sourceVersion": 2,
       "schema": {
         "standardSections": false,
         "sections": [
@@ -26,7 +26,7 @@
                 "id": "start-read-first",
                 "type": "instruction",
                 "label": "Read first",
-                "helpText": "Do not touch anything yet. Film first, then clean. If something looks wrong, tell the office before you start, not after."
+                "helpText": "Do not touch anything yet. Film first, then clean. Take the photos whenever it suits you, in any order. If something looks wrong, tell the office before you start, not after."
               },
               {
                 "id": "start-access-ok",
@@ -194,10 +194,10 @@
               {
                 "id": "arrival-walkthrough-video",
                 "type": "video",
-                "walkthroughVideo": "arrival",
                 "label": "Arrival walkthrough video",
                 "required": true,
                 "mediaMode": "video",
+                "walkthroughVideo": "arrival",
                 "evidenceCategory": "PROPERTY_CONFIRM",
                 "severity": "high",
                 "instructions": "Walk slowly. Every room, every cupboard area. In each room film the ceiling, then the walls, then the floor. Open the oven, fridge and microwave. All of the property must be on the video before you touch anything."
@@ -480,8 +480,8 @@
                 "severity": "high",
                 "locationTag": "Kitchen",
                 "evidenceCategory": "KITCHEN",
-                "instructions": "One photo each, door wide open: fridge with the drawers pulled out, microwave inside, oven inside, dishwasher inside with the filter. No dishwasher? Photo the freezer instead.",
-                "aiCriteria": "Four photos with doors fully open: fridge with drawers pulled out, inside the microwave, inside the oven, inside the dishwasher with the filter visible. No guest food, spills, crumbs, grease or splatter. Fail if a door is closed, the inside is not visible, or the photo is blurry."
+                "instructions": "One photo each, door wide open: fridge with the drawers pulled out, microwave inside, oven inside, dishwasher inside with the filter. The oven is wiped inside on every clean: its photo shows the oven floor, back wall and racks. No dishwasher? Photo the freezer instead.",
+                "aiCriteria": "Four photos with doors fully open: fridge with drawers pulled out, inside the microwave, inside the oven with its floor, back wall and racks visible, inside the dishwasher with the filter visible. No guest food, spills, crumbs, grease or splatter. Fail if a door is closed, the inside is not visible, the oven interior is not shown, or the photo is blurry."
               },
               {
                 "id": "kitchen-benches-sink",
@@ -540,6 +540,18 @@
                 "aiCriteria": "Cupboards open, pots, pans and glasses clean, dry and neatly placed. No food, grease or water marks on shelves."
               },
               {
+                "id": "kitchen-door-fronts-photo",
+                "type": "photo",
+                "label": "Cupboard door fronts, doors closed",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "locationTag": "Kitchen",
+                "evidenceCategory": "KITCHEN",
+                "helpText": "Stand back so the doors show from top to bottom.",
+                "aiCriteria": "Kitchen cupboard doors closed, shown from the top edge to the bottom edge. No streaks, drips, splash marks, fingerprints or food on the fronts or handles. Fail if only part of the doors is in frame or the doors are open."
+              },
+              {
                 "id": "kitchen-hand-checked",
                 "type": "yesno",
                 "label": "Checked every pot, pan, glass, plate and cutlery piece by hand?",
@@ -551,14 +563,14 @@
               {
                 "id": "kitchen-bin",
                 "type": "photo",
-                "label": "Bin emptied, new bag fitted neatly",
+                "label": "Bin emptied and wiped, new bag fitted neatly, lid in view",
                 "required": true,
                 "minPhotos": 1,
                 "stampTag": "after",
                 "locationTag": "Kitchen",
                 "evidenceCategory": "KITCHEN",
-                "helpText": "Bag folded over the rim, no loose plastic showing.",
-                "aiCriteria": "Bin empty with a new bag folded neatly over the rim, no loose plastic hanging inside, no residue in the bin or lid. Fail if the bin has rubbish or no bag."
+                "helpText": "Lid open or beside the bin so it is in the photo. Bag folded over the rim, no loose plastic showing.",
+                "aiCriteria": "Bin empty with a new bag folded neatly over the rim, no loose plastic hanging inside. The lid is in the photo (open or beside the bin) with no residue or drips. Rim, the body under the rim and the floor around the bin clean. Fail if the bin has rubbish or no bag, or the lid is not in the photo."
               },
               {
                 "id": "kitchen-splashback",
@@ -573,15 +585,40 @@
                 "required": true
               },
               {
+                "id": "kitchen-oven-inside",
+                "type": "checkbox",
+                "label": "Inside the oven wiped: floor, back wall, door glass and racks — every clean",
+                "required": true,
+                "helpText": "Every clean, even when it looks clean. The appliance photo shows it."
+              },
+              {
                 "id": "kitchen-tap-fittings",
                 "type": "checkbox",
                 "label": "Around and behind the tap fittings scrubbed",
                 "required": true
               },
               {
+                "id": "kitchen-door-fronts",
+                "type": "checkbox",
+                "label": "Cupboard door fronts wiped top to bottom: no streaks or drips",
+                "required": true
+              },
+              {
                 "id": "kitchen-fronts",
                 "type": "checkbox",
-                "label": "Cupboard fronts, drawers and handles wiped; fridge outside wiped",
+                "label": "Drawers and handles wiped; fridge outside wiped",
+                "required": true
+              },
+              {
+                "id": "kitchen-bin-wiped",
+                "type": "checkbox",
+                "label": "Bin wiped: lid both sides, the rim, the body under the rim, and the floor around it",
+                "required": true
+              },
+              {
+                "id": "kitchen-cutlery-drawer",
+                "type": "checkbox",
+                "label": "Cutlery drawer organised and the tray free of crumbs",
                 "required": true
               },
               {
@@ -634,14 +671,14 @@
               {
                 "id": "bath-toilet",
                 "type": "photo",
-                "label": "Toilet: seat up, bowl, then the base and floor corners",
+                "label": "Toilet: seat up, the bowl, and the base with the floor corners",
                 "required": true,
                 "minPhotos": 3,
                 "stampTag": "after",
                 "severity": "high",
                 "locationTag": "Bathroom",
                 "evidenceCategory": "BATHROOM",
-                "instructions": "Photo 1: lid and seat up, showing the underside. Photo 2: into the bowl. Photo 3: crouch down — the base with the floor corners beside and behind it.",
+                "instructions": "Three photos, in any order: lid and seat up, showing the underside; into the bowl; crouching down, the base with the floor corners beside and behind it.",
                 "aiCriteria": "Three photos. Underside of the seat and lid with no marks or hair. Bowl with no stains under the rim. Base and the floor corners beside and behind it with no hair, dust or yellow marks. Fail if the underside or the base is not in frame."
               },
               {
@@ -707,7 +744,7 @@
               {
                 "id": "bath-basin-mirror",
                 "type": "photo",
-                "label": "Basin with the drain cap lifted and tap bases, then the mirror",
+                "label": "Basin with the drain cap lifted and tap bases, and the mirror",
                 "required": true,
                 "minPhotos": 2,
                 "stampTag": "after",
@@ -867,7 +904,7 @@
                 "severity": "high",
                 "locationTag": "Bedroom",
                 "evidenceCategory": "BEDROOM",
-                "instructions": "Photo 1: from the foot of the bed, all four corners in frame. Photo 2: close-up of the pillows. Tight, almost no wrinkles, corners tucked, pillows square.",
+                "instructions": "Two photos, in any order: from the foot of the bed with all four corners in frame, and a close-up of the pillows. Tight, almost no wrinkles, corners tucked, pillows square.",
                 "aiCriteria": "Whole bed visible with all four corners. Sheets and cover tight with almost no wrinkles, corners tucked, cover straight and even on both sides. Pillows plumped and square, cases fresh and matching. No hair on the linen. Fail if a corner is cut off, or the linen looks slept-in or creased."
               },
               {
@@ -883,15 +920,62 @@
                 "aiCriteria": "Floor under the bed visible with a torch: no rubbish, hair, dust, socks, wrappers or guest items. Fail if it is too dark to see under the bed."
               },
               {
+                "id": "bed-wardrobe-here",
+                "type": "select",
+                "label": "Wardrobe in this room?",
+                "required": true,
+                "options": [
+                  "Wardrobe in this room",
+                  "No wardrobe in this room"
+                ],
+                "locationTag": "Bedroom",
+                "children": [
+                  {
+                    "id": "bed-wardrobe-vacuumed",
+                    "type": "checkbox",
+                    "label": "Inside the wardrobe vacuumed: floor and shelves — every clean",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "bed-wardrobe-here",
+                      "operator": "equals",
+                      "value": "Wardrobe in this room"
+                    }
+                  },
+                  {
+                    "id": "bed-wardrobe-rail",
+                    "type": "checkbox",
+                    "label": "Wardrobe rail wiped if dusty or marked",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "bed-wardrobe-here",
+                      "operator": "equals",
+                      "value": "Wardrobe in this room"
+                    }
+                  }
+                ]
+              },
+              {
                 "id": "bed-wardrobe",
                 "type": "photo",
-                "label": "Inside the wardrobe and drawers",
+                "label": "Inside the wardrobe, doors open: floor and shelves vacuumed",
                 "required": true,
                 "minPhotos": 1,
                 "stampTag": "after",
                 "locationTag": "Bedroom",
                 "evidenceCategory": "BEDROOM",
-                "aiCriteria": "Wardrobe and drawers open: no hair, dust, hangers on the floor or items left behind."
+                "conditional": {
+                  "fieldId": "bed-wardrobe-here",
+                  "operator": "equals",
+                  "value": "Wardrobe in this room"
+                },
+                "aiCriteria": "Wardrobe doors open with the wardrobe floor and shelves in frame: vacuumed, no hair, dust, fluff, hangers on the floor or items left behind. Rail with no dust or marks. Fail if the doors are closed or the wardrobe floor is not in the photo."
+              },
+              {
+                "id": "bed-drawers-checked",
+                "type": "checkbox",
+                "label": "Every wardrobe and bedside drawer opened and checked",
+                "required": true,
+                "helpText": "Anything a guest left: use + → Lost item found for each item. Throw out rubbish."
               },
               {
                 "id": "bed-items-found",
@@ -984,7 +1068,7 @@
                 "severity": "high",
                 "locationTag": "Living",
                 "evidenceCategory": "LIVING",
-                "aiCriteria": "Photo 1: cushions lifted, sofa base free of crumbs, coins, hair and rubbish. Photo 2: floor under the sofa free of dust and items. Fail if cushions are not lifted."
+                "aiCriteria": "Two photos, in any order: cushions lifted with the sofa base free of crumbs, coins, hair and rubbish, and the floor under the sofa free of dust and items. Fail if cushions are not lifted."
               },
               {
                 "id": "living-behind-sofa",
@@ -1099,6 +1183,41 @@
                 "required": true
               },
               {
+                "id": "living-dining",
+                "type": "select",
+                "label": "Dining table and chairs",
+                "required": true,
+                "options": [
+                  "Dining table here",
+                  "No dining table here"
+                ],
+                "locationTag": "Living",
+                "children": [
+                  {
+                    "id": "living-dining-chairs",
+                    "type": "checkbox",
+                    "label": "Dining chairs wiped: seats, backs and the gaps in mesh or woven seats",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "living-dining",
+                      "operator": "equals",
+                      "value": "Dining table here"
+                    }
+                  },
+                  {
+                    "id": "living-dining-legs",
+                    "type": "checkbox",
+                    "label": "Dining table legs and the base bar near the floor wiped",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "living-dining",
+                      "operator": "equals",
+                      "value": "Dining table here"
+                    }
+                  }
+                ]
+              },
+              {
                 "id": "living-closeup-tv-unit",
                 "type": "photo",
                 "label": "Close-up: top of the TV unit and behind the TV",
@@ -1189,6 +1308,52 @@
                 }
               },
               {
+                "id": "utility-linen-bin",
+                "type": "select",
+                "label": "Laundry bin for the dirty linen bags",
+                "required": true,
+                "options": [
+                  "Locked bin here",
+                  "No laundry bin here"
+                ],
+                "conditional": {
+                  "propertyField": "laundryEnabled",
+                  "operator": "equals",
+                  "value": true
+                },
+                "locationTag": "Laundry",
+                "children": [
+                  {
+                    "id": "utility-linen-bin-locked",
+                    "type": "checkbox",
+                    "label": "Laundry bin closed and locked properly — pull the lid to check",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "utility-linen-bin",
+                      "operator": "equals",
+                      "value": "Locked bin here"
+                    }
+                  },
+                  {
+                    "id": "utility-linen-bin-photo",
+                    "type": "photo",
+                    "label": "Laundry bin locked",
+                    "required": true,
+                    "minPhotos": 1,
+                    "stampTag": "after",
+                    "locationTag": "Laundry",
+                    "evidenceCategory": "PROPERTY_CONFIRM",
+                    "conditional": {
+                      "fieldId": "utility-linen-bin",
+                      "operator": "equals",
+                      "value": "Locked bin here"
+                    },
+                    "helpText": "The lid shut with the lock or padlock in view. The bag count and bag photo still go in Wrap up.",
+                    "aiCriteria": "The laundry bin with its lid fully shut and the lock or padlock closed and clearly visible. Fail if the lid is open or raised, or the lock is not in the photo or hangs open."
+                  }
+                ]
+              },
+              {
                 "id": "utility-spare-sets",
                 "type": "number",
                 "label": "Clean spare linen sets left",
@@ -1253,6 +1418,12 @@
                 "evidenceCategory": "OUTDOOR",
                 "helpText": "Corners and the drain swept, all leaves gone, furniture wiped and set back as in the listing.",
                 "aiCriteria": "Floor swept including corners and the drain, no leaves, butts or rubbish. Outdoor furniture wiped and set out as in the listing. Glass free of hand marks. No full ashtrays, bottles or cans."
+              },
+              {
+                "id": "balcony-swept",
+                "type": "checkbox",
+                "label": "Balcony floor swept: corners, edges and the drain, all leaves gone",
+                "required": true
               },
               {
                 "id": "balcony-butts-bottles",
@@ -1872,10 +2043,10 @@
               {
                 "id": "exit-walkthrough-video",
                 "type": "video",
-                "walkthroughVideo": "exit",
                 "label": "Final walkthrough video",
                 "required": true,
                 "mediaMode": "video",
+                "walkthroughVideo": "exit",
                 "evidenceCategory": "FINAL",
                 "severity": "high",
                 "instructions": "Same route as your arrival video, slowly, ceiling to floor in every room. Open the fridge, show each bed and bathroom, then the keys spot."
