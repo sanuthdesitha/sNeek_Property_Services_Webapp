@@ -24,6 +24,14 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.03-uploads-retry-all",
+    date: "2026-12-03",
+    author: "Cleaner uploads: causes fixed, one Retry all",
+    items: [
+      { change: "Uploads that did not finish are one line in the activity bar (\"3 uploads did not finish\", Retry all, Show files); the per-file Retry upload, Save original and Why upload failed controls under each question and the red Retry on Bulk photos tiles are gone.", noVisibleChange: "Shown only after a real upload fails; the real job page has no tour and the practice job never uploads, so no toured screen changes." },
+    ],
+  },
+  {
     release: "2026.11.30-photos-any-order",
     date: "2026-11-30",
     author: "Cleaner job flow v2 (owner decision: photos in any order)",
