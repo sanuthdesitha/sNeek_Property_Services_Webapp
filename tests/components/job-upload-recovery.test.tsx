@@ -118,3 +118,32 @@ it("a late scan for a job the cleaner has left does not populate the new job", a
   expect(getFailedUploadsSnapshot().entries.filter(item => item.group.endsWith(":job"))).toHaveLength(0);
   slow.mockRestore();
 });
+
+it("does not offer Retry all for a file the server refused as too large; it says why instead", async () => {
+  m.rows.set("big", record("big", { error: "File too large (max 20MB)", errorKind: "too_large" }));
+  m.rows.set("net", record("net"));
+  render(<Harness />);
+  await waitFor(() => expect(getFailedUploadsSnapshot().entries).toHaveLength(2));
+  const byId = new Map(getFailedUploadsSnapshot().entries.map(item => [item.id, item]));
+  expect(byId.get("big")).toMatchObject({ kind: "too_large", retryable: false });
+  expect(byId.get("net")).toMatchObject({ kind: "network", retryable: true });
+  m.process.mockResolvedValue({ key: "k", url: "/k", kind: "image" });
+  await act(async () => { await retryAllFailedUploads(); });
+  expect(m.process.mock.calls.map(call => call[0].id)).toEqual(["net"]);
+});
+
+it("offers to save the original only for a camera shot that never reached device storage", async () => {
+  const { retainVolatileEvidence, releaseVolatileEvidence } = await import("@/lib/cleaner/evidence-volatile");
+  retainVolatileEvidence(record("cam", { source: "camera", status: "preparing" }) as any);
+  retainVolatileEvidence(record("pick", { source: "gallery", status: "preparing" }) as any);
+  m.rows.set("saved", record("saved", { source: "camera" }));
+  render(<Harness />);
+  await waitFor(() => expect(getFailedUploadsSnapshot().entries).toHaveLength(3));
+  const byId = new Map(getFailedUploadsSnapshot().entries.map(item => [item.id, item]));
+  expect(byId.get("cam")?.original).toBeInstanceOf(File);
+  expect(byId.get("cam")?.kind).toBe("not_saved");
+  // A gallery pick is still in the phone's photos; a device-saved capture is on the phone.
+  expect(byId.get("pick")?.original).toBeUndefined();
+  expect(byId.get("saved")?.original).toBeUndefined();
+  releaseVolatileEvidence("cam"); releaseVolatileEvidence("pick");
+});

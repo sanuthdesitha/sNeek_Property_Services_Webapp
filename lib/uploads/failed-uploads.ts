@@ -32,6 +32,13 @@ export interface FailedUploadEntry {
   retryable: boolean;
   message: string;
   retry: () => Promise<FailedUploadRetryResult>;
+  /**
+   * Set only when this page holds the cleaner's only copy: a photo or video
+   * taken with the camera (not picked from the gallery) that could not be
+   * saved on the phone. Closing the page would lose it, so the bar offers one
+   * "Save originals" for these. Device-saved evidence never sets it.
+   */
+  original?: File;
 }
 
 export interface RetryAllProgress {
@@ -171,6 +178,34 @@ export function retryAllFailedUploads(): Promise<void> {
     emit();
   });
   return running;
+}
+
+/** The listed files whose only copy is this page (see `FailedUploadEntry.original`). */
+export function onlyCopyEntries(list: FailedUploadEntry[]): FailedUploadEntry[] {
+  return list.filter(entry => entry.original instanceof Blob && entry.original.size > 0);
+}
+
+/**
+ * Hands every only-copy original to the browser to keep (Files, Photos or
+ * Downloads, depending on the phone). Returns how many were offered.
+ */
+export function saveOnlyCopyOriginals(list: FailedUploadEntry[] = snapshot.entries): number {
+  if (typeof document === "undefined") return 0;
+  const targets = onlyCopyEntries(list);
+  for (const entry of targets) {
+    const file = entry.original!;
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = file.name || entry.name;
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    // Long enough for a slow phone to start the save.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+  return targets.length;
 }
 
 /** Test helper: forget everything. */

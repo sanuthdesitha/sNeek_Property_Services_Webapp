@@ -21,6 +21,11 @@ function recordFailureKind(record: EvidenceRecord): UploadFailureKind {
   return classifyUploadError(new Error(record.error)).kind;
 }
 
+/** The same prepared bytes are refused again for these; the cleaner must take the photo again. */
+function retryableKind(kind: UploadFailureKind) {
+  return kind !== "too_large" && kind !== "unsupported_type";
+}
+
 const NOT_FINISHED = "The upload stopped before it finished. The original is saved on this phone.";
 
 /** The original's bytes can still be read; a browser may evict them after a long time. */
@@ -116,9 +121,11 @@ export function useJobUploadRecovery({ scope, locked, labelFor, onAttached }: {
       const kind: UploadFailureKind = volatile ? "not_saved" : recordFailureKind(record);
       return {
         id: record.id, group, name: record.filename, where: labelRef.current(destinationOf(record)),
-        kind, retryable: true,
+        kind, retryable: retryableKind(kind),
         message: volatile ? "Not saved on this phone yet. Keep this page open." : record.error || NOT_FINISHED,
         retry: () => retryEvidenceCapture(record.id, scope, volatile ? record : undefined),
+        // A camera shot that never reached device storage exists only in this page.
+        ...(volatile && record.source === "camera" ? { original: new File([record.blob], record.filename, { type: record.mime }) } : {}),
       };
     };
 

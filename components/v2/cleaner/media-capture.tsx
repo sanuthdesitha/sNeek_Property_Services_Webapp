@@ -1171,6 +1171,8 @@ export function MediaCapture({
       return {
         id, group: failureGroup, name: item.name, where: stamp?.contextLabel ?? null,
         kind: item.kind, retryable: item.retryable, message: item.reason,
+        // A camera shot is not in the phone's gallery; this page holds the only copy.
+        ...(source === "camera" ? { original: item.file } : {}),
         retry: async (): Promise<FailedUploadRetryResult> => {
           if (!mountedRef.current) return { ok: false, kind: "file_gone", retryable: false, message: "The form this file belonged to was closed. Choose the file again there." };
           const again = await runUploadRef.current([item.file], source);
