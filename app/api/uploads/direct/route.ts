@@ -8,77 +8,31 @@ import { extname, join } from "path";
 import { tmpdir } from "os";
 import { requireSession } from "@/lib/auth/session";
 import { publicUrl, resolveS3 } from "@/lib/s3";
-import { compressVideoToMp4 } from "@/lib/media/video-compression";
+import { enqueueVideoCompression } from "@/lib/media/video-compression-queue";
 import { sanitizeUploadFolder, isAllowedUploadContentType } from "@/lib/uploads/validate";
-import { logger } from "@/lib/logger";
+import { videoCeilingMessage, videoUploadCeilingBytes } from "@/lib/uploads/video-limits";
 import { uploadRouteErrorResponse } from "@/lib/uploads/route-errors";
 
 export const runtime = "nodejs";
-// The request only carries bytes to S3 now; transcoding happens after the
-// response, so this no longer has to outlive an ffmpeg run.
+// The request only carries bytes to S3; compression runs in the background
+// worker (lib/media/video-compression-queue), never in this process's request.
 export const maxDuration = 300;
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // 20MB
-const MAX_VIDEO_BYTES = Number(process.env.VIDEO_MAX_UPLOAD_MB ?? 150) * 1024 * 1024;
+/**
+ * Transport bound for videos sent THROUGH this route. `req.formData()` holds
+ * the whole body in server memory, so videos larger than this must use the
+ * multipart routes (every capture page sends videos that way since
+ * 2026-12-03). This is not a limit on video size: multipart has none unless
+ * the owner sets VIDEO_MAX_UPLOAD_MB.
+ */
+const DIRECT_VIDEO_TRANSPORT_MAX_BYTES = 150 * 1024 * 1024;
 const VIDEO_EXTENSIONS = new Set([".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".3gp", ".mpeg", ".mpg"]);
 
 function isVideoUpload(file: File): boolean {
   if (file.type.toLowerCase().startsWith("video/")) return true;
   const ext = extname(file.name ?? "").toLowerCase();
   return VIDEO_EXTENSIONS.has(ext);
-}
-
-/**
- * Transcode a video that is ALREADY in S3, then replace it in place.
- *
- * Deliberately after the response. ffmpeg used to run inside the request while
- * the cleaner's phone held the connection open: a 100MB clip at crf 34 takes
- * minutes on a modest box, the proxy timed the request out long before that,
- * and the cleaner saw a failure for a file that had uploaded perfectly. Worse,
- * the client then retried — re-uploading AND re-transcoding the same video,
- * which is how one clip could occupy the server for ten minutes and still be
- * reported as failed.
- *
- * The key is reused so the URL already handed to the client stays valid and no
- * database row needs revisiting. If this fails, or the process dies mid-run,
- * the original stays where it is — a bigger file is a far better outcome than
- * a missing one.
- */
-async function compressInBackground(input: {
-  key: string;
-  bucket: string;
-  client: Awaited<ReturnType<typeof resolveS3>>["client"];
-  tempFolder: string;
-  inputPath: string;
-  outputPath: string;
-}) {
-  try {
-    await compressVideoToMp4(input.inputPath, input.outputPath);
-    const [inStat, outStat] = await Promise.all([
-      fs.stat(input.inputPath),
-      fs.stat(input.outputPath),
-    ]);
-    // A transcode that came out bigger is not an improvement.
-    if (outStat.size > 0 && outStat.size < inStat.size) {
-      await input.client
-        .putObject({
-          Bucket: input.bucket,
-          Key: input.key,
-          Body: createReadStream(input.outputPath),
-          ContentLength: outStat.size,
-          ContentType: "video/mp4",
-        })
-        .promise();
-      logger.info(
-        { key: input.key, from: inStat.size, to: outStat.size },
-        "Video compressed after upload"
-      );
-    }
-  } catch (err) {
-    logger.warn({ err, key: input.key }, "Background video compression failed; original kept");
-  } finally {
-    await fs.rm(input.tempFolder, { recursive: true, force: true }).catch(() => {});
-  }
 }
 
 async function writeUploadedFileToPath(file: File, targetPath: string) {
@@ -131,9 +85,16 @@ export async function POST(req: NextRequest) {
     }
 
     const isVideo = isVideoUpload(file);
-    const maxBytes = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-    if (file.size > maxBytes) {
-      const limitMb = Math.floor(maxBytes / (1024 * 1024));
+    if (isVideo) {
+      const ceiling = videoUploadCeilingBytes();
+      if (ceiling !== null && file.size > ceiling) {
+        return NextResponse.json({ error: videoCeilingMessage(ceiling), code: "VIDEO_TOO_LARGE" }, { status: 413 });
+      }
+      if (file.size > DIRECT_VIDEO_TRANSPORT_MAX_BYTES) {
+        return NextResponse.json({ error: "Large videos upload in parts. Reload the page and add the video again.", code: "USE_MULTIPART" }, { status: 413 });
+      }
+    } else if (file.size > MAX_IMAGE_BYTES) {
+      const limitMb = Math.floor(MAX_IMAGE_BYTES / (1024 * 1024));
       return NextResponse.json({ error: `File too large (max ${limitMb}MB)` }, { status: 413 });
     }
 
@@ -146,20 +107,13 @@ export async function POST(req: NextRequest) {
     if (isVideo) {
       const tempFolder = join(tmpdir(), `upload-${randomUUID()}`);
       await fs.mkdir(tempFolder, { recursive: true });
-
       const ext = extname(file.name ?? "") || ".mp4";
       const inputPath = join(tempFolder, `input${ext.toLowerCase()}`);
-      const outputPath = join(tempFolder, "output.mp4");
-
-      let handedOff = false;
       try {
         await writeUploadedFileToPath(file, inputPath);
         const inStat = await fs.stat(inputPath);
-
-        // The ORIGINAL goes up first and the response goes out immediately.
-        // The cleaner's phone is off the hook the moment the bytes land,
-        // which is the whole fix: the connection no longer has to survive a
-        // transcode it has no stake in.
+        // The original goes up and the response goes out immediately; the
+        // background worker compresses it later and replaces it at this key.
         const key = `${folder}/${session.user.id}/${randomUUID()}.${ext.replace(/^\./, "")}`;
         await storage
           .putObject({
@@ -170,25 +124,17 @@ export async function POST(req: NextRequest) {
             ContentType: file.type || "video/mp4",
           })
           .promise();
-
-        handedOff = true;
-        void compressInBackground({ key, bucket, client: storage, tempFolder, inputPath, outputPath });
-
+        await enqueueVideoCompression({ key, bytes: inStat.size, contentType: file.type || "video/mp4", uploadedById: session.user.id });
         return NextResponse.json({
           key,
           url: publicUrl(key),
-          // Compression is asynchronous now, so the client cannot be told
-          // whether it happened. It does not need to know: the URL is final.
+          // Compression is queued; the URL is final either way.
           compressing: true,
           originalBytes: file.size,
           storedBytes: inStat.size,
         });
       } finally {
-        // Only clean up on the failure path — on success the background job
-        // still needs the temp files and removes them itself.
-        if (!handedOff) {
-          await fs.rm(tempFolder, { recursive: true, force: true }).catch(() => {});
-        }
+        await fs.rm(tempFolder, { recursive: true, force: true }).catch(() => {});
       }
     }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useState } from "react";
 import { Plus, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -57,7 +58,7 @@ export function StepAccess({ data, onChange }: StepAccessProps) {
       const form = new FormData();
       form.append("file", file);
       form.append("folder", "onboarding-access");
-      const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+      const res = await postUploadForm(form);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? "Upload failed");
       updateDetail(index, "photoUrl", body.url);

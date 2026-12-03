@@ -10,6 +10,8 @@ import "server-only";
 import { db } from "@/lib/db";
 import { SUBMISSION_EDIT_ACTIONS, type RemovedMediaTombstone } from "./submission-edit";
 import { readSubmissionWarnings, type SubmissionValidationWarning } from "./submission-warnings";
+import { videoCompressionByKeys } from "@/lib/media/video-compression-queue";
+import type { VideoCompressionItem } from "@/lib/media/video-compression-summary";
 
 export type SubmissionField = {
   id: string;
@@ -49,6 +51,8 @@ export type SubmissionDetail = {
   warnings: SubmissionValidationWarning[];
   history: SubmissionHistoryEntry[];
   removedMedia: Array<{ auditId: string; removedAt: string; media: RemovedMediaTombstone }>;
+  /** Background compression of this submission's videos (one entry per video). */
+  videoCompression: VideoCompressionItem[];
 };
 
 type SchemaNode = { id?: unknown; label?: unknown; title?: unknown; type?: unknown; fields?: unknown; children?: unknown; table?: unknown; unit?: unknown; stockItemName?: unknown };
@@ -107,6 +111,9 @@ export async function loadSubmissionDetail(submissionId: string): Promise<Submis
     if (!media || present.has(media.id)) return [];
     return [{ auditId: audit.id, removedAt: audit.createdAt.toISOString(), media }];
   });
+  const videoKeys = row.media.filter((media) => String(media.mediaType) === "VIDEO").map((media) => media.s3Key);
+  const compression = await videoCompressionByKeys(videoKeys).catch(() => new Map());
+  const videoCompression: VideoCompressionItem[] = videoKeys.map((key) => compression.get(key) ?? { state: null, originalBytes: null, finalBytes: null, reason: null });
   return {
     id: row.id,
     createdAt: row.createdAt.toISOString(),
@@ -132,5 +139,6 @@ export async function loadSubmissionDetail(submissionId: string): Promise<Submis
       after: audit.after ?? null,
     })),
     removedMedia,
+    videoCompression,
   };
 }

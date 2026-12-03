@@ -24,6 +24,15 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.03-video-any-size",
+    date: "2026-12-03",
+    author: "Videos: any size, compressed automatically",
+    items: [
+      { change: "Video questions say \"Any length is fine. Large videos upload in parts and are made smaller automatically.\" under Record video / Choose video; the arrival video lock card adds \"Any length is fine; it is made smaller automatically.\" A very large video shows a plain line that it uploads as it is and that the page must stay open.", noVisibleChange: "The practice job (the toured page) has no video question and no pilots; no step points at these lines and no registered control changed." },
+      { change: "The classic cleaner job page no longer refuses videos over 150 MB; its Uploads note says large videos are fine and are made smaller on the server.", noVisibleChange: "Classic (v1) page without a tour." },
+    ],
+  },
+  {
     release: "2026.12.03-cleaner-walk-fixes",
     date: "2026-12-03",
     author: "Cleaner job flow walk fixes",

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 const m = vi.hoisted(() => ({ rows: new Map<string, any>(), list: vi.fn(), cancel: vi.fn(), process: vi.fn(), volatile: vi.fn() }));
-vi.mock("@/lib/cleaner/evidence-store", () => ({ getEvidence: async (id: string) => m.rows.get(id), listEvidence: m.list, putEvidence: async (row: any) => { m.rows.set(row.id, row); }, sameEvidenceScope: (a: any, b: any) => a.jobId === b.jobId && a.draftIdentity === b.draftIdentity && a.formRevision === b.formRevision, isEvidenceVolatile: m.volatile }));
+vi.mock("@/lib/cleaner/evidence-store", () => ({ getEvidence: async (id: string) => m.rows.get(id), listEvidence: m.list, putEvidence: async (row: any) => { m.rows.set(row.id, row); }, sameEvidenceScope: (a: any, b: any) => a.jobId === b.jobId && a.draftIdentity === b.draftIdentity && a.formRevision === b.formRevision, isEvidenceVolatile: m.volatile, isTooLargeForDeviceCopy: () => false }));
 vi.mock("@/lib/cleaner/evidence-client", () => ({ processEvidence: m.process, cancelPendingEvidence: m.cancel }));
 vi.mock("@/lib/uploads/capture-advice", () => ({ deviceStorageAdvice: async () => [], inspectImageCapture: async () => [] }));
 import { MediaCapture } from "@/components/v2/cleaner/media-capture";

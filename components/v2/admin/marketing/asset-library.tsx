@@ -8,6 +8,7 @@
  * Removing takes it out of the library only; the stored file and the places
  * that use its address are not changed.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { Plus, Upload } from "lucide-react";
 import { EButton, ECard } from "@/components/v2/ui/primitives";
@@ -74,7 +75,7 @@ export function AssetLibrary({
         const form = new FormData();
         form.append("file", file);
         form.append("folder", "marketing");
-        const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+        const res = await postUploadForm(form);
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !body.url) throw new Error(body?.error ?? `${file.name} was not uploaded.`);
         await createAsset({ name: file.name, url: body.url, mediaType: mediaTypeFor(file) });

@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { tourTarget } from "@/lib/tutorials/targets";
 import { useRestorableState } from "@/hooks/use-restorable-state";
 
@@ -72,7 +73,7 @@ async function uploadPayRequestFile(file: File): Promise<Attachment> {
   const form = new FormData();
   form.append("file", file);
   form.append("folder", "pay-adjustments");
-  const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const res = await postUploadForm(form);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? "Could not upload image.");
   return { key: String(body.key), url: String(body.url), label: file.name };

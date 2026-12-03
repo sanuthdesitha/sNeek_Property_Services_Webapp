@@ -10,6 +10,7 @@
  * PATCH /api/admin/settings (server shape enforced by
  * sanitizeFinalCheckupSettings in lib/settings.ts).
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { ArrowDown, ArrowUp, ImagePlus, Loader2, Plus, Trash2 } from "lucide-react";
 import { EButton, ECard } from "@/components/v2/ui/primitives";
@@ -144,7 +145,7 @@ export function FinalCheckupSettingsSection({
           const fd = new FormData();
           fd.append("file", file);
           fd.append("folder", "final-checkup");
-          const res = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+          const res = await postUploadForm(fd);
           const body = await res.json().catch(() => ({}));
           if (!res.ok || !body.key) {
             failed.push(`${file.name}: ${body.error ?? `upload failed (${res.status})`}`);

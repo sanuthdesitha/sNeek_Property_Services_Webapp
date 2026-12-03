@@ -1,6 +1,7 @@
 "use client";
 
 /** Steps 4–6: access (with who sees codes), linen and laundry (with the rules that will apply), stock list. */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import Link from "next/link";
 import { Camera, Eye, Plus, Trash2 } from "lucide-react";
@@ -31,7 +32,7 @@ export async function uploadOfficePhoto(file: File): Promise<OnboardingPhoto> {
   const form = new FormData();
   form.append("file", file);
   form.append("folder", "onboarding-access");
-  const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const response = await postUploadForm(form);
   const body = await response.json().catch(() => ({}));
   if (!response.ok || typeof body.url !== "string" || typeof body.key !== "string") throw new Error(typeof body.error === "string" ? body.error : "The photo was not uploaded. Try again.");
   return { url: body.url, key: body.key, source: "ADMIN_CREATED" };

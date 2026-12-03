@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, ImagePlus, Quote, Sparkles, TicketPercent, X } from "lucide-react";
 import { MARKETED_SERVICES, SERVICE_FAMILY_META, getMarketedService, getServicesByFamily, type ServiceFamily } from "@/lib/marketing/catalog";
@@ -272,7 +273,7 @@ export function RequestQuotePage({ mode }: { mode: Mode }) {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("folder", "uploads");
-      const res = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+      const res = await postUploadForm(fd);
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.key || !body.url) {
         throw new Error(body.error ?? `Photo upload failed (${res.status}).`);

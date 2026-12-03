@@ -10,6 +10,7 @@
  * emergencyContact / defaultCheckinTime / defaultCheckoutTime / geocode).
  * Estate token scope only; no components/ui/* dependency.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { CheckCircle2, Loader2, Plus, Trash2, Upload, XCircle } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
@@ -373,7 +374,7 @@ export function StepAccess({ data, onChange }: StepProps) {
       const form = new FormData();
       form.append("file", file);
       form.append("folder", "onboarding-access");
-      const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+      const res = await postUploadForm(form);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? "Upload failed");
       updateDetail(index, { photoUrl: body.url, photoKey: body.key });

@@ -132,7 +132,7 @@ export function ArrivalVideoLockNotice() {
           <Video aria-hidden className="mr-1 inline h-4 w-4" />
           Upload the arrival video first.
         </span>{" "}
-        One video of the whole property, before you touch anything. If your phone split it, add every part to the same question. The rest of the checklist opens once it is uploaded.
+        One video of the whole property, before you touch anything. Any length is fine; it is made smaller automatically. If your phone split it, add every part to the same question. The rest of the checklist opens once it is uploaded.
       </p>
     </div>
   );

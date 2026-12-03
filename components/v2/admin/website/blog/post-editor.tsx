@@ -8,6 +8,7 @@
  * stays off the public site until then). Emits the payload the
  * /api/admin/blog-posts routes validate. Images use /api/uploads/direct.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import ReactMarkdown from "react-markdown";
 import { ImagePlus, Upload, X } from "lucide-react";
@@ -116,7 +117,7 @@ async function uploadBlogImage(file: File) {
   const data = new FormData();
   data.append("file", file);
   data.append("folder", "website/blog");
-  const response = await fetch("/api/uploads/direct", { method: "POST", body: data });
+  const response = await postUploadForm(data);
   const body = await response.json().catch(() => ({}));
   if (!response.ok || !body.url) throw new Error(body.error ?? "Could not upload the image.");
   return body.url as string;

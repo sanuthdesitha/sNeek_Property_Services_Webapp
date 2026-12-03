@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth/session";
 import { resolveS3, publicUrl } from "@/lib/s3";
 import { isAllowedUploadContentType, sanitizeUploadFolder } from "@/lib/uploads/validate";
 import { UploadRequestRefused, uploadRouteErrorResponse } from "@/lib/uploads/route-errors";
+import { wasCompressedFrom } from "@/lib/media/video-compression-queue";
 
 const schema = z.object({
   key: z.string().min(1).max(1000), uploadId: z.string().min(1),
@@ -34,7 +35,11 @@ export async function POST(req: NextRequest) {
     const completedObject = async () => {
       try {
         const head = await client.headObject({ Bucket, Key }).promise();
-        if (head.ContentLength !== data.size) throw new UploadRequestRefused("Stored file size differs from the retained video. Keep the original for review.");
+        // The background worker may already have replaced this upload with its
+        // compressed copy (same key, smaller): that is the same, finished upload.
+        if (head.ContentLength !== data.size && !(await wasCompressedFrom(Key, data.size))) {
+          throw new UploadRequestRefused("Stored file size differs from the retained video. Keep the original for review.");
+        }
         return { completed: true, key: Key, url: publicUrl(Key) };
       } catch (error: any) {
         if (error.code === "NotFound" || error.code === "NoSuchKey" || error.statusCode === 404) return null;

@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -69,7 +70,7 @@ async function uploadPrivateFile(file: File, folder: string) {
   const form = new FormData();
   form.append("file", file);
   form.append("folder", folder);
-  const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const res = await postUploadForm(form);
   const body = await res.json().catch(() => ({}));
   if (!res.ok || !body?.key) throw new Error(body.error ?? "Upload failed.");
   return body;

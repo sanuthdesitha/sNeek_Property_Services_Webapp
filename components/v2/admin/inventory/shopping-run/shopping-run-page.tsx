@@ -16,6 +16,7 @@
  *   GET   /api/admin/inventory/shopping-runs/[id]/reimbursement   reimbursement PDF per client
  *   POST  /api/uploads/direct                                      receipt upload
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -185,7 +186,7 @@ export function ShoppingRunPage({ data }: { data: ShoppingRunPageData }) {
         const form = new FormData();
         form.append("file", file);
         form.append("folder", "shopping-receipts");
-        const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+        const response = await postUploadForm(form);
         const body = (await response.json().catch(() => ({}))) as { key?: string; url?: string; error?: string };
         if (!response.ok || !body.key || !body.url) throw new Error(body.error ?? `Could not upload ${file.name}.`);
         uploaded.push({ key: body.key, url: body.url, name: file.name, mimeType: file.type || undefined, sizeBytes: file.size || undefined });

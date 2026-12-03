@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useMemo, useState } from "react";
 import { ExternalLink, MapPinned, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -87,10 +88,7 @@ export function PropertyAccessFields({ value, onChange, addressParts, laundryTea
         const formData = new FormData();
         formData.append("file", file);
         formData.append("folder", "property-access");
-        const res = await fetch("/api/uploads/direct", {
-          method: "POST",
-          body: formData,
-        });
+        const res = await postUploadForm(formData);
         const body = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(body.error ?? `Failed to upload ${file.name}`);

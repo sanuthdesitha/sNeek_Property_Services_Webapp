@@ -7046,3 +7046,46 @@ model CleaningFocusProof {
   @@unique([focusId, jobId])
   @@index([jobId])
 }
+
+/// Background video compression (2026-12-03). One row per stored video object,
+/// keyed by its storage key. The worker (`video-compression`) transcodes the
+/// object to H.264/AAC MP4 and replaces it at the SAME key only after the new
+/// file has been checked (playable, same duration, smaller); otherwise the
+/// original stays and `reason` says why. Sizes are BigInt: phone videos can
+/// exceed 2 GB.
+model VideoCompression {
+  id                  String                @id @default(cuid())
+  s3Key               String                @unique
+  state               VideoCompressionState @default(PENDING)
+  /// Size of the uploaded object when it was queued (null = not known yet).
+  originalBytes       BigInt?
+  /// Size stored now: the compressed copy when DONE, else the original.
+  finalBytes          BigInt?
+  originalContentType String?
+  durationSeconds     Float?
+  width               Int?
+  height              Int?
+  /// Plain reason for SKIPPED / FAILED, or for a kept original.
+  reason              String?
+  attempts            Int                   @default(0)
+  nextAttemptAt       DateTime              @default(now())
+  /// A RUNNING row whose lease has passed was interrupted (restart) and is claimed again.
+  leaseUntil          DateTime?
+  startedAt           DateTime?
+  finishedAt          DateTime?
+  /// ffmpeg CPU seconds (user + system) of the last attempt.
+  cpuSeconds          Float?
+  uploadedById        String?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  @@index([state, nextAttemptAt])
+}
+
+enum VideoCompressionState {
+  PENDING
+  RUNNING
+  DONE
+  SKIPPED
+  FAILED
+}

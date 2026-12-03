@@ -52,6 +52,15 @@ const cleared = new Set<string>();
 const pending = new Map<string, Promise<void>>();
 let incompleteRecovery = false;
 export function isEvidenceVolatile(id: string) { return fallback.has(id); }
+/**
+ * Files above this are not copied into device storage (2026-12-03): a long 4K
+ * walkthrough can be several GB, and a second on-device copy would fill the
+ * phone or take minutes before the upload starts. The picked file is uploaded
+ * straight from where it is (held by reference for this page session, never
+ * read into memory); if the page closes, the video must be picked again.
+ */
+export const DEVICE_COPY_MAX_BYTES = 1024 * 1024 * 1024;
+export function isTooLargeForDeviceCopy(blob: Blob | undefined | null) { return Boolean(blob && blob.size > DEVICE_COPY_MAX_BYTES); }
 /** A fallback-only list cannot establish that all device evidence was recovered. */
 export function isEvidenceRecoveryIncomplete() { return incompleteRecovery; }
 function changed(id: string) {
@@ -70,6 +79,12 @@ export function putEvidence(record: EvidenceRecord): Promise<void> {
   // Snapshot mutable metadata; Blob payloads are immutable and retained by reference.
   const snapshot: EvidenceRecord = { ...record, receipt: record.receipt ? { ...record.receipt } : undefined, allocation: record.allocation ? { ...record.allocation } : undefined, destination: record.destination ? { ...record.destination } : undefined };
   return serial(record.id, async () => {
+    if (isTooLargeForDeviceCopy(snapshot.blob)) {
+      fallback.set(snapshot.id, snapshot);
+      cleared.delete(snapshot.id);
+      changed(snapshot.id);
+      return;
+    }
     try {
       await request("readwrite", store => store.put(snapshot));
       fallback.delete(snapshot.id);

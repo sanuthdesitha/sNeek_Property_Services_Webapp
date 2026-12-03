@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { X } from "lucide-react";
@@ -20,10 +21,7 @@ export function JobAttachmentsInput({ value, onChange }: JobAttachmentsInputProp
     form.append("file", file);
     form.append("folder", "jobs/reference");
 
-    const response = await fetch("/api/uploads/direct", {
-      method: "POST",
-      body: form,
-    });
+    const response = await postUploadForm(form);
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       throw new Error(body.error ?? `Could not upload ${file.name}`);

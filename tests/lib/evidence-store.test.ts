@@ -70,3 +70,16 @@ it("does not clear unacknowledged records or records belonging to another scope"
  failWrite = true; await store.putEvidence(record()); await expect(store.clearAttachedEvidence(record())).rejects.toThrow("Only acknowledged");
  await store.putEvidence({ ...record(), status: "attached" }); await expect(store.clearAttachedEvidence({ ...record(), jobId: "other" })).rejects.toThrow("Only acknowledged"); expect(store.isEvidenceVolatile("capture")).toBe(true);
 });
+it("does not copy a multi-GB video into device storage; it is held by reference for this page", async () => {
+  const huge = new Blob(["x"]); Object.defineProperty(huge, "size", { value: 3 * 1024 * 1024 * 1024 });
+  const big = { ...record("huge"), blob: huge };
+  expect(store.isTooLargeForDeviceCopy(huge)).toBe(true);
+  expect(store.isTooLargeForDeviceCopy(new Blob(["small"]))).toBe(false);
+  await store.putEvidence(big);
+  expect(rows.has("huge")).toBe(false);
+  expect(store.isEvidenceVolatile("huge")).toBe(true);
+  expect((await store.getEvidence("huge"))?.blob).toBe(huge);
+  await store.putEvidence({ ...big, allocation: { key: "forms/job/huge/actor/a.mov", uploadId: "u" } });
+  expect((await store.getEvidence("huge"))?.allocation?.uploadId).toBe("u");
+  expect(rows.has("huge")).toBe(false);
+});
