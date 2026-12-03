@@ -19,6 +19,7 @@ import type { SubmissionDetail } from "@/lib/forms/submission-detail";
 import { AnswerEditor, isEditableAnswer, type LaundryDraft, LaundryFields } from "./submission-answer-editor";
 import { SubmissionHistory } from "./submission-history";
 import { SubmissionMediaEditor } from "./submission-media-editor";
+import { describeVideoCompression } from "@/lib/media/video-compression-summary";
 import { TableAnswer, inlineAnswerText, isBlockAnswer } from "./structured-answer";
 import { patchSubmission } from "./submission-api";
 
@@ -141,6 +142,7 @@ export function SubmissionPanel({ submissionId, canWrite, onClose, onChanged }: 
           <LaundryFields editing={editing} saving={saving} value={editing ? laundry : laundryFrom(detail)} onChange={setLaundry} />
           <SubmissionMediaEditor detail={detail} canWrite={canWrite} editing={editing} onChanged={refresh} />
           {!editing ? <AccessMediaGallery media={detail.media} jobId={detail.jobId} title="Submission media" className="grid grid-cols-3 gap-2 sm:grid-cols-4" /> : null}
+          {!editing && describeVideoCompression(detail.videoCompression ?? []) ? <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">{describeVideoCompression(detail.videoCompression ?? [])}</p> : null}
           <div className="space-y-2">
             <EButton size="sm" variant="outline" aria-expanded={showReport} onClick={() => setShowReport((value) => !value)}>{showReport ? "Hide report preview" : "Show report preview"}</EButton>
             {showReport ? (

@@ -106,3 +106,17 @@ describe("queue rules", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 });
+
+describe("office summary", () => {
+  it("says how many videos were compressed and how much smaller, and what is waiting or kept", async () => {
+    const { describeVideoCompression } = await import("@/lib/media/video-compression-summary");
+    expect(describeVideoCompression([])).toBeNull();
+    expect(describeVideoCompression([{ state: null, originalBytes: null, finalBytes: null, reason: null }])).toBeNull();
+    expect(describeVideoCompression([
+      { state: "DONE", originalBytes: 2 * 1024 ** 3, finalBytes: 150 * 1024 ** 2, reason: null },
+      { state: "PENDING", originalBytes: null, finalBytes: null, reason: null },
+      { state: "SKIPPED", originalBytes: 5, finalBytes: 5, reason: "Already small" },
+      { state: "FAILED", originalBytes: 5, finalBytes: 5, reason: "x" },
+    ])).toBe("Videos: 1 compressed (2.0 GB → 150 MB) · 1 waiting to be compressed · 1 kept as uploaded (already small) · 1 not compressed (original kept).");
+  });
+});

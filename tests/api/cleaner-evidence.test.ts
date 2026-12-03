@@ -4,6 +4,8 @@ import { NextRequest } from "next/server";
 const mocks = vi.hoisted(() => ({ role: vi.fn(), assignment: vi.fn(), job: vi.fn(), lock: vi.fn(),
   read: vi.fn(), save: vi.fn(), form: vi.fn(), revision: vi.fn(), tasks: vi.fn(), settings: vi.fn(), head: vi.fn(), query: vi.fn(), audit: vi.fn() }));
 vi.mock("@/lib/db", () => ({ db: { jobAssignment: { findFirst: mocks.assignment } } }));
+// Queueing evidence videos for background compression is covered in tests/api/upload-route-statuses.test.ts.
+vi.mock("@/lib/media/video-compression-queue", () => ({ enqueueVideoCompression: async () => true }));
 vi.mock("@/lib/auth/session", () => ({ requireRole: mocks.role }));
 vi.mock("@/lib/cleaner/shared-job-draft", () => ({ withSharedCleanerJobDraftLock: mocks.lock, getSharedCleanerJobDraft: mocks.read, saveSharedCleanerJobDraft: mocks.save }));
 vi.mock("@/lib/forms/resolve-effective-job-form", () => ({ resolveEffectiveJobForm: mocks.form }));
