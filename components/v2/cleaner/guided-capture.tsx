@@ -111,12 +111,10 @@ export function GuidedCapture({
           onAdvice: (filename, messages) => setCaptureAdvice(previous => ({ ...previous, [filename]: messages })),
         });
         if (failed.length > 0) {
-          // Name them: re-picking two files beats re-picking the whole batch.
-          const names = failed.map((f) => f.name).join(', ');
+          // The originals are saved on the phone; the activity bar lists them
+          // once, with one Retry all, after this screen closes.
           setError(
-            failed.length === 1
-              ? `${names} did not upload — ${failed[0].reason}`
-              : `${failed.length} photos did not upload: ${names}`
+            `${failed.length} ${failed.length === 1 ? "photo" : "photos"} did not upload. Close this screen and tap Retry all.`
           );
         }
         if (results.length > 0) onCommit(fieldId, results);

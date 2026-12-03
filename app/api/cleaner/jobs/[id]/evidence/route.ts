@@ -139,7 +139,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         if (![destinationOf(known).type, target.type].every(type => type === "bulkPool" || type === "formField")) return json({ error: "Evidence cannot move between these destinations." }, 409);
       }
       else if (body.move) return json({ error: "Attachment must be acknowledged before moving it." }, 409);
-      if (!destinationVisible) return json({ error: "This field is not active in the saved job answers. Save the current answers, then retry attachment." }, 409);
+      // Usually the draft save that reveals this field has not landed yet; the
+      // phone retries shortly. The code marks it as passing, not a refusal.
+      if (!destinationVisible) return json({ error: "This field is not active in the saved job answers. Save the current answers, then retry attachment.", code: "EVIDENCE_FIELD_INACTIVE" }, 409);
       const movedState = removeEvidenceKeys(state, new Set([body.key]));
       const media = unionMedia(destinationMedia(movedState, target), [verifiedMedia]);
       if (Number(destination.maxFiles) > 0 && media.length > Number(destination.maxFiles)) return json({ error: "This field already has its maximum files. Keep this file for review." }, 409);
@@ -154,14 +156,28 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         state: { ...setDestinationMedia(movedState, target, media), updatedAt },
       }, tx);
       return json({ ok: true, captureId: body.captureId, key: body.key, media: verifiedMedia, destination: target, version: known ? (known.version ?? 0) + 1 : 0 });
-    });
+    }, undefined, ATTACH_TRANSACTION);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message === "UNAUTHORIZED" || message === "FORBIDDEN") return json({ error: message }, message === "UNAUTHORIZED" ? 401 : 403);
-    if (error instanceof z.ZodError) return json({ error: "Invalid evidence request." }, 400);
-    return json({ error: "Evidence attachment was not confirmed. Keep the file and retry." }, 500);
+    if (error instanceof z.ZodError || error instanceof SyntaxError) return json({ error: "Invalid evidence request." }, 400);
+    // A storage check that did not answer, a busy draft lock or a timed-out
+    // transaction: nothing was attached, and the phone retries the same
+    // capture (attachment is idempotent per capture id and key).
+    return NextResponse.json({ error: "Evidence attachment was not confirmed. Keep the file and retry.", code: "EVIDENCE_ATTACH_UNAVAILABLE" }, {
+      status: 503, headers: { "Cache-Control": "private, no-store", Vary: "Cookie", "Retry-After": "2" },
+    });
   }
 }
+
+/**
+ * Prisma's interactive-transaction defaults (2 s to get a connection, 5 s to
+ * finish) are short for this one: it waits for the job's draft lock, which a
+ * draft save or another attachment may hold, then resolves the whole form. A
+ * batch of photos attaching while the draft autosaves timed out and reported
+ * "not confirmed" for evidence that was safely in storage.
+ */
+const ATTACH_TRANSACTION = { maxWait: 10_000, timeout: 20_000 };
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   try {

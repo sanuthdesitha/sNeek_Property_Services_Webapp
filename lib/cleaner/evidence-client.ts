@@ -1,4 +1,5 @@
 import { uploadRequest } from "@/lib/uploads/request";
+import { UploadHttpError, classifyUploadError, parseRetryAfter } from "@/lib/uploads/upload-errors";
 import type { SharedCleanerJobDraftRecord } from "./shared-job-draft";
 import { getEvidence, listEvidence, putEvidence, sameEvidenceScope, type EvidenceRecord, type EvidenceScope, type EvidenceReceipt } from "./evidence-store";
 import { destinationOf, destinationKey, destinationMedia, setDestinationMedia, evidenceDestinationSchema, isLegacyEvidenceKey, type EvidenceDestination } from "./evidence-destination";
@@ -107,7 +108,12 @@ export async function attachEvidence(record: EvidenceRecord): Promise<EvidenceRe
     body: JSON.stringify({ captureId: record.id, fieldId: record.fieldId, destination: record.destination, templateId: record.templateId,
       formRevision: record.formRevision, key: expectedKey, name: record.filename }),
   }, async response => ({ response, body: await response.json().catch(() => null) }));
-  if (!response.ok) throw Object.assign(new Error(body?.error || "Evidence attachment was not confirmed. Retry from device recovery."), { code: body?.code });
+  if (!response.ok) {
+    throw new UploadHttpError(response.status, body?.error || "Evidence attachment was not confirmed. Keep the file and retry.", {
+      code: typeof body?.code === "string" ? body.code : undefined,
+      retryAfterMs: parseRetryAfter(response.headers?.get?.("retry-after")),
+    });
+  }
   if (body?.ok !== true || body.captureId !== record.id || body.key !== expectedKey) {
     throw new Error("Evidence attachment could not be confirmed. Retry from device recovery.");
   }
@@ -149,7 +155,7 @@ export async function processEvidence(record: EvidenceRecord, scope: EvidenceSco
         // Only an explicit missing-object result allows resuming this allocation.
         try {
           const receipt = await attachEvidence(current);
-          current = { ...current, receipt, status: "uploaded", error: undefined };
+          current = { ...current, receipt, status: "uploaded", error: undefined, errorKind: undefined };
           receiptMemory.set(current.id, current);
           await putEvidence(current);
           attachmentConfirmed = true;
@@ -162,7 +168,7 @@ export async function processEvidence(record: EvidenceRecord, scope: EvidenceSco
         }
       }
       if (!current.receipt) {
-        current = { ...current, status: "preparing", error: undefined };
+        current = { ...current, status: "preparing", error: undefined, errorKind: undefined };
         await putEvidence(current);
         const receipt = await upload(current, async () => {
           current = { ...(await getEvidence(current!.id) ?? current!), status: "uploading" };
@@ -186,14 +192,14 @@ export async function processEvidence(record: EvidenceRecord, scope: EvidenceSco
         receiptMemory.delete(current.id);
         throw new Error("This evidence was removed while its acknowledgement was pending. Reload to review the current attachments.");
       }
-      current = { ...current, status: "attached", error: undefined };
+      current = { ...current, status: "attached", error: undefined, errorKind: undefined };
       await putEvidence(current);
       receiptMemory.delete(current.id);
       return current.receipt!;
     } catch (error) {
       const latest = await getEvidence(current.id).catch(() => undefined);
       if (latest?.status === "detached" || !current.receipt) current = latest ?? current;
-      current = { ...current, error: error instanceof Error ? error.message : "Evidence could not be saved." };
+      current = { ...current, error: error instanceof Error ? error.message : "Evidence could not be saved.", errorKind: classifyUploadError(error).kind };
       await putEvidence(current).catch(() => {});
       throw error;
     }
