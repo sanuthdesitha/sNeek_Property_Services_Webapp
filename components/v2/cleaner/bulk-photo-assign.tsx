@@ -342,6 +342,7 @@ export function BulkPhotoAssign({
           id: `${failureGroup}:${Date.now().toString(36)}:${index}:${failure.name}`,
           group: failureGroup, name: failure.name, where: "Bulk photos",
           kind: failure.kind, retryable: failure.retryable, message: failure.reason,
+          ...(items[0]?.source === "camera" ? { original: failure.file } : {}),
           retry: async () => {
             const again = await prepareAndUploadFiles([failure.file], { folder, stamp, source: items[0]?.source ?? "gallery" });
             if (again.results.length) {

@@ -62,3 +62,44 @@ it("can be hidden, and comes back when the list changes", () => {
   act(() => reportFailedUploads([entry("b")]));
   expect(screen.getByRole("region", { name: "Uploads that did not finish" })).toHaveTextContent("2 uploads did not finish");
 });
+
+it("offers one Save originals only when this page holds a camera shot's only copy", () => {
+  const created: string[] = [];
+  const createObjectURL = vi.fn((blob: Blob) => { created.push((blob as File).name); return `blob:${created.length}`; });
+  Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  render(<GlobalRequestProgress />);
+  act(() => reportFailedUploads([entry("a")]));
+  expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
+  act(() => reportFailedUploads([
+    entry("b", { original: new File(["x"], "b.jpg", { type: "image/jpeg" }) }),
+    entry("c", { original: new File(["y"], "c.jpg", { type: "image/jpeg" }) }),
+  ]));
+  const region = screen.getByRole("region", { name: "Uploads that did not finish" });
+  expect(region).toHaveTextContent("2 camera photos are only on this page. Save before closing.");
+  expect(within(region).getAllByRole("button", { name: /^Save/ })).toHaveLength(1);
+  fireEvent.click(within(region).getByRole("button", { name: "Save 2 originals" }));
+  expect(created).toEqual(["b.jpg", "c.jpg"]);
+  expect(click).toHaveBeenCalledTimes(2);
+  click.mockRestore();
+});
+
+it("does not repeat the batch-end upload alert next to the failed-upload line", async () => {
+  const { publishActivityBatch, endActivityBatch } = await import("@/lib/client/activity-batches");
+  vi.useFakeTimers();
+  try {
+    render(<GlobalRequestProgress />);
+    act(() => { publishActivityBatch({ id: "cap", total: 3, done: 0, failed: 0, inFlight: [] }); });
+    act(() => { vi.advanceTimersByTime(700); });
+    act(() => { endActivityBatch("cap", { done: 0, failed: 3 }); publishActivityBatch({ id: "noop", total: 0, done: 0, failed: 0, inFlight: [] }); endActivityBatch("noop", { done: 0, failed: 0 }); });
+    // Within the hold the generic alert is not shown while the job lists its failures.
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(screen.queryByText(/Check the details and retry/)).toBeNull();
+    act(() => reportFailedUploads([entry("a"), entry("b"), entry("c")]));
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(screen.queryByText(/Check the details and retry/)).toBeNull();
+    expect(screen.getByRole("region", { name: "Uploads that did not finish" })).toHaveTextContent("3 uploads did not finish");
+  } finally {
+    vi.useRealTimers();
+  }
+});

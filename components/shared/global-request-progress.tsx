@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
-import { AlertTriangle, CheckCircle2, Loader2, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, Loader2, RotateCcw, X } from "lucide-react";
 import {
   getFailedUploadsSnapshot,
   getServerFailedUploadsSnapshot,
+  onlyCopyEntries,
   retryAllFailedUploads,
+  saveOnlyCopyOriginals,
   subscribeFailedUploads,
   type FailedUploadEntry,
   type RetryAllProgress,
@@ -227,12 +229,25 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 /** "3 uploads did not finish", the plain blocking reason, and whether Retry all applies. */
 export function describeFailedUploads(entries: FailedUploadEntry[]) {
   const count = entries.length;
+  const onlyCopies = onlyCopyEntries(entries).length;
   return {
     message: `${count} ${plural(count, "upload", "uploads")} did not finish`,
     blocking: blockingReasonSentence(entries.map(entry => entry.kind)),
     retryable: entries.filter(entry => entry.retryable).length,
+    onlyCopies,
+    onlyCopyNote: onlyCopies
+      ? `${onlyCopies} ${plural(onlyCopies, "camera photo is", "camera photos are")} only on this page. Save before closing.`
+      : null,
   };
 }
+
+/**
+ * The batch-end alert ("3 of 3 uploads did not finish. Check the details and
+ * retry.") repeats the failed-upload line, which is the details and the retry.
+ * On cleaner pages it is held this long so the line can arrive first: the job
+ * lists its failures from the device copies a few hundred milliseconds later.
+ */
+export const UPLOAD_ALERT_HOLD_MS = 1200;
 
 export function retryProgressMessage(progress: RetryAllProgress) {
   return `Retrying ${progress.total} ${plural(progress.total, "upload", "uploads")}… ${progress.settled} of ${progress.total}`;
@@ -255,6 +270,16 @@ function ActivityBarView({ state, live, visible, estate }: {
   const failedVisible = failures.entries.length > 0 && hiddenSignature !== signature;
   const summary = summarizeActivity(state, live);
   const busy = summary.tone === "working";
+  const uploadAlert = summary.tone === "danger" && state.uploadsFailed > 0 && state.tasksFailed === 0;
+  // Held from the first render the alert would show, until the hold expires.
+  const [alertReleased, setAlertReleased] = useState(false);
+  useEffect(() => {
+    setAlertReleased(false);
+    if (!uploadAlert || !estate) return;
+    const timer = setTimeout(() => setAlertReleased(true), UPLOAD_ALERT_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [uploadAlert, estate]);
+  const alertHeld = uploadAlert && estate && !alertReleased;
 
   if (failures.retrying) {
     const progress = failures.retrying;
@@ -283,17 +308,20 @@ function ActivityBarView({ state, live, visible, estate }: {
   }
 
   if (!visible) return null;
+  // The failed-upload line already says it (or the cleaner hid it): no second alert.
+  if (uploadAlert && (failures.entries.length > 0 || alertHeld)) return null;
   return <ActivityBarCard summary={summary} estate={estate} failures={failedVisible ? failures.entries : []} />;
 }
 
 function FailedUploadsLine({ entries }: { entries: FailedUploadEntry[] }) {
-  const { message, blocking, retryable } = describeFailedUploads(entries);
+  const { message, blocking, retryable, onlyCopies, onlyCopyNote } = describeFailedUploads(entries);
   return (
     <div className="activity-bar-failed">
       <div className="activity-bar-row">
         <span className="activity-bar-message">
           {message}
           {blocking ? <span className="activity-bar-detail">{blocking}</span> : null}
+          {onlyCopyNote ? <span className="activity-bar-detail">{onlyCopyNote}</span> : null}
         </span>
         {retryable > 0 ? (
           <button type="button" className="activity-bar-action" onClick={() => void retryAllFailedUploads()}>
@@ -302,6 +330,12 @@ function FailedUploadsLine({ entries }: { entries: FailedUploadEntry[] }) {
           </button>
         ) : null}
       </div>
+      {onlyCopies > 0 ? (
+        <button type="button" className="activity-bar-secondary" onClick={() => saveOnlyCopyOriginals(entries)}>
+          <Download size={14} aria-hidden />
+          {onlyCopies === 1 ? "Save original" : `Save ${onlyCopies} originals`}
+        </button>
+      ) : null}
       <details className="activity-bar-disclosure">
         <summary>Show files</summary>
         <ul className="activity-bar-files">

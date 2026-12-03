@@ -52,6 +52,14 @@
 }
 .activity-bar-action:hover { filter: brightness(1.06); }
 .activity-bar-action:focus-visible { outline: 2px solid hsl(var(--e-ring, var(--ring))); outline-offset: 2px; }
+.activity-bar-secondary {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: .375rem;
+  min-height: 2.25rem; padding: 0 .75rem; border-radius: var(--e-radius-sm, .5rem);
+  border: 1px solid hsl(var(--e-border, var(--border))); background: transparent; color: inherit;
+  font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.activity-bar-secondary:hover { background: hsl(var(--e-muted, var(--muted))); }
+.activity-bar-secondary:focus-visible { outline: 2px solid hsl(var(--e-ring, var(--ring))); outline-offset: 2px; }
 .activity-bar-disclosure > summary {
   display: inline-flex; align-items: center; min-height: 2rem; cursor: pointer;
   font-size: .75rem; font-weight: 500; color: hsl(var(--e-muted-foreground, var(--muted-foreground)));
