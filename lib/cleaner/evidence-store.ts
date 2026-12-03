@@ -10,6 +10,8 @@ export type EvidenceRecord = EvidenceScope & {
   /** Server-allocated upload identity, committed before any part is sent. */
   allocation?: { key: string; uploadId: string };
   receipt?: EvidenceReceipt; error?: string;
+  /** Classified reason for `error` (lib/uploads/upload-errors), so a reload can still say why. */
+  errorKind?: import("@/lib/uploads/upload-errors").UploadFailureKind;
 };
 let connection: Promise<IDBDatabase> | null = null;
 function open(): Promise<IDBDatabase> {

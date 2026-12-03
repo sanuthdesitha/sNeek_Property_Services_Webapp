@@ -43,15 +43,16 @@ it("handles completion racing with the parts lookup", async () => {
  expect(await (await send()).json()).toMatchObject({ completed: true });
  expect(mocks.create).not.toHaveBeenCalled();
 });
-it("does not recreate an upload on storage outages or denied access", async () => {
+it("does not recreate an upload on storage outages or denied access, and answers retryable 503", async () => {
  mocks.list.mockRejectedValue({ code: "AccessDenied", message: "Storage unavailable" });
- expect((await send()).status).toBe(400); expect(mocks.create).not.toHaveBeenCalled();
+ const response = await send();
+ expect(response.status).toBe(503); expect(response.headers.get("retry-after")).toBe("3"); expect(mocks.create).not.toHaveBeenCalled();
 });
-it("does not trust an object with different bytes or part lengths", async () => {
+it("does not trust an object with different bytes or part lengths (a refusal, not an outage)", async () => {
  mocks.head.mockResolvedValueOnce({ ContentLength: 1 });
- expect((await send()).status).toBe(400);
+ expect((await send()).status).toBe(409);
  mocks.list.mockResolvedValueOnce({ Parts: [{ PartNumber: 1, ETag: "receipt", Size: 1 }] });
- expect((await send()).status).toBe(400); expect(mocks.create).not.toHaveBeenCalled();
+ expect((await send()).status).toBe(409); expect(mocks.create).not.toHaveBeenCalled();
 });
 it.each(["forms/job/capture/other/video.mp4", "../cleaner/video.mp4"])("denies unsafe ownership %s", async key => {
  expect((await send({ key })).status).toBe(403); expect(mocks.head).not.toHaveBeenCalled();

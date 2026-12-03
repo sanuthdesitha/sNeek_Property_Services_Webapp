@@ -8,6 +8,7 @@ import { persistSubmissionPayRequestOnce } from "@/lib/cleaner/submission-pay";
 import { deductJobStockOnce, readSubmissionStockTable } from "@/lib/cleaner/submission-stock";
 import { mergeStockUsage, resolveStockTableUsage, schemaHasStockTable, STOCK_TABLE_RECORD_KEY } from "@/lib/forms/stock-table";
 import { enqueueSubmissionFollowups, processSubmissionFollowups } from "@/lib/cleaner/submission-followups";
+import { runAfterResponse } from "@/lib/cleaner/post-commit";
 import { enqueuePhotoReview } from "@/lib/ai/photo-review";
 import { enqueuePropertyModelTraining } from "@/lib/ai/property-model-training";
 import { destinationOf, evidenceSubmissionChanged } from "@/lib/cleaner/evidence-destination";
@@ -1313,7 +1314,11 @@ export async function POST(
     const response = await run();
     return { status: response.status, body: await response.json() };
     });
-    for (const complete of [...deliveryAfterCommit, ...afterCommit]) { try { await complete(); } catch (error) { console.error("[submit] post-commit follow-up failed", error); } }
+    // The submission is saved and the receipt is written: answer now. The
+    // laundry alert, QA assignment, report and client emails follow in the
+    // background (lib/cleaner/post-commit.ts); the follow-up receipt is also
+    // retried by the worker sweep, so nothing depends on this request staying open.
+    runAfterResponse("submit", [...deliveryAfterCommit, ...afterCommit]);
     return NextResponse.json(result.body, { status: result.status, headers: { "Cache-Control": "private, no-store" } });
   } catch (err: any) {
     // The transaction already rolled back any incomplete mutation and receipt.

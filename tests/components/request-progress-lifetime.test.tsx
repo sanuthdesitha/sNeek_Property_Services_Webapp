@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/v2/cleaner/jobs/job" }));
-import { GlobalRequestProgress } from "@/components/shared/global-request-progress";
+import { GlobalRequestProgress, UPLOAD_ALERT_HOLD_MS } from "@/components/shared/global-request-progress";
 import { endActivityBatch, publishActivityBatch } from "@/lib/client/activity-batches";
 
 type Pending = { resolve: (response: Response) => void; reject: (error: Error) => void };
@@ -61,6 +61,8 @@ it("announces a failure even when it happened before the bar would have appeared
   render(<GlobalRequestProgress />);
   const request = window.fetch("/api/uploads/direct", { method: "POST" }).catch(() => undefined);
   await act(async () => { pending[0].reject(new Error("offline")); await request; });
+  // On cleaner pages the alert waits briefly for the failed-upload line, which replaces it.
+  await advance(UPLOAD_ALERT_HOLD_MS);
   expect(screen.getByRole("alert")).toHaveTextContent("The upload did not finish");
 });
 
@@ -110,5 +112,6 @@ it("reports a failed file from a component batch as an alert", async () => {
   await act(async () => { publishActivityBatch({ id: "capture-2", total: 2, done: 0, failed: 0, inFlight: [] }); });
   await advance(600);
   await act(async () => { endActivityBatch("capture-2", { done: 1, failed: 1 }); });
+  await advance(UPLOAD_ALERT_HOLD_MS);
   expect(screen.getByRole("alert")).toHaveTextContent("1 of 2 uploads did not finish");
 });

@@ -33,6 +33,46 @@
 }
 .activity-bar-dismiss:hover { background: hsl(var(--e-muted, var(--muted))); color: inherit; }
 .activity-bar-dismiss:focus-visible { outline: 2px solid hsl(var(--e-ring, var(--ring))); outline-offset: 2px; }
+/* Uploads that did not finish: one line, one Retry all, a short optional list. */
+.activity-bar[data-layout="failed"] { align-items: flex-start; }
+.activity-bar[data-layout="failed"] .activity-bar-icon { margin-top: .3rem; }
+.activity-bar-stack { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .375rem; }
+.activity-bar-failed { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .125rem; }
+.activity-bar-row { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.activity-bar-detail {
+  display: block; margin-top: .125rem; font-size: .75rem; font-weight: 400;
+  color: hsl(var(--e-muted-foreground, var(--muted-foreground)));
+}
+.activity-bar-action {
+  flex: none; display: inline-flex; align-items: center; gap: .375rem;
+  min-height: 2.5rem; padding: 0 .875rem; border-radius: var(--e-radius-sm, .5rem);
+  border: 1px solid hsl(var(--e-danger, var(--destructive)));
+  background: hsl(var(--e-danger, var(--destructive))); color: hsl(var(--e-danger-foreground, var(--destructive-foreground, 0 0% 100%)));
+  font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.activity-bar-action:hover { filter: brightness(1.06); }
+.activity-bar-action:focus-visible { outline: 2px solid hsl(var(--e-ring, var(--ring))); outline-offset: 2px; }
+.activity-bar-secondary {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: .375rem;
+  min-height: 2.25rem; padding: 0 .75rem; border-radius: var(--e-radius-sm, .5rem);
+  border: 1px solid hsl(var(--e-border, var(--border))); background: transparent; color: inherit;
+  font: inherit; font-size: .8125rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.activity-bar-secondary:hover { background: hsl(var(--e-muted, var(--muted))); }
+.activity-bar-secondary:focus-visible { outline: 2px solid hsl(var(--e-ring, var(--ring))); outline-offset: 2px; }
+.activity-bar-disclosure > summary {
+  display: inline-flex; align-items: center; min-height: 2rem; cursor: pointer;
+  font-size: .75rem; font-weight: 500; color: hsl(var(--e-muted-foreground, var(--muted-foreground)));
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.activity-bar-disclosure > summary:focus-visible { outline: 2px solid hsl(var(--e-ring, var(--ring))); outline-offset: 2px; border-radius: 4px; }
+.activity-bar-files {
+  max-height: 8.5rem; overflow-y: auto; overscroll-behavior: contain; margin: .25rem 0 0; padding: 0 .25rem 0 0; list-style: none;
+  display: flex; flex-direction: column; gap: .375rem; font-size: .75rem;
+}
+.activity-bar-files li { display: flex; flex-direction: column; min-width: 0; }
+.activity-bar-file-name { font-weight: 550; overflow-wrap: anywhere; }
+.activity-bar-file-reason { color: hsl(var(--e-muted-foreground, var(--muted-foreground))); }
 .activity-bar-track { position: absolute; inset-inline: 0; bottom: 0; height: 3px; background: hsl(var(--e-muted, var(--muted))); }
 .activity-bar-fill {
   height: 100%; background: hsl(var(--e-gold, var(--primary)));

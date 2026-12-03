@@ -464,7 +464,9 @@ function applySecurityHeaders(response: NextResponse) {
     // frame-src/object-src allow blob: so the app can preview its own generated
     // PDFs (quote preview, checklist, reports) in an inline iframe — without it
     // they fall back to default-src 'self' and the blob: frame is blocked.
-    "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; frame-src 'self' blob:; object-src 'self' blob:; form-action 'self'; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; worker-src 'self' blob:; connect-src 'self' https: wss:;"
+    // media-src mirrors img-src: uploaded videos are served from the storage
+    // host, and without it default-src 'self' blocked every <video> preview.
+    "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; frame-src 'self' blob:; object-src 'self' blob:; form-action 'self'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; worker-src 'self' blob:; connect-src 'self' https: wss:;"
   );
   // Same-origin only. The app's own pages need the camera for the live barcode
   // scanner and guided photo capture, and the microphone for in-app video

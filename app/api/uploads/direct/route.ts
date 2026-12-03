@@ -7,10 +7,11 @@ import { promises as fs } from "fs";
 import { extname, join } from "path";
 import { tmpdir } from "os";
 import { requireSession } from "@/lib/auth/session";
-import { publicUrl, s3 } from "@/lib/s3";
+import { publicUrl, resolveS3 } from "@/lib/s3";
 import { compressVideoToMp4 } from "@/lib/media/video-compression";
 import { sanitizeUploadFolder, isAllowedUploadContentType } from "@/lib/uploads/validate";
 import { logger } from "@/lib/logger";
+import { uploadRouteErrorResponse } from "@/lib/uploads/route-errors";
 
 export const runtime = "nodejs";
 // The request only carries bytes to S3 now; transcoding happens after the
@@ -45,6 +46,8 @@ function isVideoUpload(file: File): boolean {
  */
 async function compressInBackground(input: {
   key: string;
+  bucket: string;
+  client: Awaited<ReturnType<typeof resolveS3>>["client"];
   tempFolder: string;
   inputPath: string;
   outputPath: string;
@@ -57,9 +60,9 @@ async function compressInBackground(input: {
     ]);
     // A transcode that came out bigger is not an improvement.
     if (outStat.size > 0 && outStat.size < inStat.size) {
-      await s3
+      await input.client
         .putObject({
-          Bucket: process.env.S3_BUCKET_NAME!,
+          Bucket: input.bucket,
           Key: input.key,
           Body: createReadStream(input.outputPath),
           ContentLength: outStat.size,
@@ -100,7 +103,13 @@ async function writeUploadedFileToPath(file: File, targetPath: string) {
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
-    const form = (await req.formData()) as globalThis.FormData;
+    let form: globalThis.FormData;
+    try {
+      form = (await req.formData()) as globalThis.FormData;
+    } catch {
+      // The body stopped arriving (a dropped connection or a proxy cut it).
+      return NextResponse.json({ error: "The upload was interrupted before the whole file arrived." }, { status: 408 });
+    }
 
     const file = form.get("file");
     const folder = sanitizeUploadFolder(form.get("folder"));
@@ -118,15 +127,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Empty file" }, { status: 400 });
     }
     if (!isAllowedUploadContentType(file.type, file.name)) {
-      return NextResponse.json({ error: "Unsupported file type." }, { status: 400 });
+      return NextResponse.json({ error: "Unsupported file type." }, { status: 415 });
     }
 
     const isVideo = isVideoUpload(file);
     const maxBytes = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
     if (file.size > maxBytes) {
       const limitMb = Math.floor(maxBytes / (1024 * 1024));
-      return NextResponse.json({ error: `File too large (max ${limitMb}MB)` }, { status: 400 });
+      return NextResponse.json({ error: `File too large (max ${limitMb}MB)` }, { status: 413 });
     }
+
+    // Settings-first storage, the same bucket the multipart routes and the
+    // evidence checks use. This route used the environment-only client, so a
+    // deployment whose storage keys are saved in Settings failed every upload
+    // that came through here (damage, lost property, maintenance photos…).
+    const { client: storage, bucket } = await resolveS3();
 
     if (isVideo) {
       const tempFolder = join(tmpdir(), `upload-${randomUUID()}`);
@@ -146,9 +161,9 @@ export async function POST(req: NextRequest) {
         // which is the whole fix: the connection no longer has to survive a
         // transcode it has no stake in.
         const key = `${folder}/${session.user.id}/${randomUUID()}.${ext.replace(/^\./, "")}`;
-        await s3
+        await storage
           .putObject({
-            Bucket: process.env.S3_BUCKET_NAME!,
+            Bucket: bucket,
             Key: key,
             Body: createReadStream(inputPath),
             ContentLength: inStat.size,
@@ -157,7 +172,7 @@ export async function POST(req: NextRequest) {
           .promise();
 
         handedOff = true;
-        void compressInBackground({ key, tempFolder, inputPath, outputPath });
+        void compressInBackground({ key, bucket, client: storage, tempFolder, inputPath, outputPath });
 
         return NextResponse.json({
           key,
@@ -183,9 +198,9 @@ export async function POST(req: NextRequest) {
     const bytes = await file.arrayBuffer();
     const body = Buffer.from(bytes);
 
-    await s3
+    await storage
       .putObject({
-        Bucket: process.env.S3_BUCKET_NAME!,
+        Bucket: bucket,
         Key: key,
         Body: body,
         ContentType: file.type || "application/octet-stream",
@@ -193,10 +208,7 @@ export async function POST(req: NextRequest) {
       .promise();
 
     return NextResponse.json({ key, url: publicUrl(key) });
-  } catch (err: any) {
-    if (err.message === "UNAUTHORIZED") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    return NextResponse.json({ error: err.message ?? "Upload failed" }, { status: 400 });
+  } catch (err: unknown) {
+    return uploadRouteErrorResponse(err, "direct");
   }
 }
