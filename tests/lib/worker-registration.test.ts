@@ -82,7 +82,8 @@ async function boot() {
   vi.useFakeTimers();
   return workerModule;
 }
-it("registers Sydney schedules once and only dispatches domain work when its handler runs", async () => {
+// Loads the whole worker module (about 3.5 s alone); the default 5 s limit was exceeded when the full suite ran under load.
+it("registers Sydney schedules once and only dispatches domain work when its handler runs", { timeout: 20_000 }, async () => {
   await boot();
   expect(m.start).toHaveBeenCalledOnce();
   const names = m.schedule.mock.calls.map(([name]) => name);
