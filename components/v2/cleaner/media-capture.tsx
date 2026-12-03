@@ -1359,6 +1359,12 @@ export function MediaCapture({
         ) : null}
       </div>
 
+      {wantVideo ? (
+        <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
+          Any length is fine. Large videos upload in parts and are made smaller automatically.
+        </p>
+      ) : null}
+
       {short ? (
         <p className="text-[0.75rem] text-[hsl(var(--e-warning))]">
           At least {need} {need === 1 ? "photo" : "photos"} required —{" "}

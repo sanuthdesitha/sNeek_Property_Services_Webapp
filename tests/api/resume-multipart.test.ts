@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-const mocks = vi.hoisted(() => ({ session: vi.fn(), head: vi.fn(), list: vi.fn(), create: vi.fn(), sign: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), head: vi.fn(), list: vi.fn(), create: vi.fn(), sign: vi.fn(), compressed: vi.fn() }));
+vi.mock("@/lib/media/video-compression-queue", () => ({ wasCompressedFrom: mocks.compressed }));
 vi.mock("@/lib/auth/session", () => ({ requireSession: mocks.session }));
 vi.mock("@/lib/s3", () => ({ publicUrl: (key: string) => `https://cdn.test/${key}`, resolveS3: async () => ({ bucket: "bucket", client: {
  headObject: (args: unknown) => ({ promise: () => mocks.head(args) }), listParts: (args: unknown) => ({ promise: () => mocks.list(args) }),
@@ -18,6 +19,7 @@ beforeEach(() => {
  mocks.list.mockResolvedValue({ Parts: [{ PartNumber: 1, ETag: '"first"', Size: partSize }] });
  mocks.create.mockResolvedValue({ UploadId: "replacement" });
  mocks.sign.mockResolvedValue("https://storage.test/part");
+ mocks.compressed.mockResolvedValue(false);
 });
 it("returns confirmed parts and fresh signed URLs for the same allocation", async () => {
  const response = await send();
@@ -66,4 +68,12 @@ it("reads all pages of parts", async () => {
  .mockResolvedValueOnce({ Parts: [{ PartNumber: 2, ETag: "b", Size: 3 }] });
  expect((await (await send()).json()).uploadedParts).toHaveLength(2);
  expect(mocks.list.mock.calls[1][0].PartNumberMarker).toBe(1);
+});
+it("treats a finished upload that the server has since compressed as the same finished upload", async () => {
+ mocks.head.mockResolvedValueOnce({ ContentLength: 1234 });
+ mocks.compressed.mockResolvedValueOnce(true);
+ const response = await send();
+ expect(response.status).toBe(200);
+ expect(await response.json()).toMatchObject({ completed: true, key: input.key });
+ expect(mocks.compressed).toHaveBeenCalledWith(input.key, input.size);
 });
