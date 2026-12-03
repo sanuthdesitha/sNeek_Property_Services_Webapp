@@ -34,6 +34,12 @@ import { reminderSource } from "@/lib/pilots/gates";
 import { recordReminderStart } from "@/lib/properties/reminders/load";
 import type { ReminderItem } from "@/lib/properties/reminders/model";
 import { isPilotOn } from "@/lib/pilots/state";
+import { db as prisma } from "@/lib/db";
+import {
+  ACTIVE_JOB_IN_PROGRESS_MESSAGE,
+  findOtherOpenLogs,
+  toActiveJobConflict,
+} from "@/lib/cleaner/active-job-conflict";
 
 const schema = z.object({
   verificationDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -372,42 +378,10 @@ export async function POST(
       }
     }
 
-    const openOtherLogs = await db.timeLog.findMany({
-      where: {
-        userId: session.user.id,
-        stoppedAt: null,
-        jobId: { not: params.id },
-      },
-      include: {
-        job: {
-          select: {
-            id: true,
-            status: true,
-            jobType: true,
-            scheduledDate: true,
-            startTime: true,
-            property: { select: { name: true } },
-            assignments: {
-              where: { userId: session.user.id, removedAt: null },
-              select: { id: true },
-              take: 1,
-            },
-          },
-        },
-      },
-      orderBy: { startedAt: "desc" },
-      take: 20,
+    const { blocking: activeOtherLog, stale: staleLogs } = await findOtherOpenLogs(db, {
+      userId: session.user.id,
+      jobId: params.id,
     });
-
-    const isBlockingOpenLog = (log: (typeof openOtherLogs)[number]) => {
-      const hasAssignment = log.job.assignments.length > 0;
-      const isActiveStatus =
-        log.job.status === JobStatus.ASSIGNED || log.job.status === JobStatus.IN_PROGRESS;
-      return hasAssignment && isActiveStatus;
-    };
-
-    const activeOtherLog = openOtherLogs.find(isBlockingOpenLog) ?? null;
-    const staleLogs = openOtherLogs.filter((log) => !isBlockingOpenLog(log));
     if (staleLogs.length > 0) {
       const now = new Date();
       await Promise.all(
@@ -428,15 +402,8 @@ export async function POST(
       return NextResponse.json(
         {
           code: "ACTIVE_JOB_IN_PROGRESS",
-          error: "You already have another active job. Pause or complete it before starting this one.",
-          activeJob: {
-            id: activeOtherLog.job.id,
-            status: activeOtherLog.job.status,
-            jobType: activeOtherLog.job.jobType,
-            propertyName: activeOtherLog.job.property?.name ?? "Unknown property",
-            scheduledDate: activeOtherLog.job.scheduledDate,
-            startTime: activeOtherLog.job.startTime ?? null,
-          },
+          error: ACTIVE_JOB_IN_PROGRESS_MESSAGE,
+          activeJob: toActiveJobConflict(activeOtherLog),
         },
         { status: 409 }
       );
@@ -644,5 +611,38 @@ export async function POST(
   } catch (err: any) {
     const status = err instanceof ActionReceiptError ? err.status : err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message }, { status });
+  }
+}
+
+/**
+ * Read-only start pre-flight: answers "would the start be refused because this
+ * cleaner already has another job on the clock?" BEFORE the phone spends up to
+ * 15 seconds on a location fix and before the start briefing. Uses the same
+ * rule as POST (lib/cleaner/active-job-conflict); POST stays authoritative and
+ * re-checks inside its transaction. Closes nothing — stale logs are left for
+ * the POST to close.
+ */
+export async function GET(
+  _req: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  const headers = { "Cache-Control": "private, no-store", Vary: "Cookie" };
+  try {
+    const session = await requireRole([Role.CLEANER]);
+    const assignment = await prisma.jobAssignment.findFirst({
+      where: { jobId: params.id, userId: session.user.id, removedAt: null },
+      select: { id: true },
+    });
+    if (!assignment) return NextResponse.json({ error: "Not assigned to this job" }, { status: 403, headers });
+    const { blocking } = await findOtherOpenLogs(prisma, { userId: session.user.id, jobId: params.id });
+    return NextResponse.json(
+      blocking
+        ? { code: "ACTIVE_JOB_IN_PROGRESS", error: ACTIVE_JOB_IN_PROGRESS_MESSAGE, activeJob: toActiveJobConflict(blocking) }
+        : { activeJob: null },
+      { headers },
+    );
+  } catch (err: any) {
+    const status = err?.message === "UNAUTHORIZED" ? 401 : err?.message === "FORBIDDEN" ? 403 : 500;
+    return NextResponse.json({ error: status === 500 ? "Could not check other jobs." : err.message }, { status, headers });
   }
 }

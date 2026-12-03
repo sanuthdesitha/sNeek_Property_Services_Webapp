@@ -80,14 +80,36 @@ function navUrl(s: RouteStop, mode: TravelMode) {
   return `https://www.google.com/maps/dir/?api=1&travelmode=${travelmode}&destination=${encodeURIComponent(dest)}`;
 }
 
+/**
+ * The stop to start automatically when the cleaner arrived from the job's
+ * "Start driving": only that job, only when it is the next stop and still
+ * ASSIGNED, and only when nothing is being driven to already.
+ */
+export function autoStartDrivingStop(input: {
+  autoStartJobId?: string;
+  activeStop: RouteStop | null;
+  nextStop: RouteStop | null;
+}): RouteStop | null {
+  if (!input.autoStartJobId || input.activeStop || !input.nextStop) return null;
+  if (input.nextStop.jobId !== input.autoStartJobId || input.nextStop.status !== "ASSIGNED") return null;
+  return input.nextStop;
+}
+
 export function DrivingMode({
   initialStops,
   userId,
   mode = "DRIVING",
   preferredJobId,
+  autoStartJobId,
 }: {
   initialStops: RouteStop[];
   preferredJobId?: string;
+  /**
+   * The job's "Start driving" was pressed (walk finding F4, 2026-12-03): start
+   * the drive for THIS job on arrival, through the same startDriving below
+   * (same location notice and fix), so one press is enough. Never another job.
+   */
+  autoStartJobId?: string;
   /** Cleaner id — reads the SAME saved per-day order the timeline writes. */
   userId?: string;
   /** The cleaner's transport mode — drives the "On the way" copy, icon, nav
@@ -283,6 +305,28 @@ export function DrivingMode({
       setBusy(null);
     }
   }
+
+  // One press from the job screen: start that job's drive once, then drop the
+  // flag from the address so a reload or Back does not start it again.
+  const autoStartedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (autoStartedRef.current) return;
+    const stop = autoStartDrivingStop({ autoStartJobId, activeStop, nextStop });
+    if (!autoStartJobId) return;
+    autoStartedRef.current = true;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("start")) {
+        url.searchParams.delete("start");
+        window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+      }
+    } catch {
+      // The address keeps the flag; the guard above still prevents a second start.
+    }
+    if (stop) void run("start", () => startDriving(stop));
+    // Runs once for the first render's stops; run/startDriving are stable enough for one call.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /**
    * Going "on the way" turns live location on: the notice must be accepted

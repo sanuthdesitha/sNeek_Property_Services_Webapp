@@ -57,6 +57,10 @@ function SetupClockIn({ api }: { api: WorkspaceApi }) {
       <p {...tourTarget("cleaner.job.locationNotice")} className="text-center text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
         {reason ?? (resume ? "Resuming restarts your timer only." : "Clock in records your time and location.")}
       </p>
+      {/* Polite live region: present before it has text so screen readers announce the change. */}
+      <p role="status" aria-live="polite" className="text-center text-[0.8125rem] font-[550] text-[hsl(var(--e-foreground))] empty:hidden">
+        {api.clockInStatus ?? ""}
+      </p>
     </>
   );
 }
