@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useMemo, useRef, useState } from "react";
 import { Eye, Save, Upload, RotateCcw, Globe, MonitorSmartphone } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
@@ -298,7 +299,7 @@ export function WebsiteEditor({
     const form = new FormData();
     form.append("file", file);
     form.append("folder", "website");
-    const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+    const response = await postUploadForm(form);
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       throw new Error(body.error ?? "Could not upload image.");

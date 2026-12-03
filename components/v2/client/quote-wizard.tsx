@@ -9,6 +9,7 @@
  *   POST /api/public/lead                             (submit request w/ structuredContext)
  * Styled purely with `--e-*` tokens. No v1 UI imports.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -302,7 +303,7 @@ export function EstateQuoteWizard({
       const fd = new FormData();
       fd.append("file", file);
       fd.append("folder", "uploads");
-      const res = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+      const res = await postUploadForm(fd);
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.key || !body.url) {
         throw new Error(body.error ?? `Photo upload failed (${res.status}).`);

@@ -12,6 +12,7 @@
  * Images upload through POST /api/uploads/direct (folder "property-access").
  * Estate token scope only — no components/ui/* or v1 dependency.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlarmSmoke,
@@ -262,7 +263,7 @@ function EntryCard({
         const fd = new FormData();
         fd.append("file", file);
         fd.append("folder", "property-access");
-        const res = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+        const res = await postUploadForm(fd);
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !body.url || !body.key) {
           toast({ title: "Upload failed", description: body.error ?? file.name, variant: "destructive" });

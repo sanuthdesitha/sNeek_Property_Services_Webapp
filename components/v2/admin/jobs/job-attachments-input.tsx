@@ -9,6 +9,7 @@
  * payload only ever references already-stored files. The chrome (label/help
  * text) is left to the surrounding EField so this stays a pure control.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useRef, useState } from "react";
 import { X } from "lucide-react";
 import { EButton } from "@/components/v2/ui/primitives";
@@ -26,7 +27,7 @@ async function uploadFile(file: File): Promise<JobReferenceAttachment> {
   form.append("file", file);
   form.append("folder", "jobs/reference");
 
-  const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const response = await postUploadForm(form);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(body.error ?? `Could not upload ${file.name}`);

@@ -8,6 +8,7 @@
  * are ADMIN only with their own PIN (tier C); recording a permission is tier
  * A, revoking is tier B.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { ExternalLink } from "lucide-react";
 import { EButton, ECard } from "@/components/v2/ui/primitives";
@@ -370,7 +371,7 @@ function RecordConsentDialog({ client, onClose, onSaved }: { client: ClientOptio
     form.append("file", file);
     form.append("folder", "marketing-consent");
     try {
-      const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+      const response = await postUploadForm(form);
       const body = (await response.json().catch(() => null)) as { key?: string; error?: string } | null;
       if (!response.ok || !body?.key) throw new Error(body?.error ?? "The file was not attached.");
       setEvidenceKey(body.key);

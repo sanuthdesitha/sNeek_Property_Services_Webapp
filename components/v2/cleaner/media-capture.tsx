@@ -44,7 +44,7 @@ import { isStampableImage, type StampGps, type StampOptions } from "@/lib/upload
 import { getAccuratePosition } from "@/lib/geo/get-position";
 import { uploadMultipart, type ConnectionAdvice, type MultipartTransferOptions, type UploadTransferStats } from "@/lib/uploads/multipart-client";
 import { compressVideo, isVideoFile } from "@/lib/uploads/compress-video";
-import { getEvidence, listEvidence, putEvidence, isEvidenceVolatile, type EvidenceRecord, type EvidenceScope } from "@/lib/cleaner/evidence-store";
+import { getEvidence, listEvidence, putEvidence, isEvidenceVolatile, isTooLargeForDeviceCopy, type EvidenceRecord, type EvidenceScope } from "@/lib/cleaner/evidence-store";
 import { processEvidence } from "@/lib/cleaner/evidence-client";
 import { useEvidenceScope } from "./evidence-context";
 import { getVolatileEvidence, retainVolatileEvidence, releaseVolatileEvidence, beginActiveEvidenceUpload, markCaptureActive } from "@/lib/cleaner/evidence-volatile";
@@ -473,7 +473,7 @@ function isHeavyUpload(file: File): boolean {
 }
 
 /** What the browser sent for a video: its own compression or the original. */
-type VideoEncoding = "compressed" | "original_not_smaller" | "original_unsupported" | "saved_compressed" | "saved_original";
+type VideoEncoding = "compressed" | "original_not_smaller" | "original_unsupported" | "original_too_large" | "original_low_memory" | "original_already_small" | "saved_compressed" | "saved_original";
 
 /** Plain-language connection advice, shown through the existing capture advice. */
 function connectionAdviceMessage(advice: ConnectionAdvice, file: File): string {
@@ -482,6 +482,12 @@ function connectionAdviceMessage(advice: ConnectionAdvice, file: File): string {
     ? `Your connection is slow. Keep this page open; ${subject} is still uploading.`
     : `This phone is offline. Keep this page open; ${subject} will continue when the connection returns.`;
 }
+
+/** Shown when a file is too big to keep a second copy on the phone. */
+const LARGE_VIDEO_NO_DEVICE_COPY_ADVICE = "This video is too large to keep a spare copy on the phone. It uploads straight from your gallery: keep this page open until it finishes. If the page closes, add the video again.";
+
+/** Shown when a video is too big for the phone to re-encode; it uploads as it is. */
+const LARGE_VIDEO_ADVICE = "Large video: uploading it as it is, in parts. Keep this page open; the server makes it smaller afterwards.";
 
 const CONNECTION_FAILED_MESSAGE = "The connection was too slow to finish. Retry the saved upload with a better signal or on Wi-Fi; finished parts are not sent again.";
 
@@ -643,7 +649,8 @@ export async function prepareAndUploadFiles(
     for (let index = 0; index < records.length; index++) {
       try {
         if (!opts.recoveryRecords) await putEvidence(records[index]);
-        if (isEvidenceVolatile(records[index].id)) opts.onAdvice?.(files[index].name, ["Device storage is full or unavailable. Keep this page open until the upload finishes."]);
+        if (isTooLargeForDeviceCopy(records[index].blob)) opts.onAdvice?.(files[index].name, [LARGE_VIDEO_NO_DEVICE_COPY_ADVICE]);
+        else if (isEvidenceVolatile(records[index].id)) opts.onAdvice?.(files[index].name, ["Device storage is full or unavailable. Keep this page open until the upload finishes."]);
         releaseVolatileEvidence(records[index].id);
         durableIds.add(records[index].id);
       } catch (error) {
@@ -769,14 +776,19 @@ export async function prepareAndUploadFiles(
               });
               prepared = result.file;
               dispose = result.dispose;
-              encoding = prepared === file ? "original_not_smaller" : "compressed";
+              encoding = result.skipped ? `original_${result.skipped}` : prepared === file ? "original_not_smaller" : "compressed";
+              // A very large video goes up as it is (in parts) and is made
+              // smaller on the server; say so instead of failing.
+              if (result.skipped === "too_large" || result.skipped === "low_memory") {
+                opts.onAdvice?.(file.name, [LARGE_VIDEO_ADVICE]);
+              }
             } catch (error) {
               opts.signal?.throwIfAborted();
               // Encoding support varies by phone/browser. Keep every track by
               // uploading the original instead of discarding valid evidence.
               prepared = file;
               encoding = "original_unsupported";
-              opts.onAdvice?.(file.name, ["This browser could not compress the video. Uploading the original; it may take longer and use more data."]);
+              opts.onAdvice?.(file.name, ["This phone could not make the video smaller. Uploading the original; the server makes it smaller afterwards. It may take longer and use more data."]);
             }
           } else {
             prepared = await prepareCapturedFile(file, opts.source, opts.stamp);
@@ -1346,6 +1358,12 @@ export function MediaCapture({
           </button>
         ) : null}
       </div>
+
+      {wantVideo ? (
+        <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
+          Any length is fine. Large videos upload in parts and are made smaller automatically.
+        </p>
+      ) : null}
 
       {short ? (
         <p className="text-[0.75rem] text-[hsl(var(--e-warning))]">

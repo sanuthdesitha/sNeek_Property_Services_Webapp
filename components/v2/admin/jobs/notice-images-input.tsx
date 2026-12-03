@@ -18,6 +18,7 @@
  * dialog) render a plain <img>, and a notice photo is never listed, renamed or
  * re-signed the way an attachment is.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useRef, useState } from "react";
 import { ImagePlus, X } from "lucide-react";
 import { EButton } from "@/components/v2/ui/primitives";
@@ -37,7 +38,7 @@ async function uploadNoticeImage(file: File): Promise<string> {
   form.append("file", file);
   form.append("folder", "jobs/notices");
 
-  const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const response = await postUploadForm(form);
   const body = await response.json().catch(() => ({}));
   if (!response.ok || typeof body.url !== "string") {
     throw new Error(body.error ?? `Could not upload ${file.name}`);

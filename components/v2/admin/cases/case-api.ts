@@ -2,6 +2,7 @@
  * Calls to the existing case endpoints. Each returns the server's answer or
  * throws with the server's own error text; nothing here decides a rule.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import type { CaseBulkOutcome } from "@/lib/cases/bulk";
 import { readJson, type CaseDetail, type CaseStatus, type CaseTypeKey, type Severity } from "./case-types";
 
@@ -42,7 +43,7 @@ export async function attachCaseFile(caseId: string, file: File): Promise<CaseDe
   const form = new FormData();
   form.append("file", file);
   form.append("folder", "cases");
-  const uploadResponse = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const uploadResponse = await postUploadForm(form);
   const upload = await readJson<{ key?: string; url?: string; mimeType?: string }>(uploadResponse);
   if (!uploadResponse.ok || !upload.key) throw new Error(upload.error || "Could not upload the file.");
   return send<CaseDetail>(

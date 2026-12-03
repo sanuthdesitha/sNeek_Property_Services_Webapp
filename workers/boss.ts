@@ -769,6 +769,19 @@ async function main() {
     await boss.work("media-integrity", safeHandler("media-integrity", async () => { const { processPhotoIntegrityQueue } = await import("@/lib/media/photo-integrity-queue"); await processPhotoIntegrityQueue(); }));
   }
 
+  // Background video compression (2026-12-03): every uploaded video is queued
+  // (VideoCompression rows) and compressed here one at a time, never inside a
+  // request. Single-flight: a tick is skipped while the previous run is still
+  // encoding. Each run stops claiming after 50 minutes; each video has its own
+  // time limit (6 s per second of video + 5 min), at most three attempts.
+  if (jobEnabled("video-compression")) {
+    await boss.schedule("video-compression", "* * * * *", {}, { tz: TZ });
+    await boss.work("video-compression", safeHandler("video-compression", async () => {
+      const { processVideoCompressionQueue } = await import("@/lib/media/video-compression-queue");
+      await processVideoCompressionQueue();
+    }, 13 * 60 * 60_000));
+  }
+
   // Social post generator (2026-11-17): photo scores (sharp, no AI), posts a
   // person planned for a time (re-checked then; no automatic retries), and
   // reach figures read once a day from the network when it returns them.

@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useEffect, useState } from "react";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
@@ -92,10 +93,7 @@ export function ClientDisputesPage() {
     formData.append("file", file);
     formData.append("folder", "cases");
     setUploadingCaseId(id);
-    const uploadRes = await fetch("/api/uploads/direct", {
-      method: "POST",
-      body: formData,
-    });
+    const uploadRes = await postUploadForm(formData);
     const uploadBody = await uploadRes.json().catch(() => ({}));
     if (!uploadRes.ok || !uploadBody?.key) {
       setUploadingCaseId(null);

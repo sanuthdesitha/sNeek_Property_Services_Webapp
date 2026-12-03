@@ -9,6 +9,7 @@
  * Everyday dialog pattern (board "Everyday dialogs and sheets", 2026-11): the
  * guest the server will copy from the chosen job is shown BEFORE saving.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { Plus } from "lucide-react";
 import { EActionDialog } from "@/components/v2/ui/action-dialog";
@@ -29,7 +30,7 @@ async function uploadPhoto(file: File): Promise<Photo> {
   const form = new FormData();
   form.append("file", file);
   form.append("folder", "lost-found");
-  const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const response = await postUploadForm(form);
   const body = (await response.json().catch(() => null)) as { key?: string; url?: string; error?: string } | null;
   if (!response.ok || !body?.key || !body.url) throw new Error(body?.error ?? `Could not upload ${file.name}.`);
   return { key: body.key, url: body.url, preview: typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null };

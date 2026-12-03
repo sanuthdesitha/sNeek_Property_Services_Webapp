@@ -4,6 +4,11 @@ import * as React from "react";
 import { Video, Square, Loader2, Upload, Circle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
+/** In-app recording target (2026-12-03), matching lib/uploads/compress-video. */
+const RECORDING_FRAME_RATE = 24;
+const RECORDING_VIDEO_BITS_PER_SECOND = 1_200_000;
+const RECORDING_AUDIO_BITS_PER_SECOND = 64_000;
+
 export interface VideoRecorderProps {
   /** Capturer name burned into the live timestamp overlay. */
   capturerName?: string;
@@ -183,7 +188,7 @@ export function VideoRecorder({
     setPreparing(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: RECORDING_FRAME_RATE, max: 30 } },
         audio: true,
       });
       streamRef.current = stream;
@@ -211,8 +216,7 @@ export function VideoRecorder({
       }
 
       // Live preview mirrors the canvas (so the user sees the burned overlay).
-      const fps = 30;
-      const canvasStream = canvas.captureStream(fps);
+      const canvasStream = canvas.captureStream(RECORDING_FRAME_RATE);
       canvasStreamRef.current = canvasStream;
       // Mix the camera audio into the canvas-derived stream.
       stream.getAudioTracks().forEach((track) => canvasStream.addTrack(track));
@@ -226,7 +230,10 @@ export function VideoRecorder({
 
       const mime = pickMimeType();
       mimeRef.current = mime;
-      const recorder = mime ? new MediaRecorder(canvasStream, { mimeType: mime }) : new MediaRecorder(canvasStream);
+      // The same economical target the uploads are compressed to (720p, 24 fps,
+      // about 1.2 Mb/s video and 64 kb/s sound), so a recording is small at capture.
+      const bitrates = { videoBitsPerSecond: RECORDING_VIDEO_BITS_PER_SECOND, audioBitsPerSecond: RECORDING_AUDIO_BITS_PER_SECOND };
+      const recorder = mime ? new MediaRecorder(canvasStream, { mimeType: mime, ...bitrates }) : new MediaRecorder(canvasStream, bitrates);
       recorderRef.current = recorder;
       chunksRef.current = [];
       recorder.ondataavailable = (event) => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useMemo, useState } from "react";
 import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -16,7 +17,7 @@ async function uploadTaskRequestFile(file: File) {
   const form = new FormData();
   form.append("file", file);
   form.append("folder", "client-job-task-requests");
-  const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const response = await postUploadForm(form);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(body.error ?? "Could not upload file.");

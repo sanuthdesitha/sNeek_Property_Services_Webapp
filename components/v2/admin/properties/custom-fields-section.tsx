@@ -6,6 +6,7 @@
  * values are held in a flat { [fieldId]: value } map and posted as `customFields`.
  * Only visible fields (condition met) are shown; hidden ones never persist.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useRef, useState } from "react";
 import { ImagePlus, Upload, X } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
@@ -183,7 +184,7 @@ function MediaField({
       const fd = new FormData();
       fd.append("file", file);
       fd.append("folder", "property-custom");
-      const res = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+      const res = await postUploadForm(fd);
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.url || !body.key) {
         toast({ title: "Upload failed", description: body.error ?? file.name, variant: "destructive" });
