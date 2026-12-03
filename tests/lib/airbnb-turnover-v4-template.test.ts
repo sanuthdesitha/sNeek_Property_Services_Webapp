@@ -6,10 +6,13 @@
 // 3-bed/2-bath, with and without live plants), and the authoring rules the
 // form relies on (unique keys, live conditions, minimum media, a required
 // proof in every section, device questions the device check recognises).
+// Revision 2 (2026-12-02) adds the eleven items inspections kept finding missed;
+// its own block below checks each one's section, type, requirement, photo and
+// "not here" answer.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseImportFile } from "@/lib/forms/template-transfer";
+import { importedName, parseImportFile } from "@/lib/forms/template-transfer";
 import { validateFormSchemaForSave, isSupportedPropertyConditionKey } from "@/lib/forms/template-schema";
 import { checkTemplateSchema } from "@/lib/forms/template-checks";
 import { lintTemplateSchema } from "@/lib/forms/lint-template";
@@ -105,7 +108,7 @@ function honestAnswers(checked: FormSchema): { answers: Answers; uploadCounts: R
 }
 
 /** Stated in docs/forms/airbnb-turnover-v4.md. */
-const STANDARD_TWO_BED_PHOTOS = 59;
+const STANDARD_TWO_BED_PHOTOS = 61;
 const PHOTOS_PER_BEDROOM = 6;
 const PHOTOS_PER_BATHROOM = 11;
 
@@ -122,7 +125,9 @@ function testRun(property: Record<string, unknown>, answers: Answers, uploadCoun
 describe("Airbnb Turnover v4 — the app's own import and validators", () => {
   it("is one AIRBNB_TURNOVER form the Forms library import accepts as a draft", () => {
     expect(file.forms).toHaveLength(1);
-    expect(form.name).toBe("Airbnb Turnover v4 — Hotel standard");
+    // Revision 2 carries "(rev 2)" so it imports beside an earlier v4 draft instead of being skipped.
+    expect(form.name).toBe("Airbnb Turnover v4 — Hotel standard (rev 2)");
+    expect(importedName(form.name, ["Airbnb Turnover v4 — Hotel standard", "Airbnb Turnover v3"])).toBe(form.name);
     const parsed = parseImportFile(text, ["AIRBNB_TURNOVER"]);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
@@ -403,5 +408,133 @@ describe("Airbnb Turnover v4 — stock items by SKU", () => {
     expect(result.missing).toEqual([]);
     expect(result.bound).toHaveLength(skus.length);
     expect(validateFormSchemaForSave(result.schema).ok).toBe(true);
+  });
+});
+
+type OwnerItem = {
+  item: number;
+  section: string;
+  id: string;
+  type: FormField["type"];
+  /** The "not here" answer that hides it, when the property may not have the thing. */
+  gate?: { fieldId: string; here: string; notHere: string };
+};
+
+/** The eleven items of the owner's 2026-12-02 request, in the section where the cleaner does the work. */
+const OWNER_ITEMS: OwnerItem[] = [
+  { item: 1, section: "v4-kitchen", id: "kitchen-door-fronts", type: "checkbox" },
+  { item: 1, section: "v4-kitchen", id: "kitchen-door-fronts-photo", type: "photo" },
+  { item: 2, section: "v4-kitchen", id: "kitchen-bin-wiped", type: "checkbox" },
+  { item: 2, section: "v4-kitchen", id: "kitchen-bin", type: "photo" },
+  { item: 3, section: "v4-kitchen", id: "kitchen-cutlery-drawer", type: "checkbox" },
+  { item: 4, section: "v4-kitchen", id: "kitchen-oven-inside", type: "checkbox" },
+  { item: 5, section: "v4-living", id: "living-dining-chairs", type: "checkbox", gate: { fieldId: "living-dining", here: "Dining table here", notHere: "No dining table here" } },
+  { item: 6, section: "v4-living", id: "living-dining-legs", type: "checkbox", gate: { fieldId: "living-dining", here: "Dining table here", notHere: "No dining table here" } },
+  { item: 7, section: "v4-bedroom", id: "bed-wardrobe-vacuumed", type: "checkbox", gate: { fieldId: "bed-wardrobe-here", here: "Wardrobe in this room", notHere: "No wardrobe in this room" } },
+  { item: 7, section: "v4-bedroom", id: "bed-wardrobe", type: "photo", gate: { fieldId: "bed-wardrobe-here", here: "Wardrobe in this room", notHere: "No wardrobe in this room" } },
+  { item: 8, section: "v4-bedroom", id: "bed-wardrobe-rail", type: "checkbox", gate: { fieldId: "bed-wardrobe-here", here: "Wardrobe in this room", notHere: "No wardrobe in this room" } },
+  { item: 9, section: "v4-bedroom", id: "bed-drawers-checked", type: "checkbox" },
+  { item: 10, section: "v4-balcony", id: "balcony-swept", type: "checkbox" },
+  { item: 11, section: "v4-utility", id: "utility-linen-bin-locked", type: "checkbox", gate: { fieldId: "utility-linen-bin", here: "Locked bin here", notHere: "No laundry bin here" } },
+  { item: 11, section: "v4-utility", id: "utility-linen-bin-photo", type: "photo", gate: { fieldId: "utility-linen-bin", here: "Locked bin here", notHere: "No laundry bin here" } },
+];
+
+function visitOf(id: string): FieldVisit | undefined {
+  return ALL.find((entry) => entry.field.id === id);
+}
+
+describe("Airbnb Turnover v4 rev 2 — the eleven items inspections kept finding missed", () => {
+  it("asks each item in its own section, with the right type, required, and a photo where the owner asked for one", () => {
+    expect(new Set(OWNER_ITEMS.map((entry) => entry.item))).toEqual(new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]));
+    for (const entry of OWNER_ITEMS) {
+      const visit = visitOf(entry.id);
+      expect(visit, entry.id).toBeDefined();
+      expect(visit?.section.id, entry.id).toBe(entry.section);
+      expect(visit?.field.type, entry.id).toBe(entry.type);
+      expect(visit?.field.required, entry.id).toBe(true);
+      if (entry.type === "photo") {
+        expect(visit?.field.minPhotos, entry.id).toBe(1);
+        expect(visit?.field.aiCriteria, entry.id).toBeTruthy();
+      }
+    }
+    // Exactly one photo each for the door fronts, the bin (lid in view), the wardrobe and the locked laundry bin.
+    expect(ALL.filter(({ field }) => field.type === "photo" && /door fronts/i.test(field.label)).map(({ field }) => field.id)).toEqual(["kitchen-door-fronts-photo"]);
+    expect(visitOf("kitchen-bin")?.field.aiCriteria).toMatch(/lid is in the photo/i);
+    expect(ALL.filter(({ field, section }) => field.type === "photo" && section.id === "v4-bedroom" && /wardrobe/i.test(field.id)).map(({ field }) => field.id).sort()).toEqual(["bed-closeup-wardrobe-top", "bed-wardrobe"]);
+    expect(ALL.filter(({ field }) => field.type === "photo" && /linen-bin/.test(field.id)).map(({ field }) => field.id)).toEqual(["utility-linen-bin-photo"]);
+  });
+
+  it("asks the oven every clean without a second oven photo, and the appliance photo must show the oven interior", () => {
+    const oven = visitOf("kitchen-oven-inside")?.field;
+    expect(oven?.conditional).toBeUndefined();
+    expect(oven?.frequency).toBeUndefined();
+    const appliances = visitOf("kitchen-appliances-inside")?.field;
+    expect(appliances?.instructions).toMatch(/oven floor, back wall and racks/);
+    expect(appliances?.aiCriteria).toMatch(/oven interior is not shown/);
+    expect(ALL.filter(({ field }) => field.type === "photo" && /oven/i.test(`${field.id} ${field.label}`))).toHaveLength(0);
+  });
+
+  it("hides a thing's questions behind a 'not here' answer, using the engine's own conditions", () => {
+    for (const entry of OWNER_ITEMS.filter((candidate) => candidate.gate)) {
+      const gate = visitOf(entry.gate!.fieldId)?.field;
+      expect(gate, entry.id).toMatchObject({ type: "select", required: true, options: [entry.gate!.here, entry.gate!.notHere] });
+      expect(visitOf(entry.id)?.field.conditional, entry.id).toEqual({ fieldId: entry.gate!.fieldId, operator: "equals", value: entry.gate!.here });
+    }
+    // The laundry bin is asked only where the property uses laundry (the bag note's rule), never when that is unknown.
+    expect(visitOf("utility-linen-bin")?.field.conditional).toEqual({ propertyField: "laundryEnabled", operator: "equals", value: true });
+    // Items every property has stay unconditional.
+    for (const id of ["kitchen-door-fronts", "kitchen-door-fronts-photo", "kitchen-bin-wiped", "kitchen-cutlery-drawer", "bed-drawers-checked", "balcony-swept"]) {
+      expect(visitOf(id)?.field.conditional, id).toBeUndefined();
+    }
+  });
+
+  it("lets a property without a dining table, wardrobes or laundry bin submit without impossible photos, per bedroom", () => {
+    const view = checked(TWO_BED);
+    const { answers, uploadCounts } = honestAnswers(view);
+    const notHere: Answers = { ...answers, "living-dining": "No dining table here", "bed-wardrobe-here__bed1": "No wardrobe in this room", "utility-linen-bin": "No laundry bin here" };
+    for (const id of ["living-dining-chairs", "living-dining-legs", "bed-wardrobe-vacuumed__bed1", "bed-wardrobe-rail__bed1", "bed-wardrobe__bed1", "utility-linen-bin-locked", "utility-linen-bin-photo"]) {
+      delete notHere[id];
+    }
+    const counts = Object.fromEntries(Object.entries(uploadCounts).filter(([id]) => id !== "bed-wardrobe__bed1" && id !== "utility-linen-bin-photo"));
+    expect(blockingIds(TWO_BED, notHere, counts)).toEqual([]);
+    // Bedroom 2 still has a wardrobe: its photo is asked.
+    expect(blockingIds(TWO_BED, notHere, Object.fromEntries(Object.entries(counts).filter(([id]) => id !== "bed-wardrobe__bed2")))).toEqual(["bed-wardrobe__bed2"]);
+    // With the thing there, its photo is required.
+    const withoutPhotos = Object.fromEntries(Object.entries(uploadCounts).filter(([id]) => id !== "utility-linen-bin-photo" && id !== "bed-wardrobe__bed1"));
+    expect(blockingIds(TWO_BED, answers, withoutPhotos).sort()).toEqual(["bed-wardrobe__bed1", "utility-linen-bin-photo"]);
+    // A property without laundry is never asked about a laundry bin.
+    const noLaundry = new Set(testRun({ ...TWO_BED, laundryEnabled: false }, {}, {}).problems.map((problem) => problem.fieldId));
+    for (const id of ["utility-linen-bin", "utility-linen-bin-locked", "utility-linen-bin-photo"]) expect(noLaundry.has(id), id).toBe(false);
+  });
+
+  it("asks the new ticks as required ticks, blocking only when the setting says so", () => {
+    const view = checked(TWO_BED);
+    const { answers, uploadCounts } = honestAnswers(view);
+    const ticks = ["kitchen-door-fronts", "kitchen-bin-wiped", "kitchen-cutlery-drawer", "kitchen-oven-inside", "living-dining-chairs", "living-dining-legs", "bed-wardrobe-vacuumed__bed2", "bed-wardrobe-rail__bed2", "bed-drawers-checked__bed2", "balcony-swept", "utility-linen-bin-locked"];
+    // An unticked box arrives as false.
+    const unticked: Answers = { ...answers };
+    for (const id of ticks) unticked[id] = false;
+    expect(blockingIds(TWO_BED, unticked, uploadCounts)).toEqual([]);
+    const strict = runFormTest({ schema, answers: unticked, uploadCounts, property: TWO_BED, requiredChecklistTicksBlockSubmit: true });
+    expect(strict.problems.filter((problem) => problem.level === "blocking").map((problem) => problem.fieldId).sort()).toEqual([...ticks].sort());
+  });
+
+  it("keeps every earlier question and section id, the device questions and the video and evidence markers", () => {
+    const previous = ["kitchen-appliances-inside", "kitchen-bin", "kitchen-cutlery-plates", "kitchen-fronts", "bed-wardrobe", "bed-items-found", "living-table", "balcony-area", "utility-bags-where", "devices-ring", "devices-minut", "stock-toilet-paper", "exit-signature"];
+    for (const id of previous) expect(ALL_IDS.has(id), id).toBe(true);
+    expect(schema.sections.map((section) => section.id)).toEqual([
+      "v4-start", "arrival-evidence", "v4-devices", "v4-kitchen", "v4-bathroom", "v4-bedroom", "v4-living", "v4-utility",
+      "v4-balcony", "v4-pool", "v4-supplies", "v4-stock", "v4-floors", "v4-final-check", "v4-lockup", "sign-off",
+    ]);
+    expect(visitOf("arrival-walkthrough-video")?.field.walkthroughVideo).toBe("arrival");
+    expect(visitOf("exit-walkthrough-video")?.field.walkthroughVideo).toBe("exit");
+    for (const entry of OWNER_ITEMS.filter((candidate) => candidate.type === "photo")) expect(visitOf(entry.id)?.field.evidenceCategory, entry.id).toBeTruthy();
+    expect(ALL.filter(({ field }) => field.type !== "instruction")).toHaveLength(169);
+  });
+
+  it("never tells cleaners to take photos in a set order", () => {
+    const words = ALL.flatMap(({ field }) => [field.label, field.helpText, field.instructions, field.aiCriteria]).filter(Boolean).join("\n");
+    expect(words).not.toMatch(/as you go|room by room, (take|photo)|Photo [123]:/i);
+    expect(visitOf("start-read-first")?.field.helpText).toMatch(/whenever it suits you, in any order/);
   });
 });
