@@ -69,7 +69,10 @@ describe.skipIf(!url)("urgent stock transactional integration", () => {
   const first = await report(cleaner, { ...input(), observedCount: 0, observedAt: new Date(Date.now() - 1000).toISOString(), purchaseQuantity: 12 });
   expect(first.observationDisposition).toBe("APPLY");
   expect((await m.client.stockTx.findFirst({ where: { propertyStock: { propertyId } } })).quantity).toBe(-10);
-  for (const observedAt of [new Date(Date.now() - 7200000), new Date(Date.now() + 7200000)]) await report(cleaner, { ...input(), observedCount: 99, observedAt: observedAt.toISOString() });
+  // Stale (2 h ago) and slightly ahead (2 min, inside the 5-minute clock tolerance): recorded, stock unchanged.
+  for (const observedAt of [new Date(Date.now() - 7200000), new Date(Date.now() + 120000)]) await report(cleaner, { ...input(), observedCount: 99, observedAt: observedAt.toISOString() });
+  // More than 5 minutes ahead of the server clock is refused (walk finding F18, 2026-12-03).
+  await expect(report(cleaner, { ...input(), observedCount: 99, observedAt: new Date(Date.now() + 7200000).toISOString() })).rejects.toThrow("The observation time is in the future");
   expect((await m.client.propertyStock.findFirst({ where: { propertyId } })).onHand).toBe(0);
   expect(await m.client.stockTx.count({ where: { propertyStock: { propertyId } } })).toBe(1);
  });
