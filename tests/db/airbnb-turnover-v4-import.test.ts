@@ -4,7 +4,9 @@
  * PostgreSQL (127.0.0.1:55439): the file imports as an inactive draft, its
  * stock counts bind to this database's items, it opens in the builder's
  * reader unchanged, re-running creates nothing, and no other form (v1, v2, v3 or
- * any published version) and no job's form resolution changes.
+ * any published version) and no job's form resolution changes. Revision 2
+ * (2026-12-02, "(rev 2)" in the name) imports beside an earlier v4 draft
+ * and leaves that draft exactly as it was.
  * Run with SNEEK_TEST_DATABASE_URL pointing at a migrated disposable database.
  */
 import { randomUUID } from "node:crypto";
@@ -20,6 +22,7 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/settings", () => ({ getAppSettings: async () => ({ timezone: "Australia/Sydney", propertyFormTemplateOverrides: {} }) }));
 
 import { importFormTemplates } from "@/lib/forms/template-transfer-server";
+import { importedName } from "@/lib/forms/template-transfer";
 import { seedFormFileAsDrafts } from "@/lib/forms/form-file-seed";
 import { readTemplateDraft } from "@/lib/forms/template-drafts";
 import { toEditableSchema } from "@/lib/forms/editable-schema";
@@ -30,10 +33,13 @@ import { resolveEffectiveJobForm } from "@/lib/forms/resolve-effective-job-form"
 const url = process.env.SNEEK_TEST_DATABASE_URL;
 const tag = `v4-${randomUUID().slice(0, 8)}`;
 const actor = randomUUID();
-const name = `${tag} Airbnb Turnover v4 — Hotel standard`;
 const raw = readFileSync(path.resolve(__dirname, "../../docs/forms/airbnb-turnover-v4.json"), "utf8");
-const parsedFile = JSON.parse(raw) as { forms: Array<Record<string, unknown> & { schema: { sections: Array<{ id: string; fields: Array<Record<string, unknown>> }> } }> };
+const parsedFile = JSON.parse(raw) as { forms: Array<Record<string, unknown> & { name: string; schema: { sections: Array<{ id: string; fields: Array<Record<string, unknown>> }> } }> };
+const name = `${tag} ${parsedFile.forms[0].name}`;
 const text = JSON.stringify({ ...parsedFile, forms: [{ ...parsedFile.forms[0], name }] });
+/** The name the first v4 draft (2026-11-28) was imported under. */
+const earlierName = `${tag} Airbnb Turnover v4 — Hotel standard`;
+const earlierText = JSON.stringify({ ...parsedFile, forms: [{ ...parsedFile.forms[0], name: earlierName }] });
 const skus = parsedFile.forms[0].schema.sections.flatMap((section) => section.fields).filter((field) => field.type === "stock_count").map((field) => String(field.stockItemId));
 const createdItemIds: string[] = [];
 
@@ -41,7 +47,7 @@ type TemplateSnapshot = { id: string; name: string; isActive: boolean; version: 
 
 async function otherTemplates(): Promise<TemplateSnapshot[]> {
   return m.client.formTemplate.findMany({
-    where: { NOT: { name: { startsWith: tag } } },
+    where: { NOT: { name } },
     orderBy: { id: "asc" },
     select: { id: true, name: true, isActive: true, version: true, publishedAt: true, archivedAt: true, updatedAt: true },
   });
@@ -80,6 +86,17 @@ describe.skipIf(!url)("Airbnb Turnover v4 import on PostgreSQL", () => {
     expect(await m.client.formTemplate.count({ where: { name: { startsWith: tag } } })).toBe(0);
   });
 
+  it("is not skipped where the earlier v4 draft was already imported", async () => {
+    expect(parsedFile.forms[0].name).toBe("Airbnb Turnover v4 — Hotel standard (rev 2)");
+    const earlier = await seedFormFileAsDrafts({ text: earlierText, actorId: actor, dryRun: false });
+    expect(earlier.forms[0].status).toBe("created");
+    const seeded = await seedFormFileAsDrafts({ text, actorId: actor, dryRun: true });
+    expect(seeded.forms[0]).toMatchObject({ name, status: "would-create" });
+    // Forms → Import names it from this database's forms: no "(imported)" suffix beside the earlier draft.
+    const names = (await m.client.formTemplate.findMany({ select: { name: true } })).map((row) => row.name);
+    expect(importedName(name, names)).toBe(name);
+  });
+
   it("creates one inactive draft, opens it unchanged, and changes no other form", async () => {
     const before = await otherTemplates();
     const result = await seedFormFileAsDrafts({ text, actorId: actor, dryRun: false });
@@ -112,7 +129,8 @@ describe.skipIf(!url)("Airbnb Turnover v4 import on PostgreSQL", () => {
   it("is idempotent and never becomes the form a job resolves to", async () => {
     const again = await seedFormFileAsDrafts({ text, actorId: actor, dryRun: false });
     expect(again.forms[0].status).toBe("skipped-existing");
-    expect(await m.client.formTemplate.count({ where: { name: { startsWith: tag } } })).toBe(1);
+    expect(await m.client.formTemplate.count({ where: { name } })).toBe(1);
+    expect(await m.client.formTemplate.count({ where: { name: earlierName } })).toBe(1);
     const draft = await m.client.formTemplate.findFirstOrThrow({ where: { name }, select: { id: true } });
     const job = { jobType: "AIRBNB_TURNOVER" as const, propertyId: `${tag}-property`, formTemplateId: null, isRework: false, internalNotes: null, property: { name: "Fixture", bedrooms: 2, bathrooms: 1 } };
     const resolved = await resolveEffectiveJobForm(job, { propertyFormTemplateOverrides: {} });
