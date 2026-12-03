@@ -20,6 +20,7 @@ import { EField, EInput, EModal, ESelect, ETextarea } from "@/components/v2/admi
 import type { HydratedLostFoundItem } from "@/lib/lost-found/service";
 import { CONTACT_CHANNELS, CONTACT_CHANNEL_LABEL, GUEST_SMS_MAX_CHARS, mailtoHref, smsHref, type ContactChannel, type MessageAudience, type MessageDraft } from "@/lib/lost-found/message";
 import { ItemClientSend } from "./item-client-send";
+import { isRelayEmail, RELAY_EMAIL_NOTE } from "@/lib/ical/guest-details";
 
 type Recipient = { name: string | null; email: string | null; phone: string | null };
 /** Guest only (2026-11-20): the item's open link and the photo the email shows. */
@@ -187,6 +188,9 @@ export function ItemMessageDialog({
             To: <span className="font-[600]">{prepared.recipient.name ?? `No ${who} name recorded`}</span>
             {" · "}{prepared.recipient.email ?? "no email"}{" · "}{prepared.recipient.phone ?? "no phone"}
           </p>
+          {audience === "guest" && isRelayEmail(prepared.recipient.email) ? (
+            <p role="note" className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">The email is a {RELAY_EMAIL_NOTE}, not the guest&apos;s private email.</p>
+          ) : null}
           <fieldset disabled={saving} className="space-y-3">
             <EField label="Subject"><EInput value={draft.subject} maxLength={300} onChange={(event) => onDraftChange(audience, { ...draft, subject: event.target.value })} /></EField>
             <EField label="Message"><ETextarea rows={10} value={draft.body} maxLength={3500} onChange={(event) => onDraftChange(audience, { ...draft, body: event.target.value })} /></EField>

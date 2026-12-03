@@ -10,6 +10,7 @@
 import type { LostFoundItem, LostFoundStatus, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { guestEditPatch, guestFieldsFromBooking, type GuestEdit } from "./guest";
+import { isBlockedBooking } from "@/lib/ical/guest-details";
 import { isResolvedStatus } from "./status";
 import { checkLostFoundTransition } from "./transitions";
 import type { ContactChannel } from "./message";
@@ -90,8 +91,9 @@ async function detailData(tx: Tx, item: LostFoundItem, details: DetailChange) {
   const notes: string[] = [];
   const meta: Record<string, unknown> = {};
   if (details.reservationId !== undefined) {
-    const booking = await tx.reservation.findUnique({ where: { id: details.reservationId }, select: { id: true, propertyId: true, guestName: true, guestPhone: true, guestEmail: true, reservationCode: true } });
+    const booking = await tx.reservation.findUnique({ where: { id: details.reservationId }, select: { id: true, propertyId: true, summary: true, guestName: true, guestPhone: true, guestEmail: true, reservationCode: true } });
     if (!booking || booking.propertyId !== item.propertyId) throw new LostFoundRuleError("Choose a booking at this item's property.");
+    if (isBlockedBooking(booking)) throw new LostFoundRuleError("That is a blocked date, not a guest's stay. Choose a booking with a guest.");
     const fields = guestFieldsFromBooking(booking)!;
     Object.assign(data, { guestName: fields.guestName, guestContact: fields.guestContact, guestEmail: fields.guestEmail, guestSource: fields.guestSource, reservation: { connect: { id: booking.id } } });
     notes.push(`Guest details taken from booking${booking.reservationCode ? ` ${booking.reservationCode}` : ""}, chosen by the office.`);
@@ -178,5 +180,44 @@ export async function recordLostFoundWorkflow(itemId: string, actorId: string, i
     };
     await tx.lostFoundEvent.create({ data: { itemId: item.id, userId: actorId, action: input.action, note: clean(input.note), meta: meta as Prisma.InputJsonValue } });
     return tx.lostFoundItem.findUniqueOrThrow({ where: { id: item.id } });
+  });
+}
+
+/**
+ * "Use these details" (2026-12-03): the name, email and phone the guest typed
+ * on their return page, saved on the item as entered by the office (MANUAL —
+ * nothing automatic replaces them), with one timeline entry by the person who
+ * clicked. The caller refuses this while testing as someone else.
+ */
+export async function applyGuestSubmission(itemId: string, actorId: string, requestId: string) {
+  return db.$transaction(async (tx) => {
+    const item = await lockItem(tx, itemId);
+    const request = await tx.lostFoundReturnRequest.findUnique({
+      where: { id: requestId },
+      select: { id: true, itemId: true, contactName: true, contactEmail: true, contactPhone: true },
+    });
+    if (!request || request.itemId !== item.id) throw new LostFoundRuleError("That return request is not for this item.");
+    const patch = guestEditPatch({ guestName: request.contactName, guestContact: request.contactPhone, guestEmail: request.contactEmail });
+    if (!patch || (!patch.guestName && !patch.guestContact && !patch.guestEmail)) throw new LostFoundRuleError("The guest did not leave a name, email or phone.");
+    const updated = await tx.lostFoundItem.update({ where: { id: item.id }, data: patch });
+    await tx.lostFoundEvent.create({
+      data: {
+        itemId: item.id,
+        userId: actorId,
+        action: "STATUS_CHANGE",
+        note: "Guest details taken from the guest's return request, chosen by the office.",
+        meta: {
+          fromStatus: item.status,
+          toStatus: updated.status,
+          source: "RETURN_REQUEST",
+          returnRequestId: request.id,
+          guestName: patch.guestName ?? null,
+          guestContact: patch.guestContact ?? null,
+          guestEmail: patch.guestEmail ?? null,
+          previousGuest: { guestName: item.guestName, guestContact: item.guestContact, guestEmail: item.guestEmail, guestSource: item.guestSource, reservationId: item.reservationId },
+        } as Prisma.InputJsonValue,
+      },
+    });
+    return updated;
   });
 }
