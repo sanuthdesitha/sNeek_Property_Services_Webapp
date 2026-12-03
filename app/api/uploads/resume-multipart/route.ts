@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
 import { resolveS3, publicUrl } from "@/lib/s3";
 import { isAllowedUploadContentType, sanitizeUploadFolder } from "@/lib/uploads/validate";
+import { UploadRequestRefused, uploadRouteErrorResponse } from "@/lib/uploads/route-errors";
 
 const schema = z.object({
   key: z.string().min(1).max(1000), uploadId: z.string().min(1),
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest) {
     const completedObject = async () => {
       try {
         const head = await client.headObject({ Bucket, Key }).promise();
-        if (head.ContentLength !== data.size) throw new Error("Stored file size differs from the retained video. Keep the original for review.");
+        if (head.ContentLength !== data.size) throw new UploadRequestRefused("Stored file size differs from the retained video. Keep the original for review.");
         return { completed: true, key: Key, url: publicUrl(Key) };
       } catch (error: any) {
         if (error.code === "NotFound" || error.code === "NoSuchKey" || error.statusCode === 404) return null;
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest) {
         for (const part of page.Parts ?? []) {
           const number = part.PartNumber ?? 0;
           const expectedSize = Math.min(data.partSize, data.size - (number - 1) * data.partSize);
-          if (number < 1 || number > count || !part.ETag || part.Size !== expectedSize) throw new Error("Retained video does not match its uploaded parts. Keep the original for review.");
+          if (number < 1 || number > count || !part.ETag || part.Size !== expectedSize) throw new UploadRequestRefused("Retained video does not match its uploaded parts. Keep the original for review.");
           uploadedParts.push({ PartNumber: number, ETag: part.ETag, Size: part.Size });
         }
         if (!page.IsTruncated) break;
@@ -74,9 +75,7 @@ export async function POST(req: NextRequest) {
       partUrls.push(await client.getSignedUrlPromise("uploadPart", { Bucket, Key, UploadId: uploadId, PartNumber: number, Expires: 3600 }));
     }
     return NextResponse.json({ key: Key, uploadId, partUrls, uploadedParts });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Could not resume upload. Retry when connected." }, {
-      status: error.message === "UNAUTHORIZED" ? 401 : 400,
-    });
+  } catch (error: unknown) {
+    return uploadRouteErrorResponse(error, "resume-multipart");
   }
 }

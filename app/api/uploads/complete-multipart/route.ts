@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
 import { resolveS3, publicUrl } from "@/lib/s3";
 import { z } from "zod";
+import { UploadRequestRefused, uploadRouteErrorResponse } from "@/lib/uploads/route-errors";
 
 const schema = z.object({
   uploadId: z.string(),
@@ -17,19 +18,26 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     const { client: s3, bucket: Bucket } = await resolveS3();
-    await s3
-      .completeMultipartUpload({
-        Bucket,
-        Key: parsed.key,
-        UploadId: parsed.uploadId,
-        MultipartUpload: { Parts: parsed.parts },
-      })
-      .promise();
+    try {
+      await s3
+        .completeMultipartUpload({
+          Bucket,
+          Key: parsed.key,
+          UploadId: parsed.uploadId,
+          MultipartUpload: { Parts: parsed.parts },
+        })
+        .promise();
+    } catch (error: any) {
+      // These describe the request, not a passing outage: the client checks
+      // storage for the finished object (a lost earlier answer) instead.
+      if (["NoSuchUpload", "InvalidPart", "InvalidPartOrder", "EntityTooSmall"].includes(error?.code)) {
+        throw new UploadRequestRefused("Storage could not finish this upload. Retry the saved upload to check it.");
+      }
+      throw error;
+    }
 
     return NextResponse.json({ url: publicUrl(parsed.key), key: parsed.key });
-  } catch (err: any) {
-    if (err.message === "UNAUTHORIZED")
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    return NextResponse.json({ error: err.message }, { status: 400 });
+  } catch (err: unknown) {
+    return uploadRouteErrorResponse(err, "complete-multipart");
   }
 }

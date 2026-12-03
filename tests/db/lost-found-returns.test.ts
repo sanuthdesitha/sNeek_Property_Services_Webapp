@@ -152,7 +152,7 @@ describe.skipIf(!url)("lost and found return requests (explicit local DB)", () =
     const photos = [{ key: "lost-found/u/phone.jpg", url: "https://files.example.test/lost-found/u/phone.jpg" }];
     await m.client.lostFoundItem.createMany({
       data: [
-        { id: id("item"), propertyId: id("pa"), reservationId: id("stay"), jobId: id("job1"), reportedByUserId: id("cleaner"), itemName: "Black phone charger", description: "SECRET-DESCRIPTION cleaner note", foundLocation: "Bedside drawer", photos, status: "IN_STORAGE", guestName: "Gina Guest", guestContact: "0499 000 111", estimatedValue: 45, storageLocation: "SHELF-B2" },
+        { id: id("item"), propertyId: id("pa"), reservationId: id("stay"), jobId: id("job1"), reportedByUserId: id("cleaner"), itemName: "Black phone charger", description: "SECRET-DESCRIPTION cleaner note", foundLocation: "Bedside drawer", photos, status: "IN_STORAGE", guestName: "Gina Guest", guestContact: "0499 000 111", estimatedValue: 9876.5, storageLocation: "SHELF-B2" },
         { id: id("other"), propertyId: id("pb"), itemName: "Blue hat", photos: [{ key: "lost-found/u/hat.jpg", url: "https://files.example.test/hat.jpg" }], status: "IN_STORAGE" },
         { id: id("item3"), propertyId: id("pa"), itemName: "Sunglasses", photos: [], status: "IN_STORAGE", storageLocation: "Office" },
       ],
@@ -221,7 +221,7 @@ describe.skipIf(!url)("lost and found return requests (explicit local DB)", () =
     const { resolved } = await openLink(id("item"));
     const view = await guestPageView(resolved);
     const text = JSON.stringify(view);
-    for (const secret of ["SHELF-B2", "SECRET-DESCRIPTION", "Cleo", "0499 000 111", "4411", id("cleaner"), "45"]) expect(text).not.toContain(secret);
+    for (const secret of ["SHELF-B2", "SECRET-DESCRIPTION", "Cleo", "0499 000 111", "4411", id("cleaner"), "9876.5"]) expect(text).not.toContain(secret);
     // The guest is told which stay it is: their name, the stay dates (organisation calendar), the property and its address.
     expect(view.item.stay).toEqual({ guestName: "Gina Guest", propertyName: `${tag} Bondi`, propertyAddress: "1 Secret St, Bondi, NSW", checkIn: "2026-11-09", checkOut: "2026-11-12" });
     const noBooking = await guestPageView((await openLink(id("item3"))).resolved);

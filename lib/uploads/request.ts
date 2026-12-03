@@ -1,3 +1,5 @@
+import { UploadTimeoutError } from "./upload-errors";
+
 /** Bound the entire request, including response-body reads on mobile sockets. */
 export async function uploadRequest<T>(
   url: string,
@@ -9,7 +11,7 @@ export async function uploadRequest<T>(
   const controller = new AbortController();
   const abort = () => controller.abort(parent?.reason);
   parent?.addEventListener("abort", abort, { once: true });
-  const timer = setTimeout(() => controller.abort(new Error("Upload connection timed out. Retry the saved upload to continue.")), timeoutMs);
+  const timer = setTimeout(() => controller.abort(new UploadTimeoutError()), timeoutMs);
   try {
     parent?.throwIfAborted();
     const response = await fetch(url, { ...options, signal: controller.signal });

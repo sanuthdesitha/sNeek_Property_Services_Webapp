@@ -119,7 +119,11 @@ import {
 } from "@/lib/cleaner/team-state";
 import { readRestorable, writeRestorable } from "@/lib/client/restorable-state";
 import { useSharedEvidenceSync } from "@/hooks/use-shared-evidence-sync";
-import { mergeDraftStates } from "@/lib/cleaner/draft-merge";
+import { mergeDraftStates, unionMedia } from "@/lib/cleaner/draft-merge";
+import { stripHtmlToText } from "@/lib/forms/sanitize";
+import type { EvidenceDestination } from "@/lib/cleaner/evidence-destination";
+import type { EvidenceReceipt } from "@/lib/cleaner/evidence-store";
+import { useJobUploadRecovery } from "./use-job-upload-recovery";
 import { useDraftSave } from "@/lib/cleaner/use-draft-save";
 import { cleanerDraftFingerprint, mayMirrorCleanerDraft, mayPersistCleanerDraft, recoveredDraftNeedsSync } from "@/lib/cleaner/draft-autosave-gate";
 import { readCleanerLocalDraft, writeCleanerLocalDraft, clearCleanerLocalDraft, hasLegacyCleanerLocalDraft } from "@/lib/cleaner/local-draft";
@@ -1589,6 +1593,53 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
     if (stageInitRef.current && locked && !prevLockedRef.current) setActiveStage(5);
     prevLockedRef.current = locked;
   }, [locked, setActiveStage]);
+
+  // One list of this job's failed uploads (shown in the activity bar with a
+  // single Retry all), and every acknowledged capture added to the draft —
+  // including one that finished after its section collapsed or the cleaner
+  // moved to another stage. Media are merged by key, so a receipt the field
+  // already applied is not added twice.
+  const uploadLabels = React.useMemo(() => {
+    const fields = new Map<string, string>();
+    const visit = (node: any) => {
+      if (!node || typeof node !== "object") return;
+      if (typeof node.id === "string" && typeof node.label === "string" && node.label.trim()) fields.set(node.id, stripHtmlToText(node.label).trim());
+      for (const key of ["sections", "fields", "children"]) if (Array.isArray(node[key])) node[key].forEach(visit);
+    };
+    visit(schema);
+    const tasks = new Map<string, string>(jobTasks.map((task: JobTask) => [String(task.id), String(task.title ?? "Task")]));
+    return { fields, tasks };
+  }, [schema, jobTasks]);
+  const uploadLabelFor = React.useCallback((destination: EvidenceDestination): string | null => {
+    switch (destination.type) {
+      case "formField": return uploadLabels.fields.get(destination.fieldId) ?? null;
+      case "jobTask": return uploadLabels.tasks.get(destination.taskId) ?? "Task photo";
+      case "bulkPool": return "Bulk photos";
+      case "laundry": return "Laundry photo";
+      case "carryForwardNew": return "For the next clean";
+    }
+  }, [uploadLabels]);
+  const applyAttachedEvidence = React.useCallback((destination: EvidenceDestination, receipt: EvidenceReceipt) => {
+    const media: CapturedMedia = { key: receipt.key, url: receipt.url, kind: receipt.kind, ...(receipt.name ? { name: receipt.name } : {}) };
+    switch (destination.type) {
+      case "formField":
+        setUploads(prev => ({ ...prev, [destination.fieldId]: unionMedia(prev[destination.fieldId], [media]) }));
+        return;
+      case "jobTask":
+        setTaskDrafts(prev => ({ ...prev, [destination.taskId]: { ...prev[destination.taskId], proof: unionMedia(prev[destination.taskId]?.proof, [media]) } }));
+        return;
+      case "bulkPool":
+        setBulkPool(prev => unionMedia(prev, [media]));
+        return;
+      case "laundry":
+        setLaundryPhoto(prev => unionMedia(prev, [media]));
+        return;
+      case "carryForwardNew":
+        setCarryPhotos(prev => unionMedia(prev, [media]));
+        return;
+    }
+  }, []);
+  useJobUploadRecovery({ scope: evidenceScope, locked, labelFor: uploadLabelFor, onAttached: applyAttachedEvidence });
 
   if (loading) {
     return (

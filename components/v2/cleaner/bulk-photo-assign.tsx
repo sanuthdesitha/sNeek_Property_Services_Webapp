@@ -29,7 +29,6 @@ import {
   CheckCircle2,
   ImagePlus,
   Loader2,
-  RotateCcw,
   Undo2,
   Trash2,
   X,
@@ -45,6 +44,7 @@ import {
 import type { UploadMap } from "@/components/v2/cleaner/form-renderer";
 import { useEvidenceScope } from "./evidence-context";
 import { moveEvidence, moveEvidenceBatch, removeEvidence } from "@/lib/cleaner/evidence-client";
+import { clearFailedUploadGroup, reportFailedUploads } from "@/lib/uploads/failed-uploads";
 import { destinationOf, isLegacyEvidenceKey, type EvidenceDestination } from "@/lib/cleaner/evidence-destination";
 import {
   addToPool,
@@ -63,7 +63,7 @@ interface PendingUpload {
   name: string;
   file: File;
   source: CaptureSource;
-  status: "uploading" | "failed";
+  status: "uploading";
 }
 
 const proposalSchema = z.object({ captureId: z.string().min(1), key: z.string().min(1), version: z.number().int().nonnegative(), fieldId: z.string().min(1).nullable(), confidence: z.number().min(0).max(1), reason: z.string().max(2000) });
@@ -107,6 +107,10 @@ export function BulkPhotoAssign({
   const [hideAssigned, setHideAssigned] = React.useState(false);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [pending, setPending] = React.useState<PendingUpload[]>([]);
+  // Failures of uploads outside job evidence are listed in the activity bar;
+  // they belong to this panel and leave the list when it goes away.
+  const failureGroup = `bulk:${React.useId()}`;
+  React.useEffect(() => () => clearFailedUploadGroup(failureGroup), [failureGroup]);
   const [uploadNote, setUploadNote] = React.useState<string | null>(null);
   const [proposals, setProposals] = React.useState<PhotoProposal[]>([]);
   const [proposalScope, setProposalScope] = React.useState<string | null>(null);
@@ -324,28 +328,34 @@ export function BulkPhotoAssign({
         if (uploadScopeRef.current !== JSON.stringify(evidenceScope)) return;
         setPool(addToPool({ pool: poolRef.current, uploads: uploadsRef.current }, result.results).pool);
         setPending([]);
-        if (result.failedCount) setUploadNote("Some originals need recovery. Use Device evidence recovery on the job.");
+        // The originals are saved on the phone and listed once in the activity
+        // bar with a single Retry all.
+        if (result.failedCount) setUploadNote(`${result.failedCount} ${result.failedCount === 1 ? "photo" : "photos"} did not upload. Use Retry all in the upload bar.`);
         return;
       }
-      for (const item of items) {
-        // One request per file so each tile reports its own success/failure and
-        // can be retried without re-uploading the whole batch.
-        // eslint-disable-next-line no-await-in-loop
-        const { results, failedCount } = await prepareAndUploadFiles([item.file], {
-          folder,
-          stamp,
-          source: item.source,
-        });
-        if (failedCount > 0 || results.length === 0) {
-          setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, status: "failed" } : p)));
-          setUploadNote("Some photos failed to upload — tap Retry on the red tiles.");
-          continue;
-        }
-        setPool(addToPool({ pool: poolRef.current, uploads: uploadsRef.current }, results).pool);
-        setPending((prev) => prev.filter((p) => p.id !== item.id));
+      const { results, failed } = await prepareAndUploadFiles(items.map(item => item.file), { folder, stamp, source: items[0]?.source ?? "gallery" });
+      if (results.length) setPool(addToPool({ pool: poolRef.current, uploads: uploadsRef.current }, results).pool);
+      setPending((prev) => prev.filter((p) => !items.some(item => item.id === p.id)));
+      if (failed.length) {
+        setUploadNote(`${failed.length} ${failed.length === 1 ? "photo" : "photos"} did not upload. Use Retry all in the upload bar.`);
+        reportFailedUploads(failed.map((failure, index) => ({
+          id: `${failureGroup}:${Date.now().toString(36)}:${index}:${failure.name}`,
+          group: failureGroup, name: failure.name, where: "Bulk photos",
+          kind: failure.kind, retryable: failure.retryable, message: failure.reason,
+          ...(items[0]?.source === "camera" ? { original: failure.file } : {}),
+          retry: async () => {
+            const again = await prepareAndUploadFiles([failure.file], { folder, stamp, source: items[0]?.source ?? "gallery" });
+            if (again.results.length) {
+              setPool(addToPool({ pool: poolRef.current, uploads: uploadsRef.current }, again.results).pool);
+              return { ok: true as const };
+            }
+            const next = again.failed[0];
+            return { ok: false as const, kind: next?.kind ?? "needs_review", retryable: next?.retryable ?? true, message: next?.reason ?? "The upload was not confirmed." };
+          },
+        })));
       }
     },
-    [folder, stamp, setPool, evidenceScope]
+    [folder, stamp, setPool, evidenceScope, failureGroup]
   );
 
   function queueFiles(files: FileList | null, source: CaptureSource) {
@@ -362,11 +372,6 @@ export function BulkPhotoAssign({
     void runUpload(items);
   }
 
-  function retry(item: PendingUpload) {
-    if (movingRef.current) return;
-    setPending((prev) => prev.map((p) => (p.id === item.id ? { ...p, status: "uploading" } : p)));
-    void runUpload([{ ...item, status: "uploading" }]);
-  }
 
   /* ── Assignment ───────────────────────────────────────────────────────── */
 
@@ -528,22 +533,10 @@ export function BulkPhotoAssign({
                   key={p.id}
                   className={cn(
                     "flex h-16 w-28 flex-col items-center justify-center gap-1 rounded-[var(--e-radius-sm)] border px-2 text-center text-[0.625rem]",
-                    p.status === "failed"
-                      ? "border-[hsl(var(--e-danger))] text-[hsl(var(--e-danger))]"
-                      : "border-[hsl(var(--e-border))] text-[hsl(var(--e-muted-foreground))]"
+                    "border-[hsl(var(--e-border))] text-[hsl(var(--e-muted-foreground))]"
                   )}
                 >
-                  {p.status === "uploading" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => retry(p)}
-                      className="inline-flex items-center gap-1 font-[600] underline-offset-2 hover:underline"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" /> Retry
-                    </button>
-                  )}
+                  <Loader2 className="h-4 w-4 animate-spin" />
                   <span className="line-clamp-1 w-full">{p.name}</span>
                 </div>
               ))}

@@ -364,14 +364,23 @@ describe("failures", () => {
   });
 
   it("never rejects, so one bad file cannot lose the good ones", async () => {
-    installFakeXhr((name) => (name === "a.jpg" ? "network" : "ok"));
-
-    const out = await prepareAndUploadFiles([fakeFile("a.jpg"), fakeFile("b.jpg")], OPTS);
-    expect(out.results.map((r) => r.name)).toEqual(["b.jpg"]);
-    expect(out.failed[0].reason).toMatch(/network/i);
+    vi.useFakeTimers();
+    try {
+      const state = installFakeXhr((name) => (name === "a.jpg" ? "network" : "ok"));
+      const pending = prepareAndUploadFiles([fakeFile("a.jpg"), fakeFile("b.jpg")], OPTS);
+      await vi.runAllTimersAsync();
+      const out = await pending;
+      expect(out.results.map((r) => r.name)).toEqual(["b.jpg"]);
+      expect(out.failed[0].reason).toMatch(/network/i);
+      expect(out.failed[0]).toMatchObject({ kind: "network", retryable: true });
+      // The first try plus three automatic retries before anyone is asked.
+      expect(state.calls.filter(name => name === "a.jpg")).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("retries a small file once after a network drop", async () => {
+  it("retries a small file automatically after a network drop", async () => {
     let calls = 0;
     const state = installFakeXhr(() => {
       calls += 1;
@@ -381,6 +390,29 @@ describe("failures", () => {
     const out = await prepareAndUploadFiles([fakeFile("a.jpg")], OPTS);
     expect(out.results).toHaveLength(1);
     expect(state.calls).toHaveLength(2);
+  });
+
+  it.each([408, 429, 503])("retries a passing %s answer with backoff, then succeeds", async status => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const state = installFakeXhr(() => (++calls < 3 ? status : "ok"));
+      const pending = prepareAndUploadFiles([fakeFile("busy.jpg")], OPTS);
+      await vi.runAllTimersAsync();
+      const out = await pending;
+      expect(out.results).toHaveLength(1);
+      expect(out.failed).toHaveLength(0);
+      expect(state.calls).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names a too-large file plainly and does not retry it", async () => {
+    const state = installFakeXhr(() => 413);
+    const out = await prepareAndUploadFiles([fakeFile("huge.jpg")], OPTS);
+    expect(state.calls).toHaveLength(1);
+    expect(out.failed[0]).toMatchObject({ kind: "too_large", retryable: false });
   });
 
   it("does NOT auto-retry a large video — re-sending 100MB is the worse option", async () => {
@@ -599,5 +631,96 @@ describe("video connection advice and failure diagnostics", () => {
     const advice = vi.fn();
     await prepareAndUploadFiles([fakeFile("v6.mp4", 40 * 1024 * 1024, "video/mp4")], { ...OPTS, onAdvice: advice });
     expect(advice).toHaveBeenLastCalledWith("Connection", [expect.stringContaining("too slow to finish")]);
+  });
+});
+
+describe("job evidence: bounded lanes and automatic retry", () => {
+  const scope = { jobId: "job", draftIdentity: "identity", templateId: "template", formRevision: "revision", fieldId: "photo" };
+  function stubLocks() {
+    Object.defineProperty(navigator, "locks", { configurable: true, value: { request: async (_: string, optionsOrRun: any, run?: (lock: object) => Promise<unknown>) => (typeof optionsOrRun === "function" ? optionsOrRun : run)({}) } });
+  }
+  function attachOk() {
+    return vi.fn(async (_url: string, opts: any) => {
+      const body = JSON.parse(opts.body);
+      return new Response(JSON.stringify({ ok: true, captureId: body.captureId, key: body.key }));
+    });
+  }
+
+  it("processes several photos at once (at most three), not one after another", async () => {
+    stubLocks();
+    const state = installFakeXhr(() => "ok", 20);
+    vi.stubGlobal("fetch", attachOk());
+    const files = Array.from({ length: 7 }, (_, index) => fakeFile(`p${index}.jpg`));
+    const result = await prepareAndUploadFiles(files, { ...OPTS, evidence: scope });
+    expect(result.failedCount).toBe(0);
+    expect(result.results).toHaveLength(7);
+    expect(state.peak).toBeGreaterThan(1);
+    expect(state.peak).toBeLessThanOrEqual(3);
+    // Results keep the order the cleaner picked.
+    expect(result.results.map(item => item.name)).toEqual(files.map(file => file.name));
+  });
+
+  it("retries a passing attachment failure automatically and never uploads the file twice", async () => {
+    vi.useFakeTimers();
+    try {
+      stubLocks();
+      const state = installFakeXhr(() => "ok");
+      let attempts = 0;
+      const fetcher = vi.fn(async (_url: string, opts: any) => {
+        const body = JSON.parse(opts.body);
+        if (++attempts === 1) return new Response(JSON.stringify({ error: "busy" }), { status: 503 });
+        return new Response(JSON.stringify({ ok: true, captureId: body.captureId, key: body.key }));
+      });
+      vi.stubGlobal("fetch", fetcher);
+      const pending = prepareAndUploadFiles([fakeFile("one.jpg")], { ...OPTS, evidence: scope });
+      await vi.runAllTimersAsync();
+      const result = await pending;
+      expect(result.failedCount).toBe(0);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      // The second attempt re-attached the saved receipt; bytes moved once.
+      expect(state.calls).toEqual(["one.jpg"]);
+      const row = Array.from(evidenceStore.rows.values())[0];
+      expect(row.status).toBe("attached");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports a refused attachment once, with its kind, and keeps the original", async () => {
+    stubLocks();
+    installFakeXhr(() => "ok");
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ error: "The form changed. Keep the evidence for review." }), { status: 409 }));
+    vi.stubGlobal("fetch", fetcher);
+    const photo = fakeFile("refused.jpg");
+    const result = await prepareAndUploadFiles([photo], { ...OPTS, evidence: scope });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(result.failed[0]).toMatchObject({ name: "refused.jpg", kind: "needs_review", file: photo });
+    const row = Array.from(evidenceStore.rows.values())[0];
+    expect(row.blob).toBe(photo);
+    expect(row.errorKind).toBe("needs_review");
+  });
+
+  it("keeps a storage refusal's status through the multipart path (too large is said plainly, not retried)", async () => {
+    stubLocks();
+    installFakeXhr(() => "ok");
+    vi.stubGlobal("fetch", attachOk());
+    const { UploadHttpError } = await import("@/lib/uploads/upload-errors");
+    vi.mocked(uploadMultipart).mockRejectedValueOnce(new UploadHttpError(413, "File too large"));
+    const result = await prepareAndUploadFiles([fakeFile("huge.jpg")], { ...OPTS, evidence: scope });
+    expect(vi.mocked(uploadMultipart)).toHaveBeenCalledTimes(1);
+    expect(result.failed[0]).toMatchObject({ kind: "too_large", retryable: false });
+  });
+
+  it("announces each attached capture for the workspace, with its destination", async () => {
+    stubLocks();
+    installFakeXhr(() => "ok");
+    vi.stubGlobal("fetch", attachOk());
+    const seen: any[] = [];
+    const listener = (event: Event) => seen.push((event as CustomEvent).detail);
+    window.addEventListener("sneek:evidence-attached", listener);
+    await prepareAndUploadFiles([fakeFile("task.jpg")], { ...OPTS, evidence: { ...scope, fieldId: "task", destination: { type: "jobTask", taskId: "t1" } } });
+    window.removeEventListener("sneek:evidence-attached", listener);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ scope: { jobId: "job", draftIdentity: "identity" }, destination: { type: "jobTask", taskId: "t1" } });
   });
 });

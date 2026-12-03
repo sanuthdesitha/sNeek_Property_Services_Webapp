@@ -5,6 +5,7 @@ import { resolveS3 } from "@/lib/s3";
 import { z } from "zod";
 import { randomUUID } from "crypto";
 import { sanitizeUploadFolder, isAllowedUploadContentType } from "@/lib/uploads/validate";
+import { uploadRouteErrorResponse } from "@/lib/uploads/route-errors";
 
 const schema = z.object({
   filename: z.string(),
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Your account cannot upload to that folder." }, { status: 403 });
     }
     if (!isAllowedUploadContentType(parsed.contentType, parsed.filename)) {
-      return NextResponse.json({ error: "Unsupported file type." }, { status: 400 });
+      return NextResponse.json({ error: "Unsupported file type." }, { status: 415 });
     }
 
     const ext = parsed.filename.split(".").pop() ?? "bin";
@@ -55,9 +56,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ uploadId: created.UploadId, key, partUrls });
-  } catch (err: any) {
-    if (err.message === "UNAUTHORIZED")
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    return NextResponse.json({ error: err.message }, { status: 400 });
+  } catch (err: unknown) {
+    return uploadRouteErrorResponse(err, "presign-multipart");
   }
 }
