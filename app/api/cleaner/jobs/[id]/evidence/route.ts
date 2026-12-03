@@ -20,6 +20,7 @@ import { unionMedia } from "@/lib/cleaner/draft-merge";
 import { isTemplateNodeVisible } from "@/lib/forms/visibility";
 import { jobFormProperty } from "@/lib/forms/job-form-property";
 import { allowedUploadKind } from "@/lib/uploads/validate";
+import { enqueueVideoCompression } from "@/lib/media/video-compression-queue";
 import { isLaundryUpdateEligible } from "@/lib/laundry/eligibility";
 import { evidenceDestinationSchema, destinationOf, destinationKey, destinationMedia, setDestinationMedia, removeEvidenceKeys } from "@/lib/cleaner/evidence-destination";
 
@@ -57,6 +58,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         throw error;
       }
       if (!object.ContentLength) return json({ error: "Uploaded evidence could not be verified. Retry attachment." }, 409);
+      // A second, idempotent queue entry for evidence videos (the upload route
+      // queues it first); it never blocks or fails the attachment.
+      if (allowedUploadKind(object.ContentType, body.key) === "video") {
+        await enqueueVideoCompression({ key: body.key, bytes: object.ContentLength, contentType: object.ContentType ?? null, uploadedById: session.user.id });
+      }
     return await withSharedCleanerJobDraftLock(params.id, async tx => {
       // Hold the job against status transitions until this attachment commits.
       await tx.$queryRaw`SELECT "id" FROM "Job" WHERE "id" = ${params.id} FOR UPDATE`;

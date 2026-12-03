@@ -1,4 +1,5 @@
 "use client";
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { JobStatusIcon } from "@/components/shared/job-status-icon";
 
 import { statusBlockStyle } from "@/lib/jobs/status-presentation";
@@ -526,7 +527,7 @@ export default function LaundryPage() {
       const form = new FormData();
       form.append("file", file);
       form.append("folder", "laundry-confirmations");
-      const uploadRes = await fetch("/api/uploads/direct", { method: "POST", body: form });
+      const uploadRes = await postUploadForm(form);
       const uploadBody = await uploadRes.json().catch(() => ({}));
       if (!uploadRes.ok || !uploadBody?.key) {
         throw new Error(uploadBody.error ?? "Could not upload replacement photo.");
@@ -706,7 +707,7 @@ export default function LaundryPage() {
         const form = new FormData();
         form.append("file", file);
         form.append("folder", "laundry-confirmations");
-        const uploadRes = await fetch("/api/uploads/direct", { method: "POST", body: form });
+        const uploadRes = await postUploadForm(form);
         const uploadBody = await uploadRes.json().catch(() => ({}));
         if (!uploadRes.ok || !uploadBody?.key) {
           throw new Error(uploadBody.error ?? "Could not upload evidence photo.");

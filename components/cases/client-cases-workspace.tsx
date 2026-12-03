@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Paperclip, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -123,7 +124,7 @@ async function uploadCaseFiles(files: File[]) {
     const form = new FormData();
     form.append("file", file);
     form.append("folder", "cases");
-    const uploadRes = await fetch("/api/uploads/direct", { method: "POST", body: form });
+    const uploadRes = await postUploadForm(form);
     const uploadBody = await uploadRes.json().catch(() => ({}));
     if (!uploadRes.ok || !uploadBody?.key) {
       throw new Error(uploadBody.error ?? `Could not upload ${file.name}.`);

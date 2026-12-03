@@ -7,6 +7,7 @@
  * rectification photo picker (POST /api/uploads/direct, folder
  * "qa-rectification").
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { ImagePlus, X } from "lucide-react";
 
@@ -16,7 +17,7 @@ export async function uploadRectificationPhoto(file: File): Promise<PickedPhoto>
   const form = new FormData();
   form.append("file", file);
   form.append("folder", "qa-rectification");
-  const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const res = await postUploadForm(form);
   const body: unknown = await res.json().catch(() => ({}));
   const record = (body ?? {}) as { key?: unknown; error?: unknown };
   if (!res.ok || typeof record.key !== "string" || !record.key) {

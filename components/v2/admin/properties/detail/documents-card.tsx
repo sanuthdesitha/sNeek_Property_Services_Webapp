@@ -8,6 +8,7 @@
  * the file to the property's access files (the same list the create form
  * fills); nothing else is changed.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useRef, useState } from "react";
 import { toast } from "@/hooks/use-toast";
 import { EButton, ECard } from "@/components/v2/ui/primitives";
@@ -43,7 +44,7 @@ export function DocumentsCard({
     try {
       const form = new FormData();
       form.append("file", file);
-      const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+      const response = await postUploadForm(form);
       const body = (await response.json().catch(() => ({}))) as { url?: string; key?: string; error?: string };
       if (!response.ok) throw new Error(body.error ?? `Upload failed (${response.status}).`);
       const url = body.url || body.key;

@@ -18,6 +18,7 @@
  *
  * All UI is native Estate. No v1 UI imports.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { FileCheck2, AlertTriangle, ExternalLink, PenLine, ShieldCheck, UploadCloud, Loader2 } from "lucide-react";
 import { EBadge, EButton, ECard, ECardBody, EEmptyState, EAlert } from "@/components/v2/ui/primitives";
@@ -31,7 +32,7 @@ async function uploadPrivateFile(file: File, folder: string) {
   const form = new FormData();
   form.append("file", file);
   form.append("folder", folder);
-  const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const res = await postUploadForm(form);
   const body = await res.json().catch(() => ({}));
   if (!res.ok || !body?.key) throw new Error(body.error ?? "Upload failed.");
   return body as { key: string; url: string; mimeType?: string | null };

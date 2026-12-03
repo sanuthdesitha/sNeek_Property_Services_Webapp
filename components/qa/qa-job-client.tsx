@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useRestorableState } from "@/hooks/use-restorable-state";
 
 import Link from "next/link";
@@ -860,7 +861,7 @@ export function QaJobClient({ jobId }: { jobId: string }) {
         form.append("file", stamped);
         form.append("folder", "qa-section");
         form.append("jobId", jobId);
-        const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+        const res = await postUploadForm(form);
         const body = await res.json().catch(() => ({}));
         if (res.ok && body?.key) addSectionPhoto(fieldId, body.key);
         else failed += 1;
@@ -896,7 +897,7 @@ export function QaJobClient({ jobId }: { jobId: string }) {
       const fd = new FormData();
       fd.append("file", new File([blob], `qa-markup-${Date.now()}.png`, { type: "image/png" }));
       fd.append("folder", "qa-annotations");
-      const res = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+      const res = await postUploadForm(fd);
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body?.key) {
         toast({ title: "Could not save markup", description: body?.error ?? "Please retry.", variant: "destructive" });
@@ -1094,7 +1095,7 @@ export function QaJobClient({ jobId }: { jobId: string }) {
       const fd = new FormData();
       fd.append("file", new File([sigBlob], `qa-signature-${Date.now()}.png`, { type: "image/png" }));
       fd.append("folder", "qa-signoff");
-      const upRes = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+      const upRes = await postUploadForm(fd);
       const upBody = await upRes.json().catch(() => ({}));
       if (upRes.ok && upBody?.key) signatureKey = upBody.key as string;
       else if (upBody?.error) signatureError = String(upBody.error);

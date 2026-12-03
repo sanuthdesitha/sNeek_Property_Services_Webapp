@@ -1,4 +1,5 @@
 "use client";
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { JobStatusIcon } from "@/components/shared/job-status-icon";
 
 import { statusBlockStyle } from "@/lib/jobs/status-presentation";
@@ -829,10 +830,7 @@ export default function LaundryPortal() {
     form.append("file", file);
     form.append("folder", folder);
 
-    const response = await fetch("/api/uploads/direct", {
-      method: "POST",
-      body: form,
-    });
+    const response = await postUploadForm(form);
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       throw new Error(body.error ?? "Could not upload file.");

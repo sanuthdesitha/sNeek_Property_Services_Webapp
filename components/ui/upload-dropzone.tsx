@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { Upload, AlertCircle } from "lucide-react";
 import { compressImage, prepareUploadFile } from "@/lib/uploads/compress";
@@ -53,7 +54,7 @@ async function uploadSinglePut(
   // "Failed to fetch". Routing through the same-origin API avoids CORS entirely.
   const form = new FormData();
   form.append("file", new File([blob], filename, { type: contentType || "application/octet-stream" }));
-  const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const res = await postUploadForm(form);
   if (!res.ok) {
     let message = `upload failed: ${res.status}`;
     try {

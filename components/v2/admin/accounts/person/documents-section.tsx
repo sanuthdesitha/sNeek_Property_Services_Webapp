@@ -9,6 +9,7 @@
  * dialog (explicit transports, "Don't ask again" for the office user, recorded
  * states) for this person. Review stays in Compliance.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { EButton } from "@/components/v2/ui/primitives";
@@ -46,7 +47,7 @@ function UploadForm({ profile, onDone }: { profile: PersonProfile; onDone: () =>
       const form = new FormData();
       form.append("file", draft.file);
       form.append("folder", "staff-documents");
-      const uploadRes = await fetch("/api/uploads/direct", { method: "POST", body: form });
+      const uploadRes = await postUploadForm(form);
       const uploaded = (await uploadRes.json().catch(() => ({}))) as { key?: string; url?: string; mimeType?: string; error?: string };
       if (!uploadRes.ok || !uploaded.key) throw new Error(uploaded.error ?? "Could not upload that file.");
       const res = await fetch("/api/admin/workforce", {

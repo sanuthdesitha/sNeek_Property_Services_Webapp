@@ -12,6 +12,7 @@
  *   POST  /api/admin/checklists/generate-form { jobType }→ { ok, templateId }
  */
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, ImagePlus, Loader2, Plus, Save, Trash2, ClipboardList } from "lucide-react";
 import {
@@ -415,7 +416,7 @@ export function TaskImageUpload({
       const fd = new FormData();
       fd.append("file", file);
       fd.append("folder", "task-references");
-      const res = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+      const res = await postUploadForm(fd);
       const body = await res.json().catch(() => ({}));
       if (res.ok && body.url) onChange(body.url as string);
     } finally {

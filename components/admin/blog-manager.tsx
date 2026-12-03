@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { ImagePlus, PencilLine, Plus, Save, Trash2, Upload } from "lucide-react";
@@ -67,7 +68,7 @@ async function uploadBlogImage(file: File) {
   const form = new FormData();
   form.append("file", file);
   form.append("folder", "website/blog");
-  const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const response = await postUploadForm(form);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(body.error ?? "Could not upload image.");

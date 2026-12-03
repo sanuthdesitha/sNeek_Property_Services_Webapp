@@ -19,6 +19,7 @@
  *   GET  /api/cleaner/invoice/submissions
  *   GET  /api/me/profile-completeness   → { missing: [{ key, label }] }
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import type { PayeeAmendmentView } from "@/lib/cleaner/invoice-amend-history";
 import { useEffect, useMemo, useState } from "react";
 import { cleanerExtraText, type CleanerExtraDetail } from "@/lib/pay-adjustments/invoice-text";
@@ -217,7 +218,7 @@ async function uploadPaymentProofFile(file: File): Promise<ProofAttachment> {
   const form = new FormData();
   form.append("file", file);
   form.append("folder", "invoice-payment-proof");
-  const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const res = await postUploadForm(form);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? "Could not upload that file.");
   return { key: String(body.key), url: String(body.url), label: file.name };

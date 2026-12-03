@@ -13,6 +13,7 @@
  * /api/uploads/direct. Owner default (pending owner confirmation): publish
  * straight away; older versions are restored from Settings › audit.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { useRestorableState } from "@/hooks/use-restorable-state";
 import { toast } from "@/hooks/use-toast";
@@ -182,7 +183,7 @@ export function WebsiteCmsEditor({
         const form = new FormData();
         form.append("file", file);
         form.append("folder", "website");
-        const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+        const res = await postUploadForm(form);
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !body.url) throw new Error(body.error ?? "Could not upload the image.");
         apply(body.url as string);

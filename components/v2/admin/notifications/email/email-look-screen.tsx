@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import Link from "next/link";
 import { EAlert, EButton, ECard } from "@/components/v2/ui/primitives";
@@ -81,7 +82,7 @@ export function EmailLookScreen({ initial, timeZone }: { initial: LookViewRespon
       const data = new FormData();
       data.append("file", file);
       data.append("folder", "branding");
-      const response = await fetch("/api/uploads/direct", { method: "POST", body: data });
+      const response = await postUploadForm(data);
       const body = await response.json().catch(() => ({}));
       if (!response.ok || typeof body.url !== "string") {
         setMessage({ tone: "danger", text: `Logo not uploaded: ${body.error ?? "the upload failed."} Nothing else changed.` });

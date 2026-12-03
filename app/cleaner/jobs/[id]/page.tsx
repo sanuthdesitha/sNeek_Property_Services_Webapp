@@ -32,6 +32,7 @@ import {
 import { isUploadFieldType } from "@/lib/forms/field-types";
 import { stampImage, isStampableImage, type StampOptions } from "@/lib/uploads/stamp";
 import { prepareUploadFile } from "@/lib/uploads/compress";
+import { uploadMultipart } from "@/lib/uploads/multipart-client";
 import { FieldRenderer } from "@/components/forms/field-renderer";
 import { FieldReferences } from "@/components/forms/field-references";
 import { GuidedCapture, type GuidedCaptureItem } from "@/components/forms/guided-capture";
@@ -91,7 +92,6 @@ const LAUNDRY_SKIP_REASONS = [
   { value: "OTHER", label: "Other" },
 ];
 const CLIENT_MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-const CLIENT_MAX_VIDEO_BYTES = 150 * 1024 * 1024;
 type UploadItemStatus = "queued" | "uploading" | "uploaded" | "failed";
 type UploadSource = "camera" | "gallery";
 
@@ -2637,9 +2637,8 @@ function clockLimitSourceLabel(value: string | null | undefined) {
 
   function validateUploadSizes(fileArray: File[]): string | null {
     for (const file of fileArray) {
-      if (isVideoFile(file) && file.size > CLIENT_MAX_VIDEO_BYTES) {
-        return `Video "${file.name}" is too large. Max 150MB before compression.`;
-      }
+      // Videos have no size limit here: they upload in parts and the server
+      // makes them smaller afterwards.
       if (!isVideoFile(file) && file.size > CLIENT_MAX_IMAGE_BYTES) {
         return `File "${file.name}" is too large. Max 20MB for images.`;
       }
@@ -2683,6 +2682,18 @@ function clockLimitSourceLabel(value: string | null | undefined) {
     // presign + browser-PUT path silently failed in production: the bucket
     // has no CORS rules for the site origin, so the PUT died in the browser
     // and keys were saved for objects that were never uploaded.
+    // Videos go in parts (any size; the multipart client streams through this
+    // server when the bucket refuses browser uploads), never as one request
+    // the server would have to hold in memory.
+    if (isVideoFile(file)) {
+      const { key } = await uploadMultipart(
+        file, file.name, file.type || "video/mp4",
+        (progress) => onProgress?.(Math.min(99, Math.round((progress.bytesUploaded / Math.max(1, progress.totalBytes)) * 100))),
+        undefined, `jobs/${params.id}`,
+      );
+      onProgress?.(100);
+      return key;
+    }
     return uploadViaDirect(file, onProgress);
   }
 
@@ -5643,7 +5654,7 @@ function clockLimitSourceLabel(value: string | null | undefined) {
         <div className="space-y-4">
           <h3 className="font-semibold">Uploads</h3>
           <p className="text-xs text-muted-foreground">
-            Images are resized and compressed automatically. Videos must be under 150MB before upload and are compressed to a much smaller stored file on the server.
+            Images are resized and compressed automatically. Large videos are fine: they upload in parts and are made smaller automatically on the server.
           </p>
           {guidedCaptureItems.length > 0 ? (
             <Button

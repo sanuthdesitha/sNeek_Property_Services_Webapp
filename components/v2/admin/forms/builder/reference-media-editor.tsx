@@ -5,6 +5,7 @@
  * shape v1 stores ({ kind, url, storageKey?, caption? }). Reuses shared upload
  * endpoints. Native Estate controls.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { ImagePlus, Link2, Loader2, Trash2, Video, Image as ImageIcon } from "lucide-react";
 import type { FormFieldReference, FormFieldReferenceKind } from "@/lib/forms/types";
@@ -82,7 +83,7 @@ export function ReferenceMediaEditor({
           const fd = new FormData();
           fd.append("file", file);
           fd.append("folder", "form-references");
-          const res = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+          const res = await postUploadForm(fd);
           const body = await res.json().catch(() => ({}));
           if (!res.ok || !body.key) {
             failed.push(`${file.name}: ${body.error ?? `upload failed (${res.status})`}`);

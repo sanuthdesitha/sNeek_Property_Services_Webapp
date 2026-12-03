@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { JobStatusProgress } from "@/components/shared/job-status-progress";
 
 import { useEffect, useState } from "react";
@@ -624,7 +625,7 @@ export default function JobDetailPage() {
         const form = new FormData();
         form.append("file", file);
         form.append("folder", "form-submissions");
-        const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+        const res = await postUploadForm(form);
         if (!res.ok) throw new Error("Could not upload image.");
         const { key, url } = await res.json();
         setSubmissionAddMedia((prev) => [

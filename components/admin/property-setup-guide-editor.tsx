@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -86,7 +87,7 @@ async function uploadDirect(file: File, folder: string): Promise<{ key: string; 
   const form = new FormData();
   form.append("file", file);
   form.append("folder", folder);
-  const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const res = await postUploadForm(form);
   const body = await res.json().catch(() => ({}));
   if (!res.ok || !body?.key) throw new Error(body?.error ?? "Upload failed");
   return { key: body.key, url: body.url };

@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { undoToast } from "@/components/v2/ui/undo-toast";
 import { useRestorableState } from "@/hooks/use-restorable-state";
 import { DeviceStatusInput } from "@/components/shared/device-status-input";
@@ -601,7 +602,7 @@ function Uploader({
         form.append("file", prepared);
         form.append("folder", folder);
         if (jobId) form.append("jobId", jobId);
-        const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+        const res = await postUploadForm(form);
         const body = await res.json().catch(() => ({}));
         if (res.ok && body?.key) onUploaded(body.key, body.url);
         else onError?.(body?.error ?? "Upload failed.");
@@ -1840,7 +1841,7 @@ export function QaInspectionWorkspace({
       fd.append("file", new File([blob], `qa-markup-${Date.now()}.png`, { type: "image/png" }));
       fd.append("folder", "qa-annotations");
       if (jobId) fd.append("jobId", jobId);
-      const res = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+      const res = await postUploadForm(fd);
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body?.key) {
         pushToast({ title: "Could not save the markup", description: body?.error ?? "Please retry.", tone: "danger" });
@@ -2203,7 +2204,7 @@ export function QaInspectionWorkspace({
       const fd = new FormData();
       fd.append("file", new File([sigBlob], `qa-signature-${Date.now()}.png`, { type: "image/png" }));
       fd.append("folder", "qa-signoff");
-      const upRes = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+      const upRes = await postUploadForm(fd);
       const upBody = await upRes.json().catch(() => ({}));
       if (upRes.ok && upBody?.key) signatureKey = upBody.key as string;
       else if (upBody?.error) sigError = String(upBody.error);

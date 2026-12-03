@@ -6,6 +6,7 @@ vi.mock("@/lib/cleaner/evidence-store", () => ({
   putEvidence: async (row: any) => { m.rows.set(row.id, row); window.dispatchEvent(new Event("cleaner-evidence-changed")); },
   sameEvidenceScope: (a: any, b: any) => a.jobId === b.jobId && a.draftIdentity === b.draftIdentity && a.templateId === b.templateId && a.formRevision === b.formRevision,
   isEvidenceVolatile: () => false,
+  isTooLargeForDeviceCopy: () => false,
 }));
 vi.mock("@/lib/cleaner/evidence-client", () => ({ processEvidence: m.process, cancelPendingEvidence: vi.fn() }));
 vi.mock("@/lib/uploads/capture-advice", () => ({ deviceStorageAdvice: async () => [], inspectImageCapture: async () => [] }));
