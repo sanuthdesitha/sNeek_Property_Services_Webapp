@@ -82,7 +82,11 @@ export function SubmittedSummary({ api }: { api: WorkspaceApi }) {
             </div>
           </div>
           <p className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface-raised))] px-3 py-2 text-[0.8125rem]">
-            Your quality score is <span className="font-[600]">pending review</span> — you&apos;ll see it in My performance.
+            Your quality score is <span className="font-[600]">pending review</span> — you&apos;ll see it in{" "}
+            <Link href="/v2/cleaner/quality" className="font-[600] underline underline-offset-2">
+              More › QA feedback
+            </Link>
+            .
           </p>
         </ECardBody>
       </ECard>

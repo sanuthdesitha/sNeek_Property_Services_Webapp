@@ -140,6 +140,19 @@ export function findOverlap<T extends FocusWindow>(candidate: Omit<FocusWindow, 
   return null;
 }
 
+/**
+ * The owner's wording of what a focus is, for cleaners (walk finding F26,
+ * 2026-12-03): one area set by the office at every property for the period,
+ * not on the general cleaning list, to keep properties in very good condition.
+ * The app never promises extra hours: extra time is arranged with the office.
+ */
+export function focusExplainer(startKey: string, endKey: string, where: "every" | "chosen" | "here" = "every"): string {
+  const noun = periodNoun(startKey, endKey);
+  const each = noun === "period" ? "For this period" : `Each ${noun}`;
+  const at = where === "every" ? "at every property" : where === "chosen" ? "at the properties it chooses" : "for the properties";
+  return `${each} the office sets one focus area ${at}. It is not on the general cleaning list and keeps the property in very good condition. If it needs extra time, tell the office.`;
+}
+
 /** "week" up to 7 days, "fortnight" up to 14, otherwise a plain "period". */
 export function periodNoun(startKey: string, endKey: string): "week" | "fortnight" | "period" {
   const days = daysInclusive(startKey, endKey);

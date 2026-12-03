@@ -8,6 +8,7 @@
 import type { LostFoundItem, LostFoundStatus, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { guestFieldsFromBooking } from "./guest";
+import { isBlockedBooking } from "@/lib/ical/guest-details";
 import type { LostFoundPhoto } from "./service";
 
 export type CreateLostFoundItemInput = {
@@ -23,7 +24,7 @@ export type CreateLostFoundItemInput = {
   loggedBy: "CLEANER" | "OFFICE";
 };
 
-const BOOKING_SELECT = { id: true, guestName: true, guestPhone: true, guestEmail: true, reservationCode: true } as const;
+const BOOKING_SELECT = { id: true, summary: true, guestName: true, guestPhone: true, guestEmail: true, reservationCode: true } as const;
 
 export async function createLostFoundItem(input: CreateLostFoundItemInput): Promise<LostFoundItem> {
   return db.$transaction(async (tx) => {
@@ -31,7 +32,10 @@ export async function createLostFoundItem(input: CreateLostFoundItemInput): Prom
       ? await tx.job.findUnique({ where: { id: input.jobId }, select: { id: true, propertyId: true, reservation: { select: BOOKING_SELECT } } })
       : null;
     if (input.jobId && (!job || job.propertyId !== input.propertyId)) throw new Error("The job is not at this property.");
-    const guest = guestFieldsFromBooking(job?.reservation ?? null);
+    // A blocked date stored as a booking (turnover behaviour) is not a guest:
+    // nothing is copied from it (lib/ical/guest-details isBlockedBooking).
+    const booking = job?.reservation && !isBlockedBooking(job.reservation) ? job.reservation : null;
+    const guest = guestFieldsFromBooking(booking);
     const reportedMeta: Prisma.InputJsonValue = {
       foundLocation: input.location,
       photoCount: input.photos.length,
@@ -54,8 +58,8 @@ export async function createLostFoundItem(input: CreateLostFoundItemInput): Prom
         events: { create: { userId: input.actorId, action: "REPORTED", note: input.notes, meta: reportedMeta, createdAt: loggedAt } },
       },
     });
-    if (guest && job?.reservation) {
-      const code = job.reservation.reservationCode?.trim();
+    if (guest && booking) {
+      const code = booking.reservationCode?.trim();
       const copied = (["guestName", "guestContact", "guestEmail"] as const).filter((field) => guest[field] !== null);
       await tx.lostFoundEvent.create({
         data: {
@@ -65,7 +69,7 @@ export async function createLostFoundItem(input: CreateLostFoundItemInput): Prom
           note: copied.length
             ? `Guest details added from booking${code ? ` ${code}` : ""}.`
             : `Linked to booking${code ? ` ${code}` : ""}; the booking has no guest name, phone or email.`,
-          meta: { reservationId: job.reservation.id, reservationCode: code ?? null, copied: [...copied] },
+          meta: { reservationId: booking.id, reservationCode: code ?? null, copied: [...copied] },
           createdAt: new Date(loggedAt.getTime() + 1),
         },
       });

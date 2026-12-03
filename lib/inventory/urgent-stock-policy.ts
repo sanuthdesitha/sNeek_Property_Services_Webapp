@@ -58,6 +58,24 @@ export function validateUrgentStockTransition(input: {
 }
 
 /** A count must postdate every inventory write; late observations remain history. */
+/** How far ahead of the server clock an observation time may be (phone clocks drift a little). */
+export const OBSERVED_AT_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
+export const OBSERVED_AT_FUTURE_MESSAGE = "The observation time is in the future. Enter when you actually counted it.";
+
+/**
+ * Refuse an observation time more than five minutes ahead of the server clock
+ * (walk finding F18, 2026-12-03: "Stock unchanged (future)" was accepted).
+ * A time within the tolerance is still classified FUTURE and does not change
+ * stock, exactly as before.
+ */
+export function assertObservedAtNotFuture(observedAt: string | null, now: Date): void {
+  if (!observedAt) return;
+  const at = new Date(observedAt).getTime();
+  if (Number.isFinite(at) && at - now.getTime() > OBSERVED_AT_FUTURE_TOLERANCE_MS) {
+    throw new Error(OBSERVED_AT_FUTURE_MESSAGE);
+  }
+}
+
 export function countObservationDisposition(input: {
   count: number | null;
   observedAt: Date | null;

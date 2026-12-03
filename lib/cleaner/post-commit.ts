@@ -36,5 +36,5 @@ export function runAfterResponse(label: string, tasks: readonly PostCommitTask[]
 
 /** Wait for everything started so far (tests, and an orderly shutdown). */
 export async function settlePostCommitWork(): Promise<void> {
-  while (pending.size > 0) await Promise.all([...pending]);
+  while (pending.size > 0) await Promise.all(Array.from(pending));
 }

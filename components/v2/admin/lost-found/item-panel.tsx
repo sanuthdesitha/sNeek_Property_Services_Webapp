@@ -106,6 +106,8 @@ export function ItemPanel({ itemId, timeZone, holdingDays, onClose, onChanged }:
   }, [onChanged]);
   const save = React.useCallback((payload: Record<string, unknown>, success: string) => apply(() => send(`/api/lost-found/${itemId}`, "PATCH", payload), success), [apply, itemId]);
   const post = React.useCallback((payload: Record<string, unknown>, success: string) => apply(() => send(`/api/lost-found/${itemId}/events`, "POST", payload), success), [apply, itemId]);
+  /** "Use these details" from the guest's return page (saved as entered by the office). */
+  const takeGuestDetails = React.useCallback((requestId: string) => apply(() => send(`/api/admin/lost-found/${itemId}/guest-suggestions`, "POST", { requestId }), "Guest details saved from the guest's request"), [apply, itemId]);
   const onSent = React.useCallback((sent: HydratedLostFoundItem) => {
     setLoad({ status: "ready", item: sent });
     onChanged();
@@ -150,7 +152,7 @@ export function ItemPanel({ itemId, timeZone, holdingDays, onClose, onChanged }:
             </dl>
           </div>
           {item.description ? <p className="whitespace-pre-wrap text-[0.8125rem]">{item.description}</p> : null}
-          <ItemGuestCard key={`${item.id}:${item.guestSource}:${item.reservationId}:${item.guestName}:${item.guestContact}:${item.guestEmail}`} item={item} timeZone={timeZone} save={save} />
+          <ItemGuestCard key={`${item.id}:${item.guestSource}:${item.reservationId}:${item.guestName}:${item.guestContact}:${item.guestEmail}`} item={item} timeZone={timeZone} save={save} takeGuestDetails={takeGuestDetails} />
           <section aria-label="Next step" className="space-y-2">
             <h3 className="text-[0.6875rem] font-[600] uppercase tracking-[0.08em] text-[hsl(var(--e-muted-foreground))]">Next step</h3>
             <div className="flex flex-wrap gap-2">

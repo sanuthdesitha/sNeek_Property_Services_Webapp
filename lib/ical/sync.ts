@@ -29,6 +29,7 @@ import {
 import { getAppSettings } from "@/lib/settings";
 import { resolvePropertyCleanHours } from "@/lib/properties/clean-hours";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
+import { deriveGuestName, isBlockedBooking, parseGuestDescription } from "@/lib/ical/guest-details";
 
 type SyncMode = "MANUAL" | "AUTO";
 
@@ -38,6 +39,12 @@ type ReservationState = {
   startDate: string;
   endDate: string;
   summary: string | null;
+  /**
+   * Derived from the feed (lib/ical/guest-details.ts). Optional: snapshots
+   * written before 2026-12-03 have no guest name, and their undo neither
+   * compares nor restores it.
+   */
+  guestName?: string | null;
   reservationCode: string | null;
   guestPhone: string | null;
   guestEmail: string | null;
@@ -74,6 +81,10 @@ type ParsedFeedEvent = {
   startDate: Date;
   endDate: Date;
   summary: string | null;
+  /** The guest's name, derived from DESCRIPTION / SUMMARY; null when unknown or blocked. */
+  guestName: string | null;
+  /** A blocked date or unavailable hold (lib/ical/guest-details isBlockedBooking). */
+  blocked: boolean;
   reservationCode: string | null;
   guestPhone: string | null;
   guestEmail: string | null;
@@ -146,22 +157,6 @@ function icalTimeToDate(value: ICAL.Time | null | undefined): Date | null {
   } catch {
     return null;
   }
-}
-
-function extractLabelValueBlock(description: unknown) {
-  if (typeof description !== "string" || !description.trim()) return new Map<string, string>();
-  return description
-    .split(/\r?\n/)
-    .map((line) => (typeof line === "string" ? line.trim() : ""))
-    .filter(Boolean)
-    .reduce((map, line) => {
-      const idx = line.indexOf(":");
-      if (idx <= 0) return map;
-      const key = line.slice(0, idx).trim().toLowerCase();
-      const value = line.slice(idx + 1).trim();
-      if (key) map.set(key, value);
-      return map;
-    }, new Map<string, string>());
 }
 
 function normalizeEstimatedHours(value: unknown): number | null {
@@ -295,12 +290,6 @@ function nullableText(value: unknown) {
   return trimmed;
 }
 
-function nullableInt(value: unknown) {
-  if (value == null || value === "") return null;
-  const num = Number(value);
-  return Number.isFinite(num) ? Math.trunc(num) : null;
-}
-
 function parseGeo(value: unknown) {
   if (typeof value !== "string") return { geoLat: null, geoLng: null };
   const raw = value.trim();
@@ -326,21 +315,32 @@ function toLocalTimeString(value: Date | null | undefined) {
 
 function parseFeedEvent(ev: ICAL.Event): ParsedFeedEvent | null {
   if (!ev.uid) return null;
-  const descriptionMap = extractLabelValueBlock(ev.description);
+  // Label variants, unknown placeholders and the reservation link are read by
+  // lib/ical/guest-details (2026-12-03); the old exact-label map dropped them.
+  const description = parseGuestDescription(ev.description);
   const geo = parseGeo((ev.component.getFirstPropertyValue("geo") as string | null | undefined) ?? null);
+  const summary = ev.summary ?? null;
+  const blocked = isBlockedBooking({
+    summary,
+    reservationCode: description.reservationCode,
+    guestPhone: description.guestPhone,
+    guestEmail: description.guestEmail,
+  });
   return {
     uid: ev.uid,
     stayDates: incomingStayDates(ev),
     startDate: icalDateToUtcDateOnly(ev.startDate),
     endDate: icalDateToUtcDateOnly(ev.endDate),
-    summary: ev.summary ?? null,
-    reservationCode: nullableText(descriptionMap.get("reservation code") ?? null),
-    guestPhone: nullableText(descriptionMap.get("phone") ?? null),
-    guestEmail: nullableText(descriptionMap.get("email") ?? null),
-    guestProfileUrl: nullableText(descriptionMap.get("profile") ?? null),
-    adults: nullableInt(descriptionMap.get("adults") ?? null),
-    children: nullableInt(descriptionMap.get("children") ?? null),
-    infants: nullableInt(descriptionMap.get("infants") ?? null),
+    summary,
+    guestName: blocked ? null : deriveGuestName({ summary, descriptionName: description.guestName }),
+    blocked,
+    reservationCode: nullableText(description.reservationCode),
+    guestPhone: nullableText(description.guestPhone),
+    guestEmail: nullableText(description.guestEmail),
+    guestProfileUrl: nullableText(description.guestProfileUrl),
+    adults: description.adults,
+    children: description.children,
+    infants: description.infants,
     locationText: nullableText((ev.location as string | null | undefined) ?? null),
     geoLat: geo.geoLat,
     geoLng: geo.geoLng,
@@ -355,6 +355,7 @@ function reservationState(row: {
   startDate: Date;
   endDate: Date;
   summary: string | null;
+  guestName?: string | null;
   reservationCode?: string | null;
   guestPhone?: string | null;
   guestEmail?: string | null;
@@ -375,6 +376,7 @@ function reservationState(row: {
     startDate: row.startDate.toISOString(),
     endDate: row.endDate.toISOString(),
     summary: row.summary ?? null,
+    guestName: row.guestName ?? null,
     reservationCode: row.reservationCode ?? null,
     guestPhone: row.guestPhone ?? null,
     guestEmail: row.guestEmail ?? null,
@@ -427,6 +429,8 @@ function sameReservationState(current: ReservationState, compare: ReservationSta
     current.startDate === compare.startDate &&
     current.endDate === compare.endDate &&
     (current.summary ?? null) === (compare.summary ?? null) &&
+    // Snapshots from before 2026-12-03 carry no guest name: not compared then.
+    (compare.guestName === undefined || (current.guestName ?? null) === (compare.guestName ?? null)) &&
     (current.reservationCode ?? null) === (compare.reservationCode ?? null) &&
     (current.guestPhone ?? null) === (compare.guestPhone ?? null) &&
     (current.guestEmail ?? null) === (compare.guestEmail ?? null) &&
@@ -483,6 +487,20 @@ function parseSyncOptions(notes: string | null | undefined): IcalSyncOptions {
   return parseIntegrationNotes(notes).syncOptions ?? { ...DEFAULT_ICAL_SYNC_OPTIONS };
 }
 
+/**
+ * The guest name a sync writes on an existing booking row: the name derived
+ * from the feed; when the feed names nobody (e.g. "Reserved") the row keeps
+ * the name it has — the backfill's, or one set outside the sync — unless the
+ * event is now a blocked date, which has no guest. Bookings are written only
+ * by the sync (there is no office edit of a booking's guest); an item's
+ * office-entered guest (`guestSource` MANUAL) lives on the item and is never
+ * touched here.
+ */
+function nextReservationGuestName(event: ParsedFeedEvent, current: string | null): string | null {
+  if (event.blocked) return null;
+  return event.guestName ?? current ?? null;
+}
+
 async function createOrUpdateReservations(params: {
   propertyId: string;
   provider: string | null;
@@ -504,6 +522,7 @@ async function createOrUpdateReservations(params: {
     startDate: Date;
     endDate: Date;
     summary: string | null;
+    guestName: string | null;
     reservationCode: string | null;
     guestPhone: string | null;
     guestEmail: string | null;
@@ -530,6 +549,7 @@ async function createOrUpdateReservations(params: {
           startDate: event.startDate,
           endDate: event.endDate,
           summary: event.summary,
+          guestName: event.guestName,
           reservationCode: event.reservationCode,
           guestPhone: event.guestPhone,
           guestEmail: event.guestEmail,
@@ -558,12 +578,14 @@ async function createOrUpdateReservations(params: {
     }
 
     const before = reservationState(existing);
+    const guestName = nextReservationGuestName(event, existing.guestName);
     const nextState: ReservationState = {
       id: existing.id,
       uid: existing.uid,
       startDate: event.startDate.toISOString(),
       endDate: event.endDate.toISOString(),
       summary: event.summary ?? null,
+      guestName,
       reservationCode: event.reservationCode ?? null,
       guestPhone: event.guestPhone ?? null,
       guestEmail: event.guestEmail ?? null,
@@ -585,12 +607,24 @@ async function createOrUpdateReservations(params: {
       continue;
     }
 
+    // Only the guest name differs: a fill of derived data (the first sync
+    // after 2026-12-03, or after the backfill script missed a row). Written
+    // quietly — not counted as a feed change, so no "reservations updated"
+    // office alert — and not part of the run's undo snapshot.
+    if (sameReservationState({ ...before, guestName: undefined }, { ...nextState, guestName: undefined })) {
+      const filled = await db.reservation.update({ where: { id: existing.id }, data: { guestName } });
+      params.summary.reservationsUnchanged += 1;
+      touchedReservations.push(filled);
+      continue;
+    }
+
     const updated = await db.reservation.update({
       where: { id: existing.id },
       data: {
         startDate: event.startDate,
         endDate: event.endDate,
         summary: event.summary,
+        guestName,
         reservationCode: event.reservationCode,
         guestPhone: event.guestPhone,
         guestEmail: event.guestEmail,
@@ -1538,6 +1572,7 @@ export async function undoIcalSyncRun(options: UndoIcalSyncOptions) {
           startDate: new Date(reservationSnap.before.startDate),
           endDate: new Date(reservationSnap.before.endDate),
           summary: reservationSnap.before.summary,
+          ...(reservationSnap.before.guestName !== undefined ? { guestName: reservationSnap.before.guestName } : {}),
           reservationCode: reservationSnap.before.reservationCode,
           guestPhone: reservationSnap.before.guestPhone,
           guestEmail: reservationSnap.before.guestEmail,

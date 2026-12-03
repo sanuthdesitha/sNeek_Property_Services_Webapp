@@ -30,3 +30,20 @@ it("does not offer administrator resolution or imply an acknowledged need is clo
  expect(screen.getByRole("button", { name: "Record action" })).toBeVisible();
  expect(screen.queryByRole("option", { name: "Resolve with administrator explanation" })).toBeNull();
 });
+it("prefills the observation time when a count is typed, keeps a time the person set, and caps it at now (F17/F18)", async () => {
+ vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(snapshot))));
+ render(<UrgentStockWorkspace isAdmin={false} initialPropertyId="p" />);
+ const count = await screen.findByLabelText("Observed count (blank = unknown)");
+ const when = screen.getByLabelText("When you observed that count") as HTMLInputElement;
+ expect(when).toHaveValue("");
+ expect(when.max).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/);
+ fireEvent.change(count, { target: { value: "3" } });
+ expect(when.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/);
+ expect(new Date(when.value).getTime()).toBeLessThanOrEqual(new Date(when.max).getTime());
+ // Blank count = unknown: an automatic time goes away again.
+ fireEvent.change(count, { target: { value: "" } });
+ expect(when).toHaveValue("");
+ fireEvent.change(when, { target: { value: "2026-12-01T09:30:00" } });
+ fireEvent.change(count, { target: { value: "5" } });
+ expect(when.value.startsWith("2026-12-01T09:30")).toBe(true);
+});

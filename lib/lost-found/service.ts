@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import type { LostFoundItem, LostFoundEvent } from "@prisma/client";
 import { bookingSummary, type BookingRecord, type BookingSummary } from "./guest";
 import { lostFoundPhotoSrc } from "./photo-src";
+import { isBlockedBooking } from "@/lib/ical/guest-details";
 
 /**
  * Lost & Found keeps scalar refs to Property / User / Job (only the booking is
@@ -62,7 +63,7 @@ async function buildNameMaps(items: ItemRefs[], eventUserIds: (string | null | u
       ? db.property.findMany({ where: { id: { in: propertyIds } }, select: { id: true, name: true, suburb: true, clientId: true, address: true, state: true, postcode: true } })
       : Promise.resolve([]),
     jobIds.length
-      ? db.job.findMany({ where: { id: { in: jobIds } }, select: { id: true, jobNumber: true, scheduledDate: true, reservationId: true } })
+      ? db.job.findMany({ where: { id: { in: jobIds } }, select: { id: true, jobNumber: true, scheduledDate: true, reservationId: true, reservation: { select: { summary: true, reservationCode: true, guestPhone: true, guestEmail: true } } } })
       : Promise.resolve([]),
     userIds.length
       ? db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } })
@@ -76,7 +77,8 @@ async function buildNameMaps(items: ItemRefs[], eventUserIds: (string | null | u
     properties: new Map(properties.map((p) => [p.id, p])),
     clients: new Map(clients.map((c) => [c.id, { name: c.name }])),
     users: new Map(users.map((u) => [u.id, { name: u.name, email: u.email }])),
-    jobs: new Map(jobs.map((j) => [j.id, { jobNumber: j.jobNumber ?? null, scheduledDate: j.scheduledDate, reservationId: j.reservationId }])),
+    // A blocked date stored as the job's booking is not a guest stay: the job counts as having no booking.
+    jobs: new Map(jobs.map((j) => [j.id, { jobNumber: j.jobNumber ?? null, scheduledDate: j.scheduledDate, reservationId: j.reservation && !isBlockedBooking(j.reservation) ? j.reservationId : null }])),
     bookings: new Map(bookings.map((b) => [b.id, b])),
   };
 }
