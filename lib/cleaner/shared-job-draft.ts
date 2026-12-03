@@ -24,7 +24,7 @@ export async function withSharedCleanerJobDraftLock<T>(
   jobId: string,
   mutate: (tx: Prisma.TransactionClient) => Promise<T>,
   tx?: Prisma.TransactionClient,
-  options?: { timeout?: number }
+  options?: { timeout?: number; maxWait?: number }
 ): Promise<T> {
   const run = async (client: Prisma.TransactionClient) => {
     await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${sharedCleanerDraftKey(jobId)}))`;

@@ -1,5 +1,6 @@
 import { uploadRequest } from "./request";
 import { PartTransferError, sendPart, type PartTransferResponse } from "./part-transport";
+import { UploadHttpError, parseRetryAfter } from "./upload-errors";
 
 export interface MultipartUploadInit {
   uploadId: string;
@@ -90,7 +91,13 @@ export function chooseConcurrency(bytesPerSecond: number | null): number {
 function jsonRequest(url: string, options: RequestInit, signal?: AbortSignal) {
   return uploadRequest(url, options, async response => {
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error || `Upload request failed (${response.status})`);
+    // Keep the status: a storage outage (503) is retried, a refused file (400) is not.
+    if (!response.ok) {
+      throw new UploadHttpError(response.status, body.error || `Upload request failed (${response.status})`, {
+        code: typeof body.code === "string" ? body.code : undefined,
+        retryAfterMs: parseRetryAfter(response.headers?.get?.("retry-after")),
+      });
+    }
     return body;
   }, signal);
 }
@@ -418,7 +425,8 @@ export async function uploadMultipart(
     }
     if (lastError !== undefined && !res) throw lastError;
     if (!res || res.status < 200 || res.status >= 300) {
-      throw new Error(`Part ${index + 1} upload failed (${res?.status ?? "network error"}). Please retry.`);
+      const message = `Part ${index + 1} upload failed (${res?.status ?? "network error"}). Please retry.`;
+      throw res ? new UploadHttpError(res.status, message) : new Error(message);
     }
     const etag = res.etag?.replaceAll('"', "") ?? "";
     if (!etag) {

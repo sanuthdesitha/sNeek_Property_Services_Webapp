@@ -40,3 +40,20 @@ export function beginActiveEvidenceUpload(scope: Scope) {
 export function getActiveEvidenceUploadCount(scope: Scope | null | undefined) {
   return scope ? Array.from(activeUploads.values()).filter(value => value.jobId === scope.jobId && value.draftIdentity === scope.draftIdentity).length : 0;
 }
+
+/* ── Captures being processed in this tab ──────────────────────────────────
+   A pending device record that is still being worked on is not a failure.
+   The job's failed-upload summary skips these until their work settles. */
+const activeCaptures = new Map<string, number>();
+export function markCaptureActive(id: string) {
+  activeCaptures.set(id, (activeCaptures.get(id) ?? 0) + 1); changed();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const count = (activeCaptures.get(id) ?? 1) - 1;
+    if (count > 0) activeCaptures.set(id, count); else activeCaptures.delete(id);
+    changed();
+  };
+}
+export function isCaptureActive(id: string) { return activeCaptures.has(id); }

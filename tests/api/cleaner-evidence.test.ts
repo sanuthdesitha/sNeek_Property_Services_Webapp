@@ -186,7 +186,7 @@ describe("evidence attachment acknowledgement", () => {
     mocks.assignment.mockResolvedValueOnce({ id: "assignment" }).mockResolvedValueOnce(null);
     expect((await POST(request(), context)).status).toBe(403); expect(mocks.save).not.toHaveBeenCalled();
   });
-  it.each([[{ code: "NotFound" }, 409], [{ code: "AccessDenied" }, 500]])("keeps provider failure distinct from not-found", async (error, status) => {
+  it.each([[{ code: "NotFound" }, 409], [{ code: "AccessDenied" }, 503]])("keeps provider failure distinct from not-found (retryable 503)", async (error, status) => {
     mocks.head.mockRejectedValue(error);
     const response = await POST(request(), context);
     expect(response.status).toBe(status);

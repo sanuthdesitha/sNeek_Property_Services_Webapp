@@ -44,25 +44,16 @@ import { isStampableImage, type StampGps, type StampOptions } from "@/lib/upload
 import { getAccuratePosition } from "@/lib/geo/get-position";
 import { uploadMultipart, type ConnectionAdvice, type MultipartTransferOptions, type UploadTransferStats } from "@/lib/uploads/multipart-client";
 import { compressVideo, isVideoFile } from "@/lib/uploads/compress-video";
-import { getEvidence, listEvidence, putEvidence, isEvidenceVolatile, sameEvidenceScope, type EvidenceRecord, type EvidenceScope } from "@/lib/cleaner/evidence-store";
+import { getEvidence, listEvidence, putEvidence, isEvidenceVolatile, type EvidenceRecord, type EvidenceScope } from "@/lib/cleaner/evidence-store";
 import { processEvidence } from "@/lib/cleaner/evidence-client";
 import { useEvidenceScope } from "./evidence-context";
-import { getVolatileEvidence, retainVolatileEvidence, releaseVolatileEvidence, beginActiveEvidenceUpload } from "@/lib/cleaner/evidence-volatile";
+import { getVolatileEvidence, retainVolatileEvidence, releaseVolatileEvidence, beginActiveEvidenceUpload, markCaptureActive } from "@/lib/cleaner/evidence-volatile";
+import { announceEvidenceAttached } from "@/lib/cleaner/evidence-attached";
+import { AUTO_RETRY_ATTEMPTS, UploadHttpError, autoRetryDelayMs, classifyUploadError, parseRetryAfter, type UploadFailureKind } from "@/lib/uploads/upload-errors";
+import { clearFailedUploadGroup, reportFailedUploads, type FailedUploadEntry, type FailedUploadRetryResult } from "@/lib/uploads/failed-uploads";
 import { destinationKey, destinationOf, type EvidenceDestination } from "@/lib/cleaner/evidence-destination";
 import { deviceStorageAdvice, inspectImageCapture } from "@/lib/uploads/capture-advice";
 import { CaptureAdviceNotice } from "./capture-advice-notice";
-
-// A form can render dozens of capture fields. Share each concurrent recovery
-// read rather than cloning the entire IndexedDB evidence store per field.
-let recoveryRead: Promise<EvidenceRecord[]> | undefined;
-function readRecoveryRecords(): Promise<EvidenceRecord[]> {
-  if (!recoveryRead) {
-    const reading = listEvidence();
-    recoveryRead = reading;
-    void reading.finally(() => { if (recoveryRead === reading) recoveryRead = undefined; }).catch(() => {});
-  }
-  return recoveryRead;
-}
 
 export interface CapturedMedia {
   key: string;
@@ -235,7 +226,10 @@ async function uploadLargeFile(
     // for automatic retry alongside genuine errors.
     if (signal?.aborted) throw new PermanentUploadError("Upload cancelled");
     if (err instanceof PermanentUploadError) throw err;
-    throw new Error(err?.message || "Upload failed");
+    // Keep the original error (HTTP status, timeout, stall) so its retry rule
+    // and plain reason survive; it used to be rewrapped as a bare Error.
+    if (err instanceof Error) throw err;
+    throw new Error("Upload failed");
   }
 }
 
@@ -285,17 +279,34 @@ function uploadOne(
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/uploads/direct");
 
+    // No total deadline: a slow uplink is not a failure. A socket on which no
+    // bytes move for DIRECT_STALL_MS is, and is aborted so it can be retried
+    // instead of spinning forever (the request used to have no limit at all).
+    let stalled = false;
+    let stallTimer: ReturnType<typeof setTimeout> | undefined;
+    const armStall = (ms: number) => {
+      if (stallTimer) clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => { stalled = true; xhr.abort(); }, ms);
+    };
+    armStall(DIRECT_STALL_MS);
+
     const onAbortSignal = () => xhr.abort();
     signal?.addEventListener("abort", onAbortSignal);
     // Fires after load, error, abort and timeout alike — anything narrower
     // leaks a listener per cancelled file onto a long-lived controller.
-    xhr.onloadend = () => signal?.removeEventListener("abort", onAbortSignal);
+    xhr.onloadend = () => {
+      if (stallTimer) clearTimeout(stallTimer);
+      signal?.removeEventListener("abort", onAbortSignal);
+    };
 
     xhr.upload.onprogress = (event) => {
+      // After the last byte the server still stores the file; allow longer.
+      armStall(event.lengthComputable && event.loaded >= event.total ? DIRECT_STALL_MS * 2 : DIRECT_STALL_MS);
       if (event.lengthComputable) onBytes?.(event.loaded, event.total);
     };
 
     xhr.onload = () => {
+      if (stallTimer) clearTimeout(stallTimer);
       let body: any = {};
       try {
         body = JSON.parse(xhr.responseText || "{}");
@@ -316,28 +327,33 @@ function uploadOne(
         return;
       }
       const message = body?.error || `Upload failed (${xhr.status})`;
-      // 4xx is the server saying no; retrying gets the same answer slower.
-      if (xhr.status >= 400 && xhr.status < 500) {
-        reject(new PermanentUploadError(message));
-      } else {
-        reject(new Error(message));
-      }
+      // The status decides: 408/425/429/5xx are passing conditions and are
+      // retried; any other 4xx is the server refusing this file.
+      reject(new UploadHttpError(xhr.status, message, {
+        code: typeof body?.code === "string" ? body.code : undefined,
+        retryAfterMs: parseRetryAfter(xhr.getResponseHeader?.("retry-after")),
+      }));
     };
 
-    xhr.onerror = () => reject(new Error("Network dropped during upload"));
-    xhr.ontimeout = () => reject(new Error("Upload timed out"));
-    xhr.onabort = () => reject(new PermanentUploadError("Upload cancelled"));
+    xhr.onerror = () => { if (stallTimer) clearTimeout(stallTimer); reject(new Error("Network dropped during upload")); };
+    xhr.ontimeout = () => { if (stallTimer) clearTimeout(stallTimer); reject(new Error("Upload timed out")); };
+    xhr.onabort = () => reject(stalled && !signal?.aborted
+      ? new Error("Upload stalled: no data moved for a minute")
+      : new PermanentUploadError("Upload cancelled"));
     xhr.send(fd);
   });
 }
 
 /**
- * One upload with a single retry, for files small enough that a retry is
- * cheaper than asking a person to try again.
+ * One upload with automatic retries for passing failures (a dropped or
+ * stalled connection, a timeout, 408/425/429/5xx), waiting about 2, 5 and 12
+ * seconds between attempts and for the phone to come back online. A refused
+ * file (any other 4xx) is reported at once with its reason.
  *
- * A big video is deliberately NOT auto-retried: re-sending 100MB over mobile
- * data to fix a blip that may well repeat is worse than surfacing it and
- * letting the cleaner decide. It lands in the failed list with a Retry button.
+ * A big video is deliberately NOT auto-retried here: re-sending 100MB over
+ * mobile data to fix a blip that may well repeat is worse than surfacing it.
+ * Large files go through multipart, which already retries each part and
+ * resumes from finished parts.
  */
 async function uploadWithRetry(
   file: File,
@@ -346,17 +362,95 @@ async function uploadWithRetry(
   signal?: AbortSignal,
   transfer?: MultipartTransferOptions
 ): Promise<CapturedMedia> {
-  try {
-    return await uploadOne(file, folder, onBytes, signal, transfer);
-  } catch (err) {
-    // A cancelled upload surfaces as PermanentUploadError, so the retry below
-    // is skipped without needing its own abort check.
-    if (err instanceof PermanentUploadError) throw err;
-    if (isVideoFile(file) || file.size > AUTO_RETRY_MAX_BYTES) throw err;
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    return uploadOne(file, folder, onBytes, signal, transfer);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await uploadOne(file, folder, onBytes, signal, transfer);
+    } catch (err) {
+      // A cancelled upload surfaces as PermanentUploadError, so the retry below
+      // is skipped without needing its own abort check.
+      if (err instanceof PermanentUploadError || signal?.aborted) throw err;
+      if (isVideoFile(file) || file.size > AUTO_RETRY_MAX_BYTES) throw err;
+      if (!classifyUploadError(err).transient || attempt >= AUTO_RETRY_ATTEMPTS) throw err;
+      await waitBeforeRetry(attempt, err, signal);
+    }
   }
 }
+
+/** A direct upload with no bytes moving for this long is treated as a dropped connection. */
+const DIRECT_STALL_MS = 60_000;
+/** While the phone reports it is offline, wait this long for it to return before giving up. */
+const OFFLINE_WAIT_MS = 2 * 60_000;
+
+function cancellableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(new PermanentUploadError("Upload cancelled")); return; }
+    const onAbort = () => { clearTimeout(timer); reject(new PermanentUploadError("Upload cancelled")); };
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function waitForConnection(signal?: AbortSignal): Promise<void> {
+  if (typeof navigator === "undefined" || navigator.onLine !== false || typeof window === "undefined") return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const finish = (error?: Error) => {
+      clearTimeout(timer);
+      window.removeEventListener("online", onOnline);
+      signal?.removeEventListener("abort", onAbort);
+      if (error) reject(error); else resolve();
+    };
+    const onOnline = () => finish();
+    const onAbort = () => finish(new PermanentUploadError("Upload cancelled"));
+    // Give up waiting, not the file: the attempt that follows reports the outcome.
+    const timer = setTimeout(() => finish(), OFFLINE_WAIT_MS);
+    window.addEventListener("online", onOnline);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function waitBeforeRetry(attempt: number, error: unknown, signal?: AbortSignal) {
+  await cancellableSleep(autoRetryDelayMs(attempt, error), signal);
+  await waitForConnection(signal);
+}
+
+/**
+ * Job evidence, processed with automatic retries for passing failures.
+ *
+ * processEvidence is idempotent by design: a capture with a saved allocation
+ * resumes that exact upload (finished parts are not sent again), a lost
+ * completion answer is found by checking storage, and a known receipt is only
+ * attached again, never uploaded again. So an automatic retry cannot create a
+ * second object or attach the same photo twice.
+ */
+async function processEvidenceWithRetry(
+  record: EvidenceRecord,
+  scope: EvidenceScope,
+  upload: Parameters<typeof processEvidence>[2],
+  signal?: AbortSignal
+): Promise<CapturedMedia> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await processEvidence(record, scope, upload);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (!classifyUploadError(error).transient || attempt >= AUTO_RETRY_ATTEMPTS) throw error;
+      await waitBeforeRetry(attempt, error, signal);
+    }
+  }
+}
+
+/**
+ * How many job-evidence captures are processed at once.
+ *
+ * Was one: forty photos ran one after another, each with its own allocation,
+ * transfer, completion and attachment round trip, so a batch took minutes and
+ * stayed exposed to every dropout for that whole time. Three photos at once
+ * plus one video keeps four transfers on the uplink, below the browser's six
+ * connections per host, leaving room for draft saves; each attachment is a
+ * short locked write on the server, so three do not queue for long.
+ */
+export const EVIDENCE_PHOTO_CONCURRENCY = 3;
+export const EVIDENCE_VIDEO_CONCURRENCY = 1;
 
 /**
  * How many uploads run at once.
@@ -462,8 +556,24 @@ export interface UploadFailure {
   volatileId?: string;
   name: string;
   reason: string;
+  /** Classified reason (lib/uploads/upload-errors). */
+  kind: UploadFailureKind;
+  /** False when another attempt with the same file cannot help. */
+  retryable: boolean;
+  /** The original error, so a caller can classify it the same way. */
+  error?: unknown;
   /** Kept so the caller can retry exactly this file without re-picking it. */
   file: File;
+}
+
+function failureFrom(error: unknown, fallback: string): Pick<UploadFailure, "reason" | "kind" | "retryable" | "error"> {
+  const failure = classifyUploadError(error);
+  return {
+    reason: error instanceof Error && error.message ? error.message : fallback,
+    kind: failure.kind,
+    retryable: failure.retryable,
+    error,
+  };
 }
 
 export interface UploadProgress {
@@ -537,19 +647,23 @@ export async function prepareAndUploadFiles(
         releaseVolatileEvidence(records[index].id);
         durableIds.add(records[index].id);
       } catch (error) {
-        failed.push({ volatileId: records[index].id, name: files[index].name, file: files[index],
+        failed.push({ volatileId: records[index].id, name: files[index].name, file: files[index], kind: "not_saved", retryable: true, error,
           reason: `Not saved on this device. Keep this page open and save the original: ${error instanceof Error ? error.message : "storage unavailable"}` });
       }
     }
     // Originals enter durable storage before compression, stamping or upload.
     // Each receipt is acknowledged independently, even if later files fail.
-    for (let index = 0; index < files.length; index++) {
-      if (opts.signal?.aborted) break;
+    // Bounded lanes (photos, and one for videos); results keep picking order.
+    const evidence = opts.evidence;
+    const slots: Array<CapturedMedia | null> = new Array(files.length).fill(null);
+    let settled = 0;
+    const processOne = async (index: number) => {
       const file = files[index];
       const record = records[index];
-      if (!durableIds.has(record.id)) continue;
+      if (!durableIds.has(record.id)) return;
+      const release = markCaptureActive(record.id);
       try {
-        const receipt = await processEvidence(record, opts.evidence, async (current, beforeNetwork) => {
+        const receipt = await processEvidenceWithRetry(record, evidence, async (current, beforeNetwork) => {
           const prepared = current.prepared ? new File([current.prepared], current.preparedName ?? current.filename, { type: current.prepared.type }) : undefined;
           const uploaded = await prepareAndUploadFiles([new File([current.blob], current.filename, { type: current.mime })], {
             folder: `forms/${current.jobId}/${current.id}`, source: current.source, signal: opts.signal,
@@ -571,16 +685,36 @@ export async function prepareAndUploadFiles(
               await putEvidence({ ...latest, prepared: bytes, preparedName: bytes.name });
             },
           });
-          if (!uploaded.results[0]) throw new Error(uploaded.failed[0]?.reason || "Upload interrupted. Retry from device recovery.");
+          if (!uploaded.results[0]) throw uploaded.failed[0]?.error ?? new Error(uploaded.failed[0]?.reason || "Upload interrupted. Retry the upload.");
           return uploaded.results[0];
+        }, opts.signal);
+        slots[index] = receipt;
+        const latest = await getEvidence(record.id).catch(() => undefined);
+        announceEvidenceAttached({
+          scope: { draftIdentity: evidence.draftIdentity, jobId: evidence.jobId, templateId: evidence.templateId, formRevision: evidence.formRevision },
+          destination: destinationOf(latest ?? record),
+          receipt,
         });
-        results.push(receipt);
       } catch (error) {
-        failed.push({ captureId: record.id, name: file.name, file,
-          reason: error instanceof Error ? error.message : "Evidence recovery failed." });
+        failed.push({ captureId: record.id, name: file.name, file, ...failureFrom(error, "The upload was not confirmed.") });
+      } finally {
+        release();
+        settled += 1;
+        opts.onProgress?.(settled, files.length);
       }
-      opts.onProgress?.(index + 1, files.length);
-    }
+    };
+    const heavyIndexes: number[] = [];
+    const lightIndexes: number[] = [];
+    files.forEach((file, index) => (isHeavyUpload(file) ? heavyIndexes : lightIndexes).push(index));
+    const runEvidenceLane = async (queue: number[], width: number) => {
+      let next = 0;
+      const worker = async () => {
+        while (next < queue.length && !opts.signal?.aborted) await processOne(queue[next++]);
+      };
+      await Promise.all(Array.from({ length: Math.min(width, queue.length) }, worker));
+    };
+    await Promise.all([runEvidenceLane(lightIndexes, EVIDENCE_PHOTO_CONCURRENCY), runEvidenceLane(heavyIndexes, EVIDENCE_VIDEO_CONCURRENCY)]);
+    results.push(...slots.filter((item): item is CapturedMedia => item !== null));
     return { results, failed, failedCount: failed.length };
   }
   const slots: Array<CapturedMedia | null> = new Array(files.length).fill(null);
@@ -694,8 +828,8 @@ export async function prepareAndUploadFiles(
           if (!opts.signal?.aborted) {
             failed.push({
               name: file.name || `File ${index + 1}`,
-              reason: err?.message || "Upload failed",
               file,
+              ...failureFrom(err, "Upload failed"),
             });
           }
         } finally {
@@ -903,17 +1037,16 @@ export function MediaCapture({
   const [progress, setProgress] = React.useState<{ done: number; total: number } | null>(null);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
   const [captureAdvice, setCaptureAdvice] = React.useState<Record<string, string[]>>({});
-  // Failed captures remain recoverable without being counted as active uploads.
-  const [failures, setFailures] = React.useState<UploadFailure[]>([]);
-
-
-  const recoveryContext = JSON.stringify([evidenceScope, evidenceFieldId]);
-  const recoveryContextRef = React.useRef(recoveryContext);
-  recoveryContextRef.current = recoveryContext;
-  React.useEffect(() => { setFailures([]); setUploadError(null); }, [recoveryContext]);
 
   const latestValue = React.useRef(value);
   latestValue.current = value;
+  const onChangeRef = React.useRef(onChange);
+  onChangeRef.current = onChange;
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   const [inFlight, setInFlight] = React.useState<UploadProgress[]>([]);
   // The one activity bar shows this batch; this component draws no spinner
   // or per-file bars of its own.
@@ -935,54 +1068,70 @@ export function MediaCapture({
   const [notice, setNotice] = React.useState<string | null>(null);
   const [selecting, setSelecting] = React.useState(false);
   const [selected, setSelected] = React.useState<Set<string>>(() => new Set());
-  const abortRef = React.useRef<AbortController | null>(null);
+  // Every live batch, so Cancel stops all of them (a second batch started
+  // while the first was running used to leave the first uncancellable).
+  const controllersRef = React.useRef(new Map<AbortController, { evidence: boolean }>());
 
-  // Leaving the screen must stop the radio. Without this a cleaner who backs
-  // out mid-batch keeps a video uploading into a component nobody is watching.
-  React.useEffect(() => () => abortRef.current?.abort(), []);
+  // Uploads that are not job evidence belong to this control: leaving the
+  // screen stops them (they have nowhere to go) and clears their failures
+  // from the shared list. Job evidence keeps uploading when a section
+  // collapses or the cleaner changes stage: its original is on the device and
+  // the job workspace receives the result, so stopping it here only turned a
+  // working upload into a failed one.
+  const failureGroup = `capture:${batchId}`;
+  React.useEffect(() => () => {
+    controllersRef.current.forEach((meta, controller) => { if (!meta.evidence) controller.abort(); });
+    clearFailedUploadGroup(failureGroup);
+  }, [failureGroup]);
+
+  const deliver = React.useCallback((results: CapturedMedia[]) => {
+    if (!results.length) return;
+    // An unmounted field's job evidence reaches the form through the
+    // workspace; a stale onChange here could overwrite newer media.
+    if (!mountedRef.current) return;
+    onChangeRef.current(multiple ? Array.from(new Map([...latestValue.current, ...results].map(item => [item.key, item])).values()) : results.slice(-1));
+  }, [multiple]);
 
   const runUpload = React.useCallback(
     async (list: File[], source: CaptureSource, recoveryRecords?: EvidenceRecord[]) => {
-      if (list.length === 0) return;
+      if (list.length === 0) return { results: [] as CapturedMedia[], failed: [] as UploadFailure[] };
       if (evidenceFieldId && evidenceScope === null) {
-        setUploadError("The form's recovery context is unavailable. Reload or contact the office before capturing evidence."); return;
+        setUploadError("The form's recovery context is unavailable. Reload or contact the office before capturing evidence.");
+        return { results: [] as CapturedMedia[], failed: [] as UploadFailure[] };
       }
       setUploadError(null);
-      setFailures([]);
       setNotice(null);
       setBusy((n) => n + list.length);
       const controller = new AbortController();
-      abortRef.current = controller;
+      const evidence = Boolean(evidenceScope && evidenceFieldId);
+      controllersRef.current.set(controller, { evidence });
       const finishActiveUpload = evidenceScope ? beginActiveEvidenceUpload(evidenceScope) : () => {};
       // Cancelled files are neither done nor failed, so they are not counted.
       const outcome = { done: 0, failed: 0 };
+      let results: CapturedMedia[] = [];
+      let failed: UploadFailure[] = [];
       try {
         // Legacy non-job uploads still keep the selected File objects for retry.
         if (!evidenceScope) void deviceStorageAdvice(list.reduce((total, file) => total + file.size, 0)).then(messages => {
-          if (messages.length && !controller.signal.aborted) setCaptureAdvice(previous => ({ ...previous, "Device storage": messages }));
+          if (messages.length && !controller.signal.aborted && mountedRef.current) setCaptureAdvice(previous => ({ ...previous, "Device storage": messages }));
         });
-        const { results, failed } = await prepareAndUploadFiles(list, {
+        ({ results, failed } = await prepareAndUploadFiles(list, {
           folder,
           stamp,
           source,
           evidence: evidenceScope && evidenceFieldId ? { ...evidenceScope, fieldId: evidenceFieldId, destination: evidenceDestination } : undefined,
           recoveryRecords,
           signal: controller.signal,
-          onProgress: (uploadDone, total) =>
-            setProgress(total > 1 ? { done: uploadDone, total } : null),
-          onFileProgress: setInFlight,
-          onAdvice: (filename, messages) => setCaptureAdvice(previous => ({ ...previous, [filename]: messages })),
-        });
-        // Replaced rather than appended: this list IS the files that just
-        // ran, so anything previously failed and now retried disappears.
-        setFailures(failed);
+          onProgress: (uploadDone, total) => {
+            if (mountedRef.current) setProgress(total > 1 ? { done: uploadDone, total } : null);
+          },
+          onFileProgress: (items) => { if (mountedRef.current) setInFlight(items); },
+          onAdvice: (filename, messages) => { if (mountedRef.current) setCaptureAdvice(previous => ({ ...previous, [filename]: messages })); },
+        }));
         outcome.done = results.length;
         outcome.failed = failed.length;
-        if (failed.length) setUploadError(`${failed.length} ${failed.length === 1 ? "file did" : "files did"} not upload. ${failed.some(item => item.captureId) ? "Retry the saved upload below to continue." : "Choose the file again to retry."} Uploaded attachments are kept.`);
-        if (results.length > 0) {
-          onChange(multiple ? Array.from(new Map([...latestValue.current, ...results].map(item => [item.key, item])).values()) : results.slice(-1));
-        }
-        if (controller.signal.aborted) {
+        deliver(results);
+        if (controller.signal.aborted && mountedRef.current) {
           setNotice(
             results.length > 0
               ? `Upload cancelled — ${results.length} already finished and ${
@@ -993,74 +1142,59 @@ export function MediaCapture({
         }
       } catch (e: any) {
         outcome.failed = list.length;
-        setUploadError(e?.message || "Upload failed");
+        if (mountedRef.current) setUploadError(e?.message || "Upload failed");
       } finally {
         endActivityBatch(batchId, outcome);
         finishActiveUpload();
-        // Only clear the ref if a later batch has not already claimed it,
-        // otherwise Cancel silently stops aborting the run that is live.
-        if (abortRef.current === controller) abortRef.current = null;
-        setBusy((n) => Math.max(0, n - list.length));
-        setProgress(null);
-        setInFlight([]);
+        controllersRef.current.delete(controller);
+        if (mountedRef.current) {
+          setBusy((n) => Math.max(0, n - list.length));
+          setProgress(null);
+          setInFlight([]);
+        }
       }
+      return { results, failed };
     },
-    [folder, multiple, onChange, value, stamp, evidenceScope, evidenceFieldId, evidenceDestination, batchId]
+    [folder, stamp, evidenceScope, evidenceFieldId, evidenceDestination, batchId, deliver]
   );
 
-  // Reopen interrupted photos and videos in their original field after navigation/reload.
-  React.useEffect(() => {
-    if (!evidenceScope || !evidenceFieldId || busy) return;
-    let active = true;
-    const refresh = async () => {
-      try {
-        const records = await readRecoveryRecords();
-        if (!active) return;
-        const pending = records.filter(record => sameEvidenceScope(record, evidenceScope)
-          && record.fieldId === evidenceFieldId
-          && record.status !== "attached" && record.status !== "detached");
-        setFailures(previous => {
-          const recordsById = new Map(records.map(record => [record.id, record]));
-          const merged = new Map(previous.filter(item => {
-            const status = item.captureId ? recordsById.get(item.captureId)?.status : undefined;
-            return status !== "attached" && status !== "detached";
-          }).map(item => [item.captureId ?? item.name, item]));
-          for (const record of pending) if (!merged.has(record.id)) merged.set(record.id, {
-            captureId: record.id, name: record.filename,
-            file: new File([record.blob], record.filename, { type: record.mime }),
-            reason: record.error || "Upload paused. Retry to continue from its saved parts.",
-          });
-          return Array.from(merged.values());
-        });
-      } catch { /* Original selection remains available if local storage fails. */ }
-    };
-    void refresh();
-    window.addEventListener("focus", refresh);
-    return () => { active = false; window.removeEventListener("focus", refresh); };
-  }, [evidenceScope, evidenceFieldId, busy]);
-
-  async function retryCapture(failure: UploadFailure) {
-    try {
-      const context = recoveryContextRef.current;
-      const record = failure.captureId ? await getEvidence(failure.captureId) : undefined;
-      if (context !== recoveryContextRef.current) return;
-      if (!record || !evidenceScope || !sameEvidenceScope(record, evidenceScope) || record.fieldId !== evidenceFieldId) {
-        throw new Error("The saved upload context changed. Reload this job before retrying.");
-      }
-      await runUpload([new File([record.blob], record.filename, { type: record.mime })], record.source, [record]);
-    } catch (error) { setUploadError(error instanceof Error ? error.message : "Could not recover this upload."); }
-  }
+  // Failures of uploads that are not job evidence go to the shared list in the
+  // activity bar (job evidence is listed there by the job workspace from the
+  // device copies). Retry all sends the same File again; nothing is re-picked.
+  const runUploadRef = React.useRef(runUpload);
+  runUploadRef.current = runUpload;
+  const reportOwnedFailures = React.useCallback((failed: UploadFailure[], source: CaptureSource) => {
+    const owned = failed.filter(item => !item.captureId && !item.volatileId);
+    if (!owned.length || !mountedRef.current) return;
+    reportFailedUploads(owned.map((item, index): FailedUploadEntry => {
+      const id = `${failureGroup}:${Date.now().toString(36)}:${index}:${item.name}`;
+      return {
+        id, group: failureGroup, name: item.name, where: stamp?.contextLabel ?? null,
+        kind: item.kind, retryable: item.retryable, message: item.reason,
+        retry: async (): Promise<FailedUploadRetryResult> => {
+          if (!mountedRef.current) return { ok: false, kind: "file_gone", retryable: false, message: "The form this file belonged to was closed. Choose the file again there." };
+          const again = await runUploadRef.current([item.file], source);
+          if (again.results.length) return { ok: true };
+          const next = again.failed[0];
+          return next
+            ? { ok: false, kind: next.kind, retryable: next.retryable, message: next.reason }
+            : { ok: false, kind: "cancelled", retryable: true, message: "Upload cancelled." };
+        },
+      };
+    }));
+  }, [failureGroup, stamp?.contextLabel]);
 
   const cancelUpload = React.useCallback(() => {
-    abortRef.current?.abort();
+    controllersRef.current.forEach((_meta, controller) => controller.abort());
   }, []);
 
   const handleFiles = React.useCallback(
     async (files: FileList | null, source: CaptureSource) => {
       if (!files || files.length === 0) return;
-      await runUpload(Array.from(files), source);
+      const { failed } = await runUpload(Array.from(files), source);
+      reportOwnedFailures(failed, source);
     },
-    [runUpload]
+    [runUpload, reportOwnedFailures]
   );
 
 
@@ -1224,26 +1358,6 @@ export function MediaCapture({
       {notice ? (
         <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">{notice}</p>
       ) : null}
-
-      {failures.some(item => item.captureId) ? <div className="flex flex-wrap gap-2">
-        {failures.filter(item => item.captureId).map(item => <button key={item.captureId} type="button"
-          disabled={Boolean(busy) || disabled} onClick={() => void retryCapture(item)}
-          className="min-h-11 max-w-full break-words rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] px-3 py-2 text-left text-sm disabled:opacity-50">
-          Retry upload: {item.name}
-        </button>)}
-      </div> : null}
-      {failures.length > 0 ? <details className="text-xs text-[hsl(var(--e-text-secondary))]">
-        <summary className="min-h-11 cursor-pointer py-3 font-medium">Why upload failed</summary>
-        <ul className="space-y-2 break-words pb-2">
-          {failures.map((failure, index) => <li key={index}><span className="font-medium">{failure.name}: </span>{failure.reason}</li>)}
-        </ul>
-      </details> : null}
-      {failures.length > 0 ? <div className="flex flex-wrap gap-2">
-        {failures.map((failure, index) => <button key={index} type="button" className="min-h-11 rounded-[var(--e-radius)] px-2 text-xs underline text-[hsl(var(--e-muted-foreground))]" onClick={() => {
-          const url = URL.createObjectURL(failure.file); const link = document.createElement("a");
-          link.href = url; link.download = failure.name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }}>Save original: {failure.name}</button>)}
-      </div> : null}
 
       {/* Bulk removal lives above the strip, not inside it. Deleting thirty
           mis-shot photos one X at a time on a phone is the reason cleaners
