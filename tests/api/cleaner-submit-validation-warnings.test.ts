@@ -50,7 +50,15 @@ vi.mock("@/lib/accountability/rotation", () => ({
   applyRotationCompletion: mocks.unexpected,
 }));
 
-import { POST } from "@/app/api/cleaner/jobs/[id]/submit/route";
+import { POST as submitRoute } from "@/app/api/cleaner/jobs/[id]/submit/route";
+import { settlePostCommitWork } from "@/lib/cleaner/post-commit";
+
+/** The route answers before its post-commit work; tests wait for that work so they can assert on it. */
+const POST: typeof submitRoute = async (...args) => {
+  const response = await submitRoute(...args);
+  await settlePostCommitWork();
+  return response;
+};
 import { assembleJobForm } from "@/lib/forms/assemble-job-form";
 import * as formAssembly from "@/lib/forms/assemble-job-form";
 import { normalizeFormSchema } from "@/lib/forms/normalize-schema";
