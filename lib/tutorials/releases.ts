@@ -24,6 +24,16 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.03-cleaner-walk-fixes",
+    date: "2026-12-03",
+    author: "Cleaner job flow walk fixes",
+    items: [
+      { change: "Today's focus card explains the focus in the owner's words: one area at every property each week or fortnight, not on the general cleaning list; extra time is arranged with the office.", covered: { tourKey: "cleaner.today", version: 4, stepIds: ["focus"] } },
+      { change: "The submitted screen names More › QA feedback (linked) instead of a \"My performance\" page that does not exist.", noVisibleChange: "Wording of one line on the practice job's submitted screen; no step points at it and its controls are unchanged." },
+      { change: "Get there › Start driving starts the drive for that job in one press (the route page no longer asks for a second Start driving); clock-in shows \"Getting your location…\" while it waits, asks for the location once, and says first if another job is still on the clock.", noVisibleChange: "Behaviour of existing buttons; the practice job never clocks in or drives, so its toured screens are unchanged." },
+    ],
+  },
+  {
     release: "2026.12.03-uploads-retry-all",
     date: "2026-12-03",
     author: "Cleaner uploads: causes fixed, one Retry all",

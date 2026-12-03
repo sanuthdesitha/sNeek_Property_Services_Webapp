@@ -6,7 +6,7 @@ import { enqueueNotificationIntent } from "@/lib/notifications/intent-store";
 import { db } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings";
 import { parseJobInternalNotes } from "@/lib/jobs/meta";
-import { countObservationDisposition, isUrgentStockClosed, urgentStockReminderDue, urgentStockReminderSettings, urgentStockReportInput, validateUrgentStockTransition, URGENT_STOCK_STAGES } from "./urgent-stock-policy";
+import { assertObservedAtNotFuture, countObservationDisposition, isUrgentStockClosed, urgentStockReminderDue, urgentStockReminderSettings, urgentStockReportInput, validateUrgentStockTransition, URGENT_STOCK_STAGES } from "./urgent-stock-policy";
 import { appendNeedEvent, eventFromRow, needFromRow, readNeed, readOpenNeed, writeNeed, type NeedSource, type UrgentNeed } from "./urgent-stock-store";
 import { urgentOfficeAllowed, type UrgentOfficeLevel } from "./urgent-stock-access";
 import { authorizeEntityRecipient } from "@/lib/notifications/recipient-scopes";
@@ -298,6 +298,7 @@ async function reportWithinScope(tx: Tx, actor: StockActor, input: z.infer<typeo
     const item = await tx.inventoryItem.findUnique({ where: { id: input.itemId } });
     if (!item?.isActive) throw new Error("Item is unavailable.");
     const now = new Date();
+    assertObservedAtNotFuture(input.observedAt, now);
     const source = options.source ?? await reportSourceJob(tx, actor, input.propertyId, input.jobId);
     const disposition = options.deferObservation && input.observedCount !== null
       ? "PENDING_APPROVAL"
@@ -337,6 +338,7 @@ export async function actOnUrgentStock(actor: StockActor, raw: unknown) {
     const need = needFromRow(current);
     if (need.version !== input.expectedVersion) throw new Error("CONFLICT: this report changed. Reload before recording an action.");
     const now = new Date();
+    assertObservedAtNotFuture(input.observedAt, now);
     let disposition = "UNKNOWN";
     if (input.stage === "PROPERTY_CONFIRMED") disposition = await observation(tx, need.propertyId, need.itemId, input.observedCount, input.observedAt, now, actor.id);
     else if (input.observedCount !== null || input.observedAt !== null || input.needResolved) throw new Error("Only property confirmation records a new count.");

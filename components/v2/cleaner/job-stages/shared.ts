@@ -149,6 +149,8 @@ export interface WorkspaceApi {
   startGateBlocks: boolean;
   startGateSatisfied: boolean;
   clockInDisabled: boolean;
+  /** Plain progress while clock-in waits for a location fix; null otherwise. */
+  clockInStatus: string | null;
   propertyCodeConfirmed: boolean;
   setPropertyCodeConfirmed: (v: boolean) => void;
   laundryBagConfirmRequired: boolean;

@@ -124,7 +124,7 @@ async function loadTodayStops(userId: string): Promise<{ stops: Stop[]; isoDate:
   return { stops, isoDate };
 }
 
-export default async function V2CleanerRoutePage({ searchParams }: { searchParams?: { jobId?: string } }) {
+export default async function V2CleanerRoutePage({ searchParams }: { searchParams?: { jobId?: string; start?: string } }) {
   let session;
   try {
     session = await requireRole([Role.CLEANER, Role.ADMIN, Role.OPS_MANAGER]);
@@ -159,6 +159,8 @@ export default async function V2CleanerRoutePage({ searchParams }: { searchParam
       />
       <RouteDriving
         preferredJobId={searchParams?.jobId}
+        // One press on the job's Get there stage starts the drive for THAT job (F4).
+        autoStartJobId={searchParams?.start === "1" ? searchParams?.jobId : undefined}
         initialDate={isoDate}
         initialStops={stops}
         userId={session.user.id}

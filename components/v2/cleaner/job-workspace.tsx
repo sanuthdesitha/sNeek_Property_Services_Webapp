@@ -118,6 +118,21 @@ import {
   requiresStartConfirmations,
 } from "@/lib/cleaner/team-state";
 import { readRestorable, writeRestorable } from "@/lib/client/restorable-state";
+import { keepStartLocation, reusableStartLocation, type StartLocationAnswer } from "@/lib/cleaner/start-location-reuse";
+import {
+  browserSessionStore,
+  clearStartGateTicks,
+  readStartGateTicks,
+  writeStartGateTicks,
+  type StartGateTicks,
+} from "@/lib/cleaner/start-gate-storage";
+import {
+  ActiveJobConflictDialog,
+  CLOCK_IN_LOCATING_TEXT,
+  fetchActiveJobConflict,
+  parseActiveJobConflict,
+  type ActiveJobConflictView,
+} from "@/components/v2/cleaner/active-job-conflict";
 import { useSharedEvidenceSync } from "@/hooks/use-shared-evidence-sync";
 import { mergeDraftStates, unionMedia } from "@/lib/cleaner/draft-merge";
 import { stripHtmlToText } from "@/lib/forms/sanitize";
@@ -129,7 +144,7 @@ import { cleanerDraftFingerprint, mayMirrorCleanerDraft, mayPersistCleanerDraft,
 import { readCleanerLocalDraft, writeCleanerLocalDraft, clearCleanerLocalDraft, hasLegacyCleanerLocalDraft } from "@/lib/cleaner/local-draft";
 import { DraftSaveStatus } from "@/components/v2/cleaner/draft-save-status";
 import { getAccuratePosition } from "@/lib/geo/get-position";
-import { isGateNoFix, useLocationGate, type GateFix, type GateNoFix } from "@/components/v2/location/location-gate";
+import { isGateNoFix, useLocationGate, type GateFix, type GateNoFix, type GateResult } from "@/components/v2/location/location-gate";
 
 import { ActionFab } from "@/components/v2/cleaner/job-stages/action-fab";
 import { UnusedCheckStatus } from "@/components/v2/cleaner/unused-check";
@@ -355,8 +370,43 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
 
   // Job-start accountability gate (Phase 2b): the cleaner confirms the property
   // code and the correct laundry bag before clocking in.
-  const [propertyCodeConfirmed, setPropertyCodeConfirmed] = React.useState(false);
-  const [laundryBagConfirmed, setLaundryBagConfirmed] = React.useState(false);
+  // Kept in the tab's session storage for this cleaner and job until the job
+  // starts, so a reload before clock-in does not lose them (F8). The server
+  // gate stays authoritative.
+  const [startGateTicks, setStartGateTicks] = React.useState<StartGateTicks>(() =>
+    readStartGateTicks(browserSessionStore(), draftIdentity)
+  );
+  React.useEffect(() => {
+    // Another job or cleaner in the same component: restore that scope's ticks.
+    setStartGateTicks(readStartGateTicks(browserSessionStore(), draftIdentity));
+  }, [draftIdentity]);
+  const propertyCodeConfirmed = startGateTicks.propertyCodeConfirmed;
+  const laundryBagConfirmed = startGateTicks.laundryBagConfirmed;
+  const updateStartGateTicks = React.useCallback((patch: Partial<StartGateTicks>) => {
+    setStartGateTicks((previous) => {
+      const next = { ...previous, ...patch };
+      writeStartGateTicks(browserSessionStore(), draftIdentity, next);
+      return next;
+    });
+  }, [draftIdentity]);
+  const setPropertyCodeConfirmed = React.useCallback(
+    (value: boolean) => updateStartGateTicks({ propertyCodeConfirmed: value }),
+    [updateStartGateTicks]
+  );
+  const setLaundryBagConfirmed = React.useCallback(
+    (value: boolean) => updateStartGateTicks({ laundryBagConfirmed: value }),
+    [updateStartGateTicks]
+  );
+  /** The other job on the clock that refuses this start (F10), shown before any location wait. */
+  const [activeJobConflict, setActiveJobConflict] = React.useState<ActiveJobConflictView | null>(null);
+  /** Plain status next to the clock-in button while the phone looks for a fix (F6). */
+  const [clockInStatus, setClockInStatus] = React.useState<string | null>(null);
+  /**
+   * The location answer of the clock-in in progress, reused for the replay after
+   * the briefing, the off-site reason or the active-job refusal (F9) — same job,
+   * two minutes at most.
+   */
+  const keptStartLocationRef = React.useRef<StartLocationAnswer<GateResult> | null>(null);
 
   // Final check-up dialog (R7): shown before submit when the payload resolves
   // acknowledgement items. `finalCheckupServerItems` holds the list a 422
@@ -714,6 +764,10 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
   };
   const teamStarted = isTeamStarted(teamState);
   const ownStarted = isOwnStarted(teamState);
+  React.useEffect(() => {
+    // The job has started for this cleaner: the pre-start ticks have done their job.
+    if (ownStarted) clearStartGateTicks(browserSessionStore(), draftIdentity);
+  }, [ownStarted, draftIdentity]);
 
   // Laundry card state: has the cleaner changed anything since the early send?
   const laundryCurrentSignature = JSON.stringify({
@@ -1093,7 +1147,19 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
     try { onlineAction.begin("Clock-in"); } catch (error: any) { flash("danger", error.message); return; }
     let actionError: unknown;
     setBusy("clockin");
+    const isReplay = Boolean(offSiteAnswer || briefingAck);
     try {
+      // Another job already on the clock refuses this start (409
+      // ACTIVE_JOB_IN_PROGRESS). Ask the read-only pre-flight first so the
+      // cleaner learns it now, not after the location wait and the briefing.
+      // A failed check is not an answer: the start itself still decides.
+      if (!isReplay) {
+        const conflict = await fetchActiveJobConflict(jobId);
+        if (conflict) {
+          setActiveJobConflict(conflict);
+          return;
+        }
+      }
       // LIVE LOCATION IS REQUIRED FOR EVERY START AND RESUME (2026-11): the
       // notice must be accepted and the phone must give a fix, unless this
       // cleaner arrived by tapping the tag. The fix is judged by the server
@@ -1103,8 +1169,18 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
       // Permission granted but no position: start with the person's reason.
       let startNoFix: GateNoFix["noFix"] | null = null;
       if (!nfcArrival) {
-        const ready = await locationGate.ensureReady();
-        if (!ready) return;
+        let ready = reusableStartLocation(keptStartLocationRef.current, jobId, Date.now());
+        if (!ready) {
+          keptStartLocationRef.current = null;
+          setClockInStatus(CLOCK_IN_LOCATING_TEXT);
+          try {
+            ready = await locationGate.ensureReady();
+          } finally {
+            setClockInStatus(null);
+          }
+          if (!ready) return;
+          keptStartLocationRef.current = keepStartLocation(jobId, ready, Date.now());
+        }
         if (isGateNoFix(ready)) startNoFix = ready.noFix;
         else if (ready !== "NOT_REQUIRED") startFix = ready;
       }
@@ -1161,8 +1237,19 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
         // or a resume): the same coded-reason prompt as the arrival check-in.
         if ((err?.data as any)?.error === "OFF_SITE_REASON_REQUIRED") return err.data;
         if ((err?.data as any)?.error === "LOCATION_NOTICE_REQUIRED") locationGate.forgetAcknowledgement();
+        // 409 = another job is on the clock (it started after the pre-flight).
+        if ((err?.data as any)?.code === "ACTIVE_JOB_IN_PROGRESS") return err.data;
         throw err;
       });
+
+      if (started?.code === "ACTIVE_JOB_IN_PROGRESS") {
+        const conflict = parseActiveJobConflict(started);
+        if (conflict) {
+          setActiveJobConflict(conflict);
+          return;
+        }
+        throw new Error(typeof started.error === "string" ? started.error : "You already have another active job.");
+      }
 
       if (started?.error === "OFF_SITE_REASON_REQUIRED") {
         setOffSitePrompt({
@@ -1181,10 +1268,13 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
         return;
       }
 
+      keptStartLocationRef.current = null;
       flash("success", isResume ? "Timer resumed." : "Clocked in — job started.");
       await load();
     } catch (e: any) {
       actionError = e;
+      // An unexpected failure: the next press asks for a fresh location.
+      keptStartLocationRef.current = null;
       flash("danger", e.message);
     } finally {
       onlineAction.finish(actionError);
@@ -1749,6 +1839,7 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
     startGateBlocks,
     startGateSatisfied,
     clockInDisabled: onlineAction.blocked || (startGateBlocks && !startGateSatisfied),
+    clockInStatus,
     propertyCodeConfirmed,
     setPropertyCodeConfirmed,
     laundryBagConfirmRequired,
@@ -1996,6 +2087,9 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
           </EButton>
         </div>
       </EModal>
+
+      {/* Another job is on the clock — refused before any location wait (F10). */}
+      <ActiveJobConflictDialog conflict={activeJobConflict} onClose={() => setActiveJobConflict(null)} />
 
       {/* Beyond the on-site radius — a coded reason is required before we record it. */}
       <EModal

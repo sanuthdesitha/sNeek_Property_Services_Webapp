@@ -390,9 +390,12 @@ export function PortalShell({
     const active = isTabActive(item);
     const Icon = item.icon;
     return (
+      // key before the spread: a key after a props spread made the compiler
+      // pass the children as an unkeyed array (React "unique key" warning on
+      // every cleaner page, walk finding F1).
       <Link
-        {...item.tour}
         key={item.href}
+        {...item.tour}
         href={item.href}
         aria-current={active ? "page" : undefined}
         className={cn(

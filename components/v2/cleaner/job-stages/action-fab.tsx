@@ -71,6 +71,32 @@ export function ActionFab({
 }) {
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState<ActionKey | null>(null);
+  const fabRef = React.useRef<HTMLButtonElement>(null);
+  const sheetRef = React.useRef<HTMLDivElement>(null);
+
+  // Escape (F16, walk 2026-12-03): from an open action, back to the list; from
+  // the list, close the sheet and return focus to the + button. A key pressed
+  // inside a dialog opened FROM an action (rendered outside the sheet) is that
+  // dialog's own Escape and is left alone.
+  React.useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target instanceof Node ? event.target : null;
+      const sheet = sheetRef.current;
+      const outsideEverything = !target || target === document.body || target === fabRef.current;
+      if (!outsideEverything && !(sheet && sheet.contains(target))) return;
+      event.preventDefault();
+      if (active) {
+        setActive(null);
+        return;
+      }
+      setOpen(false);
+      fabRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, active]);
 
   const visible = !api.locked && !api.needsAcceptance && api.activeStage >= 2;
   if (!visible) return null;
@@ -107,6 +133,7 @@ export function ActionFab({
   function close() {
     setOpen(false);
     setActive(null);
+    fabRef.current?.focus();
   }
 
   function choose(key: ActionKey) {
@@ -127,6 +154,7 @@ export function ActionFab({
   return (
     <>
       <button
+        ref={fabRef}
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Quick actions"
@@ -143,6 +171,7 @@ export function ActionFab({
               position: fixed child (a dialog or photo viewer opened from an
               action), which was then laid out inside the sheet and clipped. */}
           <div
+            ref={sheetRef}
             className="e-rise relative z-10 max-h-[85vh] w-full overflow-y-auto overscroll-contain rounded-t-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] p-4 shadow-[var(--e-elevation-3)] sm:mx-4 sm:max-w-lg sm:rounded-[var(--e-radius-lg)]"
             style={SHEET_ENTRANCE_STYLE}
           >
@@ -245,7 +274,7 @@ function ActionBody({
     case "cantattend":
       return <AttendanceNoticeForm jobId={jobId} kind="CANT_ATTEND" />;
     case "lostfound":
-      return <LostFoundForm jobs={[{ id: jobId, label: api.propertyCode || api.addressLine || "This job" }]} />;
+      return <LostFoundForm panel jobs={[{ id: jobId, label: api.propertyCode || api.addressLine || "This job" }]} />;
     default:
       return null;
   }

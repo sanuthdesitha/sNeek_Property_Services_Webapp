@@ -22,8 +22,11 @@ export function RouteDriving({
   initialStops,
   userId,
   preferredTransport = "DRIVING",
+  autoStartJobId,
 }: {
   preferredJobId?: string;
+  /** Start driving to this job on arrival (the job's "Start driving" was pressed). */
+  autoStartJobId?: string;
   initialDate: string;
   initialStops: RouteStop[];
   /** Cleaner id — namespaces the saved per-day stop order (localStorage). */
@@ -49,7 +52,7 @@ export function RouteDriving({
         </EChip>
       </div>
       {mode === "drive" ? (
-        <DrivingMode preferredJobId={preferredJobId} initialStops={initialStops} userId={userId} mode={preferredTransport} />
+        <DrivingMode preferredJobId={preferredJobId} autoStartJobId={autoStartJobId} initialStops={initialStops} userId={userId} mode={preferredTransport} />
       ) : (
         <RouteTimeline
           initialDate={initialDate}

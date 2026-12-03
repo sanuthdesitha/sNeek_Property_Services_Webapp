@@ -90,6 +90,7 @@ const savedLaundry = (patch: Record<string, unknown> = {}) => ({
 });
 let laundryResponse: Record<string, unknown>;
 let clockResponse: () => Promise<Response>;
+let preflightBody: Record<string, unknown>;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -101,6 +102,7 @@ beforeEach(() => {
   readDraft = () => Promise.resolve(json({ draft: null }));
   laundryResponse = { ok: true, savedUpdate: savedLaundry() };
   clockResponse = () => Promise.resolve(json({ ok: true }));
+  preflightBody = { activeJob: null };
   submitResponse = deferred<Response>(); gpsResponse = deferred();
   device.gps.mockReset().mockReturnValue(gpsResponse.promise);
   // The client has no independent auth fetch: authenticated form/briefing/draft
@@ -111,6 +113,9 @@ beforeEach(() => {
     if (url.endsWith("/action-recovery") && method === "POST") return Promise.resolve(json({ ok: true, state: "COMMITTED", result: { status: 200, body: { ok: true } } }));
     if (url === "/api/jobs/job/form" && method === "GET") return formResponses.shift() ?? Promise.resolve(json(form(currentStatus)));
     if (url === "/api/cleaner/jobs/job/briefing" && method === "GET") return Promise.resolve(json({}));
+    // Start pre-flight (F10, 2026-12-03) and the live-location notice read by the location gate.
+    if (url === "/api/cleaner/jobs/job/start" && method === "GET") return Promise.resolve(json(preflightBody));
+    if (url === "/api/me/location-notice" && method === "GET") return Promise.resolve(json({ acknowledged: true, version: 1 }));
     if (url === "/api/cleaner/property-access/property" && method === "GET") return Promise.resolve(json({}));
     if (url === "/api/cleaner/jobs/job/form-validation" && method === "GET") return Promise.resolve(json({ enforceExtended: false }));
     // Airbnb turnovers read "Looks unused — ask the office" for the job screen (2026-11-28).
@@ -744,5 +749,55 @@ describe("draft writes begin only after a real change on an accepted job", () =>
     expect(patches).toHaveLength(1);
     expect(patches[0].body.state.answers.note).toBe("device only");
     await respond(0);
+  });
+});
+
+describe("clock-in location and active-job refusal (walk 2026-12-03)", () => {
+  const startPosts = () => calls("/start", "POST").map(([, options]) => JSON.parse(String(options.body)));
+  it("F9: asks for a location once and replays the briefing retry with the same fix", async () => {
+    let posts = 0;
+    clockResponse = () => { posts += 1; return Promise.resolve(posts === 1 ? json({ code: "START_BRIEFING_REQUIRED", items: [], reason: "MISSING" }, 409) : json({ ok: true })); };
+    await mount();
+    device.gps.mockReset().mockResolvedValue({ lat: -33.1, lng: 151.2, accuracy: 9 });
+    await act(async () => { await (latestApi.clockIn as unknown as () => Promise<void>)(); });
+    expect(device.gps).toHaveBeenCalledTimes(1);
+    expect(calls("/start", "GET")).toHaveLength(1);
+    await act(async () => { await (latestApi.clockIn as unknown as (o?: unknown, a?: unknown, h?: string) => Promise<void>)(undefined, [], "hash"); });
+    expect(device.gps).toHaveBeenCalledTimes(1);
+    // The replay does not ask the pre-flight again; the start still decides.
+    expect(calls("/start", "GET")).toHaveLength(1);
+    expect(startPosts()).toHaveLength(2);
+    expect(startPosts()[1].startLocation).toEqual({ lat: -33.1, lng: 151.2, accuracy: 9 });
+  });
+  it("F9: after the job starts, or after two minutes, the next clock-in asks again", async () => {
+    let posts = 0;
+    clockResponse = () => { posts += 1; return Promise.resolve(posts === 1 ? json({ code: "START_BRIEFING_REQUIRED", items: [], reason: "MISSING" }, 409) : json({ ok: true })); };
+    await mount();
+    device.gps.mockReset().mockResolvedValue({ lat: -33.1, lng: 151.2, accuracy: 9 });
+    await act(async () => { await (latestApi.clockIn as unknown as () => Promise<void>)(); });
+    await advance(2 * 60 * 1000 + 1000);
+    await act(async () => { await (latestApi.clockIn as unknown as (o?: unknown, a?: unknown, h?: string) => Promise<void>)(undefined, [], "hash"); });
+    expect(device.gps).toHaveBeenCalledTimes(2);
+    await act(async () => { await (latestApi.clockIn as unknown as () => Promise<void>)(); });
+    expect(device.gps).toHaveBeenCalledTimes(3);
+  });
+  it("F10: another job on the clock is refused before any location wait, with a link to it", async () => {
+    preflightBody = { code: "ACTIVE_JOB_IN_PROGRESS", error: "You already have another active job. Pause or complete it before starting this one.", activeJob: { id: "job-other", jobNumber: "J-42", propertyName: "Harbour View" } };
+    await mount();
+    await act(async () => { await (latestApi.clockIn as unknown as () => Promise<void>)(); });
+    expect(device.gps).not.toHaveBeenCalled();
+    expect(startPosts()).toHaveLength(0);
+    expect(screen.getByText("Harbour View · Job J-42")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open that job" })).toHaveAttribute("href", "/v2/cleaner/jobs/job-other");
+  });
+  it("F10: a pre-flight that fails does not block; the start's own 409 shows the same refusal", async () => {
+    preflightBody = { unexpected: true };
+    clockResponse = () => Promise.resolve(json({ code: "ACTIVE_JOB_IN_PROGRESS", error: "Busy elsewhere", activeJob: { id: "job-other", jobNumber: "J-42", propertyName: "Harbour View" } }, 409));
+    await mount();
+    device.gps.mockReset().mockResolvedValue({ lat: -33.1, lng: 151.2, accuracy: 9 });
+    await act(async () => { await (latestApi.clockIn as unknown as () => Promise<void>)(); });
+    expect(startPosts()).toHaveLength(1);
+    expect(screen.getByText("Busy elsewhere")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open that job" })).toBeInTheDocument();
   });
 });

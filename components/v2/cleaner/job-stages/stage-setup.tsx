@@ -240,6 +240,7 @@ export function StageSetup({ api }: { api: WorkspaceApi }) {
         maxAllowedTotalSeconds={timeState.maxAllowedTotalSeconds ?? null}
         busy={busy}
         clockInDisabled={clockInDisabled}
+        clockInStatus={api.clockInStatus}
         teamStarted={api.teamStarted && !api.startGateBlocks}
         ownStarted={api.ownStarted}
         isResume={api.ownStarted || (api.hasCheckin && !api.startGateBlocks)}

@@ -71,6 +71,7 @@ export function ClockCard({
   onClockIn,
   onPause,
   showClockIn = true,
+  clockInStatus = null,
 }: {
   status: string;
   locked: boolean;
@@ -98,6 +99,8 @@ export function ClockCard({
    * (Set up), so the same command is not offered twice.
    */
   showClockIn?: boolean;
+  /** Plain progress while clock-in waits for a location fix (resume from this card). */
+  clockInStatus?: string | null;
 }) {
   const [, setTick] = React.useState(0);
   React.useEffect(() => {
@@ -184,6 +187,11 @@ export function ClockCard({
             </EButton>
           ) : null}
         </div>
+        {showClockIn ? (
+          <p role="status" aria-live="polite" className="text-[0.8125rem] font-[550] empty:hidden">
+            {clockInStatus ?? ""}
+          </p>
+        ) : null}
         {clockInDisabled ? (
           <p className="flex items-center gap-1.5 text-[0.75rem] text-[hsl(var(--e-gold-ink))]">
             <ClipboardCheck className="h-3.5 w-3.5" /> Complete the confirmations above to clock in.
