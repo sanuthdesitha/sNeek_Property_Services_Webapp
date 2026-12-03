@@ -12,6 +12,7 @@
  *   POST  /api/uploads/direct  (multipart)     → { key, url }  (photo upload)
  * Styled purely with `--e-*` tokens. No v1 UI imports.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { Wrench, Image as ImageIcon, Upload, X } from "lucide-react";
 import {
@@ -110,7 +111,7 @@ function usePhotoUpload() {
         const form = new FormData();
         form.append("file", file);
         form.append("folder", "maintenance");
-        const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+        const res = await postUploadForm(form);
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !body?.key) throw new Error(body.error ?? `Could not upload ${file.name}.`);
         setKeys((prev) => [...prev, { key: String(body.key), url: String(body.url ?? "") }]);

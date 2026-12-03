@@ -1,6 +1,7 @@
 import { uploadRequest } from "./request";
 import { PartTransferError, sendPart, type PartTransferResponse } from "./part-transport";
 import { UploadHttpError, parseRetryAfter } from "./upload-errors";
+import { chooseMultipartPartSize } from "./video-limits";
 
 export interface MultipartUploadInit {
   uploadId: string;
@@ -46,8 +47,6 @@ export interface MultipartTransferOptions {
   /** Called with diagnostics when an upload fails for any reason other than cancellation. */
   onFailureStats?: (stats: UploadTransferStats) => void;
 }
-
-const PART_SIZE = 5 * 1024 * 1024; // 5 MB, the storage minimum; cannot shrink.
 
 /**
  * A part fails only when no bytes move for this long. Mobile handovers and
@@ -196,7 +195,9 @@ export async function uploadMultipart(
 ): Promise<{ url: string; key: string }> {
   if (!blob.size) throw new Error("Cannot upload an empty file.");
   signal?.throwIfAborted();
-  const partSize = Math.max(PART_SIZE, Math.ceil(blob.size / 10_000));
+  // 5 MiB parts up to about 9.8 GiB, larger above (lib/uploads/video-limits):
+  // any file to 50 GB and far beyond stays within storage's 10,000 parts.
+  const partSize = chooseMultipartPartSize(blob.size);
   const parts = Math.ceil(blob.size / partSize);
 
   const stats: UploadTransferStats = {
@@ -214,7 +215,7 @@ export async function uploadMultipart(
     response = await jsonRequest(resume ? "/api/uploads/resume-multipart" : "/api/uploads/presign-multipart", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(resume ? { ...resume, size: blob.size, partSize, contentType } : { filename, contentType, partsCount: parts, ...(folder ? { folder } : {}) }),
+      body: JSON.stringify(resume ? { ...resume, size: blob.size, partSize, contentType } : { filename, contentType, partsCount: parts, size: blob.size, ...(folder ? { folder } : {}) }),
     }, signal);
   } catch (error) {
     stats.failureMode = "setup";

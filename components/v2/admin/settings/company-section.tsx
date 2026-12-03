@@ -1,5 +1,6 @@
 "use client";
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useRef, useState } from "react";
 import { UploadCloud } from "lucide-react";
 import { EButton, ECard } from "@/components/v2/ui/primitives";
@@ -93,7 +94,7 @@ export function CompanySection({ initial, readOnly }: { initial: CompanySettings
       const data = new FormData();
       data.append("file", file);
       data.append("folder", "branding");
-      const res = await fetch("/api/uploads/direct", { method: "POST", body: data });
+      const res = await postUploadForm(data);
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.url) {
         flash("error", body.error ?? "Logo upload failed.");

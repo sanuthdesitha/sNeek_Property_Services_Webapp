@@ -6,6 +6,7 @@
  * reference photos (uploaded through the direct upload route, max 12) and
  * "Show add-on prices to client".
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
@@ -19,7 +20,7 @@ async function uploadOne(file: File): Promise<ReferenceImage> {
   const form = new FormData();
   form.append("file", file);
   form.append("folder", "quote-references");
-  const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const res = await postUploadForm(form);
   const body = (await res.json().catch(() => ({}))) as { url?: string; key?: string; error?: string };
   if (!res.ok || !body?.url) throw new Error(body?.error ?? `Could not upload ${file.name}.`);
   return { key: String(body.key ?? body.url), url: String(body.url) };

@@ -21,6 +21,7 @@
  * quiet — a persistent "Saved" line, never a toast per keystroke.
  */
 
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { AlertTriangle, Check, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { ImageAnnotator } from "@/components/shared/image-annotator";
@@ -316,7 +317,7 @@ export function DamageReportForm({
       fd.append("file", new File([blob], `damage-markup-${Date.now()}.png`, { type: "image/png" }));
       fd.append("folder", "damage-annotations");
       fd.append("jobId", jobId);
-      const res = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+      const res = await postUploadForm(fd);
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.key) throw new Error(data?.error || "Could not save the markup.");
       setAnnotation(annotating.clientId, annotating.s3Key, String(data.key), comment || null);

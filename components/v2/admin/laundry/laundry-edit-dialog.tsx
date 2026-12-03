@@ -9,6 +9,7 @@
  * evidence photos (uploaded via /api/uploads/direct → evidencePhotoKeys) and an
  * evidence note. No dependency on components/ui/*.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { format } from "date-fns";
 import { toast } from "@/hooks/use-toast";
@@ -141,7 +142,7 @@ export function LaundryEditDialog({
         const fd = new FormData();
         fd.append("file", file);
         fd.append("folder", "laundry-confirmations");
-        const uploadRes = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+        const uploadRes = await postUploadForm(fd);
         const uploadBody = await uploadRes.json().catch(() => ({}));
         if (!uploadRes.ok || !uploadBody?.key) {
           throw new Error(uploadBody.error ?? "Could not upload evidence photo.");

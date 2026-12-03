@@ -4,13 +4,16 @@ import { requireSession } from "@/lib/auth/session";
 import { resolveS3 } from "@/lib/s3";
 import { z } from "zod";
 import { randomUUID } from "crypto";
-import { sanitizeUploadFolder, isAllowedUploadContentType } from "@/lib/uploads/validate";
+import { sanitizeUploadFolder, isAllowedUploadContentType, allowedUploadKind } from "@/lib/uploads/validate";
+import { MULTIPART_MAX_FILE_BYTES, videoCeilingMessage, videoUploadCeilingBytes } from "@/lib/uploads/video-limits";
 import { uploadRouteErrorResponse } from "@/lib/uploads/route-errors";
 
 const schema = z.object({
   filename: z.string(),
   contentType: z.string(),
   partsCount: z.number().int().positive().max(10_000),
+  /** Whole file size; sent by current pages so the owner's video ceiling can refuse early. */
+  size: z.number().int().positive().max(MULTIPART_MAX_FILE_BYTES).optional(),
   folder: z.string().optional().default("uploads"),
 });
 
@@ -32,6 +35,13 @@ export async function POST(req: NextRequest) {
     }
     if (!isAllowedUploadContentType(parsed.contentType, parsed.filename)) {
       return NextResponse.json({ error: "Unsupported file type." }, { status: 415 });
+    }
+    // No application limit for videos unless the owner set VIDEO_MAX_UPLOAD_MB.
+    // Completion checks the stored size again, so an older page that does not
+    // declare a size cannot pass a ceiling either.
+    const ceiling = videoUploadCeilingBytes();
+    if (ceiling !== null && parsed.size !== undefined && parsed.size > ceiling && allowedUploadKind(parsed.contentType, parsed.filename) === "video") {
+      return NextResponse.json({ error: videoCeilingMessage(ceiling), code: "VIDEO_TOO_LARGE" }, { status: 413 });
     }
 
     const ext = parsed.filename.split(".").pop() ?? "bin";

@@ -1,4 +1,5 @@
 "use client";
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { JobStatusIcon } from "@/components/shared/job-status-icon";
 
 import { statusTintStyle } from "@/lib/jobs/status-presentation";
@@ -125,7 +126,7 @@ async function uploadTaskRequestFile(file: File): Promise<UploadedAttachment> {
   const form = new FormData();
   form.append("file", file);
   form.append("folder", "client-job-task-requests");
-  const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const response = await postUploadForm(form);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(body.error ?? "Could not upload file.");

@@ -11,6 +11,7 @@
  * The resulting URL is only persisted when the parent saves the property
  * (PATCH /api/admin/properties/:id with imageUrl).
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import { useRef, useState } from "react";
 import { ImagePlus, Trash2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
@@ -41,7 +42,7 @@ export function PropertyCoverImage({
       }
       const form = new FormData();
       form.append("file", new File([blob], file.name, { type: file.type || "application/octet-stream" }));
-      const res = await fetch("/api/uploads/direct", { method: "POST", body: form });
+      const res = await postUploadForm(form);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(body.error ?? `Upload failed (${res.status}).`);

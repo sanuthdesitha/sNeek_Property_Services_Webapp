@@ -16,6 +16,7 @@
  * states); "Request renewal…" and "Request a document…" are the Accounts
  * request dialog. Nothing goes by a route nobody ticked.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { FilePlus2, UploadCloud } from "lucide-react";
@@ -554,7 +555,7 @@ function UploadForSomeone({ staff, requests, open, onClose, onDone }: {
       const form = new FormData();
       form.append("file", file);
       form.append("folder", "staff-documents");
-      const uploadRes = await fetch("/api/uploads/direct", { method: "POST", body: form });
+      const uploadRes = await postUploadForm(form);
       const uploaded = await uploadRes.json().catch(() => ({}));
       if (!uploadRes.ok || !uploaded?.key) {
         setError(uploaded?.error ?? "Could not upload that file.");

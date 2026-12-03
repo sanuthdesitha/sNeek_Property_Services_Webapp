@@ -76,6 +76,9 @@ export async function POST(req: NextRequest) {
   await db.uploadFailure.create({
     data: {
       ...parsed.data,
+      // The column is a 32-bit integer; a failed multi-GB video is still logged
+      // (its exact size is in the context as originalBytes).
+      size: Math.min(parsed.data.size, 2_147_483_647),
       userId: session?.user?.id,
     },
   });

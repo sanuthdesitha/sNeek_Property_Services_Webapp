@@ -7,6 +7,7 @@
  * remove one (after a confirm: the photo leaves the submission but the stored
  * original is kept and can be restored) and restore a removed one.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { EButton } from "@/components/v2/ui/primitives";
 import type { SubmissionDetail } from "@/lib/forms/submission-detail";
@@ -18,7 +19,7 @@ async function uploadOne(file: File): Promise<{ url: string; s3Key: string; fiel
   const form = new FormData();
   form.append("file", file);
   form.append("folder", "submission-edits");
-  const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const response = await postUploadForm(form);
   const body = (await response.json().catch(() => null)) as { key?: string; url?: string; mimeType?: string; error?: string } | null;
   if (!response.ok || !body?.key || !body.url) throw new Error(body?.error ?? `Could not upload ${file.name}.`);
   return { url: body.url, s3Key: body.key, fieldId: "admin_edit", mimeType: body.mimeType ?? (file.type || null), label: file.name };

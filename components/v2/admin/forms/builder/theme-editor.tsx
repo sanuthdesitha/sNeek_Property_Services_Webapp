@@ -6,6 +6,7 @@
  * body fonts). Reuses the shared upload endpoints (/api/uploads/direct,
  * /api/uploads/access). Native Estate controls.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { ImagePlus, Loader2, Trash2 } from "lucide-react";
 import type { FormTheme } from "@/lib/forms/types";
@@ -83,7 +84,7 @@ export function ThemeEditor({
       const fd = new FormData();
       fd.append("file", file);
       fd.append("folder", "form-theme");
-      const res = await fetch("/api/uploads/direct", { method: "POST", body: fd });
+      const res = await postUploadForm(fd);
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.key) {
         setUploadError(body.error ?? `Logo upload failed (${res.status}).`);

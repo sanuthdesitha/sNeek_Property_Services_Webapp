@@ -9,6 +9,7 @@
  * clears it). Fields freeze while saving; a failed save keeps the text, the
  * photos already uploaded and the request key, so "Try again" cannot log twice.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import Link from "next/link";
 import { EButton } from "@/components/v2/ui/primitives";
@@ -91,7 +92,7 @@ async function uploadPhoto(file: File): Promise<RegisterLogPhoto> {
   const form = new FormData();
   form.append("file", file);
   form.append("folder", "cases");
-  const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+  const response = await postUploadForm(form);
   const body: unknown = await response.json().catch(() => null);
   const key = isRecord(body) && typeof body.key === "string" ? body.key : null;
   if (!response.ok || !key) throw new Error(isRecord(body) && typeof body.error === "string" ? body.error : "Could not upload the photo.");

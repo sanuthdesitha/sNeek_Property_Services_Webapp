@@ -16,6 +16,7 @@
  * failed save, freeze while saving, and reset when the item changes (each card
  * is keyed by item). Late answers for an earlier read are ignored.
  */
+import { postUploadForm } from "@/lib/uploads/upload-form";
 import * as React from "react";
 import { ChevronDown, Upload, X } from "lucide-react";
 import { formatInTimeZone } from "date-fns-tz";
@@ -106,7 +107,7 @@ function usePhotoUploads() {
         const form = new FormData();
         form.append("file", file);
         form.append("folder", "maintenance");
-        const response = await fetch("/api/uploads/direct", { method: "POST", body: form });
+        const response = await postUploadForm(form);
         const body = (await response.json().catch(() => ({}))) as { key?: string; url?: string; error?: string };
         if (!response.ok || !body.key) throw new Error(body.error ?? `Could not upload ${file.name}.`);
         setPhotos((current) => [...current, { key: String(body.key), url: String(body.url ?? "") }]);
