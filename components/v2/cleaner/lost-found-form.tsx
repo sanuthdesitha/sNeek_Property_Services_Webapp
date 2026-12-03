@@ -64,6 +64,9 @@ type ItemDetail = ItemRow & {
   events: TimelineEvent[];
 };
 
+/** Shown and announced after a successful report. */
+export const REPORTED_MESSAGE = "Reported. The office has been told.";
+
 function fmt(value: string) {
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" });
@@ -77,13 +80,24 @@ function StatusBadge({ status }: { status: LostFoundStatus }) {
   );
 }
 
-export function LostFoundForm({ jobs }: { jobs: JobOption[] }) {
+export function LostFoundForm({
+  jobs,
+  panel = false,
+}: {
+  jobs: JobOption[];
+  /** Inside the job's + sheet: one column, since the sheet is narrow at every width. */
+  panel?: boolean;
+}) {
   const [jobId, setJobId] = React.useState<string>(jobs[0]?.id ?? "");
   const [itemName, setItemName] = React.useState("");
   const [location, setLocation] = React.useState("");
   const [notes, setNotes] = React.useState("");
   const [photos, setPhotos] = React.useState<CapturedMedia[]>([]);
   const [saving, setSaving] = React.useState(false);
+  /** Inline answer to the last submit (F14/F15, walk 2026-12-03); toasts alone went unnoticed. */
+  const [itemNameError, setItemNameError] = React.useState<string | null>(null);
+  const [reported, setReported] = React.useState<string | null>(null);
+  const itemNameRef = React.useRef<HTMLInputElement>(null);
 
   const [items, setItems] = React.useState<ItemRow[]>([]);
   const [loadingList, setLoadingList] = React.useState(true);
@@ -114,10 +128,17 @@ export function LostFoundForm({ jobs }: { jobs: JobOption[] }) {
   }, [loadList]);
 
   async function submit() {
-    if (!jobId || !itemName.trim()) {
-      toast({ title: "Add a job and item name", variant: "destructive" });
+    setReported(null);
+    if (!itemName.trim()) {
+      setItemNameError("Enter the item name");
+      itemNameRef.current?.focus();
       return;
     }
+    if (!jobId) {
+      toast({ title: "Choose the job the item was found at", variant: "destructive" });
+      return;
+    }
+    setItemNameError(null);
     setSaving(true);
     try {
       const res = await fetch("/api/cleaner/lost-found", {
@@ -137,10 +158,10 @@ export function LostFoundForm({ jobs }: { jobs: JobOption[] }) {
       setLocation("");
       setNotes("");
       setPhotos([]);
-      toast({
-        title: "Item reported",
-        description: body.notificationWarning ?? "Recorded and the office has been alerted.",
-      });
+      // The item is recorded either way. A `notificationWarning` (an office
+      // alert that could not be queued) is the office's to handle, not a
+      // failure for the cleaner, so it is not shown as one here.
+      setReported(REPORTED_MESSAGE);
       await loadList();
     } catch (e: any) {
       toast({ title: "Could not submit", description: e?.message, variant: "destructive" });
@@ -197,7 +218,7 @@ export function LostFoundForm({ jobs }: { jobs: JobOption[] }) {
   );
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr]">
+    <div className={panel ? "grid gap-6" : "grid gap-6 lg:grid-cols-[1.05fr_0.95fr]"}>
       {/* Report form */}
       <ECard>
         <ECardHeader>
@@ -218,9 +239,27 @@ export function LostFoundForm({ jobs }: { jobs: JobOption[] }) {
             </ESelect>
           </EField>
 
-          <EField label="Item name">
-            <EInput placeholder="e.g. Silver watch" value={itemName} onChange={(e) => setItemName(e.target.value)} />
-          </EField>
+          <div className="space-y-1.5">
+            <EField label="Item name">
+              <EInput
+                ref={itemNameRef}
+                placeholder="e.g. Silver watch"
+                value={itemName}
+                aria-invalid={itemNameError ? true : undefined}
+                aria-describedby={itemNameError ? "lost-found-item-name-error" : undefined}
+                onChange={(e) => {
+                  setItemName(e.target.value);
+                  if (itemNameError && e.target.value.trim()) setItemNameError(null);
+                  if (reported) setReported(null);
+                }}
+              />
+            </EField>
+            {itemNameError ? (
+              <p id="lost-found-item-name-error" className="text-[0.8125rem] font-[550] text-[hsl(var(--e-danger))]">
+                {itemNameError}
+              </p>
+            ) : null}
+          </div>
 
           <EField label="Where found">
             <EInput
@@ -259,6 +298,9 @@ export function LostFoundForm({ jobs }: { jobs: JobOption[] }) {
             <PackageSearch className="h-4 w-4" />
             {saving ? "Submitting…" : "Report found item"}
           </EButton>
+          <p role="status" aria-live="polite" className="text-[0.875rem] font-[550] text-[hsl(var(--e-success))] empty:hidden">
+            {reported ?? ""}
+          </p>
         </ECardBody>
       </ECard>
 

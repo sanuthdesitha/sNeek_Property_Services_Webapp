@@ -120,3 +120,29 @@ describe("ReportMaintenance outside the sheet", () => {
     expect(screen.getByText("Could not submit. Please retry.")).toBeInTheDocument();
   });
 });
+
+describe("job + menu: Escape (F16, walk 2026-12-03)", () => {
+  it("goes back from an open action to the list, then closes and returns focus to the + button", () => {
+    render(<ActionFab api={fabApi()} />);
+    const fab = screen.getByRole("button", { name: "Quick actions" });
+    fireEvent.click(fab);
+    fireEvent.click(screen.getByRole("button", { name: /Lost item found/ }));
+    expect(screen.getByText("Lost form")).toBeInTheDocument();
+    const sheet = screen.getByRole("dialog", { name: "Quick actions" });
+    fireEvent.keyDown(within(sheet).getByRole("button", { name: "Back" }), { key: "Escape" });
+    expect(screen.queryByText("Lost form")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Report damage/ })).toBeInTheDocument();
+    fireEvent.keyDown(within(sheet).getByRole("button", { name: /Report damage/ }), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Quick actions" })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(fab);
+  });
+  it("leaves an Escape pressed inside a dialog opened outside the sheet to that dialog", () => {
+    render(<ActionFab api={fabApi()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Quick actions" }));
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    fireEvent.keyDown(outside, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Quick actions" })).toBeInTheDocument();
+    outside.remove();
+  });
+});

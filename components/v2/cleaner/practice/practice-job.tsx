@@ -170,6 +170,7 @@ export function PracticeJob() {
     startGateBlocks: false,
     startGateSatisfied: true,
     clockInDisabled: false,
+    clockInStatus: null,
     propertyCodeConfirmed,
     setPropertyCodeConfirmed,
     laundryBagConfirmRequired: false,

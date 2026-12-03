@@ -7,6 +7,7 @@ import {
 } from "@/components/operations/ui";
 import { operationalTimestamp } from "@/components/operations/presentation";
 import { StayPreparationPanel } from "./stay-preparation-panel";
+import { observedAtAfterCountChange, observedAtInputMax } from "@/lib/inventory/observed-at-input";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UrgentNeed } from "@/lib/inventory/urgent-stock";
 import {
@@ -70,6 +71,8 @@ export function UrgentStockWorkspace({
   const [itemId, setItemId] = useState("");
   const [observed, setObserved] = useState("");
   const [observedAt, setObservedAt] = useState("");
+  /** True once the person picked the time themselves: a prefill never overwrites it. */
+  const [observedAtSetByPerson, setObservedAtSetByPerson] = useState(false);
   const [purchase, setPurchase] = useState("");
   const [note, setNote] = useState("");
   const receipts = useRef(new Map<string, string>());
@@ -169,6 +172,7 @@ export function UrgentStockWorkspace({
             setItemId("");
             setObserved("");
             setObservedAt("");
+            setObservedAtSetByPerson(false);
             setPurchase("");
             setNote("");
             setError("");
@@ -201,6 +205,7 @@ export function UrgentStockWorkspace({
                 setNote("");
                 setObserved("");
                 setObservedAt("");
+                setObservedAtSetByPerson(false);
                 setPurchase("");
               })
               .catch(() => {});
@@ -232,7 +237,16 @@ export function UrgentStockWorkspace({
               max="1000000"
               step="any"
               value={observed}
-              onChange={(e) => setObserved(e.target.value)}
+              onChange={(e) => {
+                const next = observedAtAfterCountChange(
+                  e.target.value,
+                  { value: observedAt, setByPerson: observedAtSetByPerson },
+                  new Date()
+                );
+                setObserved(e.target.value);
+                setObservedAt(next.value);
+                setObservedAtSetByPerson(next.setByPerson);
+              }}
             />
           </label>
           <label>
@@ -242,8 +256,12 @@ export function UrgentStockWorkspace({
               type="datetime-local"
               step="1"
               required={observed !== ""}
+              max={observedAtInputMax(new Date())}
               value={observedAt}
-              onChange={(e) => setObservedAt(e.target.value)}
+              onChange={(e) => {
+                setObservedAt(e.target.value);
+                setObservedAtSetByPerson(e.target.value !== "");
+              }}
             />
           </label>
           <label>
@@ -337,6 +355,7 @@ function Need({
   const [reason, setReason] = useState("");
   const [count, setCount] = useState("");
   const [observedAt, setObservedAt] = useState("");
+  const [observedAtSetByPerson, setObservedAtSetByPerson] = useState(false);
   const [resolved, setResolved] = useState(false);
   const [history, setHistory] = useState<any[] | null>(null);
   const [historyError, setHistoryError] = useState("");
@@ -439,7 +458,16 @@ function Need({
                   max="1000000"
                   step="any"
                   value={count}
-                  onChange={(e) => setCount(e.target.value)}
+                  onChange={(e) => {
+                    const next = observedAtAfterCountChange(
+                      e.target.value,
+                      { value: observedAt, setByPerson: observedAtSetByPerson },
+                      new Date()
+                    );
+                    setCount(e.target.value);
+                    setObservedAt(next.value);
+                    setObservedAtSetByPerson(next.setByPerson);
+                  }}
                 />
               </label>
               <label>
@@ -449,8 +477,12 @@ function Need({
                   required
                   type="datetime-local"
                   step="1"
+                  max={observedAtInputMax(new Date())}
                   value={observedAt}
-                  onChange={(e) => setObservedAt(e.target.value)}
+                  onChange={(e) => {
+                    setObservedAt(e.target.value);
+                    setObservedAtSetByPerson(e.target.value !== "");
+                  }}
                 />
               </label>
               <label className="block">

@@ -111,7 +111,7 @@ export const PILOTS: readonly PilotDefinition[] = [
   {
     key: "cleaning-focus",
     name: "Cleaning focus",
-    description: "The office sets one extra area to clean at every property for a week or two (Settings › Cleaning focus). Cleaners see it on Today, as a popup when they open a job in the period, and add a proof photo (or say why it is not possible) in Wrap up before submitting.",
+    description: "Every week or fortnight the office sets one focus area at every property: work that is not on the general cleaning list, to keep properties in very good condition (Settings › Cleaning focus). Extra time, if needed, is arranged with the office. Cleaners see it on Today, as a popup when they open a job in the period, and add a proof photo (or say why it is not possible) in Wrap up before submitting.",
     affects: "Cleaners with jobs in a focus period; the office (proof on the job page and per period).",
     whenOff: "No card, popup or proof area, and submitting never waits for focus proof. Focus periods stay in Settings and can still be planned; proof already added stays on the job.",
     built: true,
