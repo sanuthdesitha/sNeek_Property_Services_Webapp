@@ -13,24 +13,47 @@ import { EButton } from "@/components/v2/ui/primitives";
 import { EField, EInput } from "@/components/v2/admin/estate-kit";
 import type { HydratedLostFoundItem } from "@/lib/lost-found/service";
 import type { BookingSummary } from "@/lib/lost-found/guest";
-import { telHref } from "@/lib/jobs/guest-summary";
+import { displayEmail, displayPhone } from "@/lib/lost-found/guest-display";
+import type { GuestSubmission } from "@/lib/lost-found/booking-picker";
 import { formatStay, guestSourceInfo } from "./lost-found-format";
 
 type Save = (payload: Record<string, unknown>, success: string) => Promise<boolean>;
+type TakeGuestDetails = (requestId: string) => Promise<boolean>;
+
+const muted = "text-[hsl(var(--e-muted-foreground))]";
+
+/** A phone shown with +61 for Australian local numbers; the stored value is unchanged. */
+function PhoneValue({ value }: { value: string }) {
+  const phone = displayPhone(value);
+  if (!phone?.tel) return <>{value}</>;
+  return <a className="underline" href={`tel:${phone.tel}`}>{phone.display}</a>;
+}
+
+/** An email; a booking-site relay address says so, so it is not taken for a private email. */
+function EmailValue({ value }: { value: string }) {
+  const email = displayEmail(value);
+  if (!email) return null;
+  return (
+    <>
+      <a className="underline" href={`mailto:${email.address}`}>{email.address}</a>
+      {email.note ? <span className={`block text-[0.75rem] ${muted}`}>{email.note}</span> : null}
+    </>
+  );
+}
 
 const dt = "text-[0.75rem] text-[hsl(var(--e-muted-foreground))]";
 
 function GuestDetails({ item, timeZone }: { item: HydratedLostFoundItem; timeZone: string }) {
   const booking = item.booking;
-  const phone = telHref(item.guestContact);
+  const phone = displayPhone(item.guestContact)?.tel ?? null;
   return (
     <dl className="grid grid-cols-[80px_1fr] gap-x-3 gap-y-1.5 text-[0.8125rem]">
       <dt className={dt}>Name</dt>
       <dd className="min-w-0 break-words font-[600]">{item.guestName ?? <span className="font-[400] text-[hsl(var(--e-muted-foreground))]">Not recorded</span>}</dd>
       <dt className={dt}>{phone || !item.guestContact ? "Phone" : "Contact"}</dt>
-      <dd className="min-w-0 break-words">{item.guestContact ? (phone ? <a className="underline" href={`tel:${phone}`}>{item.guestContact}</a> : item.guestContact) : <span className="text-[hsl(var(--e-muted-foreground))]">Not recorded</span>}</dd>
+      <dd className="min-w-0 break-words">{item.guestContact ? <PhoneValue value={item.guestContact} /> : <span className={muted}>Not recorded</span>}</dd>
       <dt className={dt}>Email</dt>
-      <dd className="min-w-0 break-words">{item.guestEmail ? <a className="underline" href={`mailto:${item.guestEmail}`}>{item.guestEmail}</a> : <span className="text-[hsl(var(--e-muted-foreground))]">Not recorded</span>}</dd>
+      <dd className="min-w-0 break-words">{item.guestEmail ? <EmailValue value={item.guestEmail} /> : <span className={muted}>Not recorded</span>}</dd>
       {booking ? (
         <>
           <dt className={dt}>Stay</dt>
@@ -101,7 +124,7 @@ function BookingPicker({ item, timeZone, save, onDone }: { item: HydratedLostFou
   }
   if (state.status === "loading") return <p role="status" className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">Loading bookings…</p>;
   if (state.status === "error") return <p role="alert" className="text-[0.8125rem] text-[hsl(var(--e-danger))]">{state.message}</p>;
-  if (!state.bookings.length) return <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">No bookings at this property ended in the three weeks before the item was found.</p>;
+  if (!state.bookings.length) return <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">No guest bookings at this property ended in the three weeks before (or three days after) the job, or the day the item was logged. Blocked dates are not listed.</p>;
   return (
     <ul aria-label="Bookings at this property" className="divide-y divide-[hsl(var(--e-border))] rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))]">
       {state.bookings.map((booking) => (
@@ -121,7 +144,82 @@ function BookingPicker({ item, timeZone, save, onDone }: { item: HydratedLostFou
   );
 }
 
-export function ItemGuestCard({ item, timeZone, save }: { item: HydratedLostFoundItem; timeZone: string; save: Save }) {
+type Suggestions =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; booking: BookingSummary | null; guestSubmission: GuestSubmission | null };
+
+/**
+ * Suggestions the office confirms with one click (2026-12-03): for an item
+ * with no job, the one booking that checked out at the property that day; the
+ * details the guest typed on their return page. Nothing is copied on its own.
+ * The card is re-keyed when the item's guest changes, which reloads this.
+ */
+function GuestSuggestions({ item, timeZone, save, takeGuestDetails }: { item: HydratedLostFoundItem; timeZone: string; save: Save; takeGuestDetails?: TakeGuestDetails }) {
+  const [state, setState] = React.useState<Suggestions>({ status: "loading" });
+  const [saving, setSaving] = React.useState<"booking" | "guest" | null>(null);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    setState({ status: "loading" });
+    fetch(`/api/admin/lost-found/${item.id}/guest-suggestions`, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        const body = (await response.json().catch(() => null)) as { booking?: BookingSummary | null; guestSubmission?: GuestSubmission | null; error?: string } | null;
+        if (controller.signal.aborted) return;
+        if (!response.ok || !body) throw new Error(body?.error ?? "Could not load the guest suggestions.");
+        setState({ status: "ready", booking: body.booking ?? null, guestSubmission: body.guestSubmission ?? null });
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setState({ status: "error", message: error instanceof Error ? error.message : "Could not load the guest suggestions." });
+      });
+    return () => controller.abort();
+  }, [item.id]);
+  if (state.status === "loading") return null;
+  if (state.status === "error") return <p role="alert" className="text-[0.75rem] text-[hsl(var(--e-danger))]">{state.message}</p>;
+  const { booking, guestSubmission } = state;
+  if (!booking && !guestSubmission) return null;
+  async function chooseSuggestedBooking(chosen: BookingSummary) {
+    setSaving("booking");
+    await save({ reservationId: chosen.id }, "Guest taken from the booking");
+    setSaving(null);
+  }
+  async function chooseGuestDetails(submission: GuestSubmission) {
+    if (!takeGuestDetails) return;
+    if (item.guestSource === "MANUAL" && !window.confirm("This replaces the guest details the office entered with the guest's own details. Continue?")) return;
+    setSaving("guest");
+    await takeGuestDetails(submission.requestId);
+    setSaving(null);
+  }
+  return (
+    <div className="space-y-2">
+      {booking ? (
+        <div className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] p-2.5 text-[0.8125rem]">
+          <p className={`text-[0.75rem] ${muted}`}>One booking checked out at this property that day</p>
+          <p className="font-[600]">{booking.guestName ?? "No guest name"}</p>
+          <p className={`text-[0.75rem] ${muted}`}>{formatStay(booking.startDate, booking.endDate, timeZone)}{booking.reservationCode ? ` · ${booking.reservationCode}` : ""}</p>
+          <EButton className="mt-2" size="sm" variant="outline" disabled={saving !== null} onClick={() => void chooseSuggestedBooking(booking)}>{saving === "booking" ? "Saving…" : "Use this booking"}</EButton>
+        </div>
+      ) : null}
+      {guestSubmission ? (
+        <div className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] p-2.5 text-[0.8125rem]">
+          <p className={`text-[0.75rem] ${muted}`}>From the guest (their return request)</p>
+          <dl className="mt-1 grid grid-cols-[80px_1fr] gap-x-3 gap-y-1">
+            <dt className={dt}>Name</dt>
+            <dd className="min-w-0 break-words">{guestSubmission.name ?? <span className={muted}>Not given</span>}</dd>
+            <dt className={dt}>Phone</dt>
+            <dd className="min-w-0 break-words">{guestSubmission.phone ? <PhoneValue value={guestSubmission.phone} /> : <span className={muted}>Not given</span>}</dd>
+            <dt className={dt}>Email</dt>
+            <dd className="min-w-0 break-words">{guestSubmission.email ? <EmailValue value={guestSubmission.email} /> : <span className={muted}>Not given</span>}</dd>
+          </dl>
+          {takeGuestDetails ? (
+            <EButton className="mt-2" size="sm" variant="outline" disabled={saving !== null} onClick={() => void chooseGuestDetails(guestSubmission)}>{saving === "guest" ? "Saving…" : "Use these details"}</EButton>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function ItemGuestCard({ item, timeZone, save, takeGuestDetails }: { item: HydratedLostFoundItem; timeZone: string; save: Save; takeGuestDetails?: TakeGuestDetails }) {
   const [mode, setMode] = React.useState<"view" | "edit" | "pick">("view");
   const source = guestSourceInfo(item);
   const heading = item.guestSource === "BOOKING" ? "Guest, from the job's booking" : item.guestSource === "MANUAL" ? "Guest, entered by the office" : "Guest";
@@ -133,6 +231,7 @@ export function ItemGuestCard({ item, timeZone, save }: { item: HydratedLostFoun
       </div>
       {mode === "edit" ? <GuestEditForm item={item} save={save} onDone={() => setMode("view")} /> : <GuestDetails item={item} timeZone={timeZone} />}
       {!item.guestSource && mode === "view" ? <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">{source.label}.</p> : null}
+      {mode === "view" ? <GuestSuggestions item={item} timeZone={timeZone} save={save} takeGuestDetails={takeGuestDetails} /> : null}
       {mode === "pick" ? (
         <>
           <BookingPicker item={item} timeZone={timeZone} save={save} onDone={() => setMode("view")} />
