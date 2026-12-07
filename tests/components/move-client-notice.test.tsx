@@ -51,7 +51,7 @@ describe("owner defaults", () => {
     await waitFor(() => expect(screen.getByText(/No client email on file. "Yes" is off./)).toBeVisible());
     expect(calls[0]).toEqual({ url: "/api/admin/clients/c1/communications/send", body: { mode: "preview", stage: "SCHEDULE_UPDATED", jobId: "jane-job" } });
     expect(screen.getByRole("radio", { name: /Yes, email Harbour/ })).toBeDisabled();
-    expect(onChange).toHaveBeenCalledWith(false);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(false));
   });
 
   it("the answer is an explicit choice the person can change", async () => {

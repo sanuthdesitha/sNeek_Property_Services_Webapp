@@ -37,6 +37,8 @@ export function beginActiveEvidenceUpload(scope: Scope) {
   const id = Symbol("upload"); activeUploads.set(id, { ...scope }); changed();
   return () => { if (activeUploads.delete(id)) changed(); };
 }
+/** Evidence uploads running anywhere in this tab, whatever job or field started them. */
+export function getAnyActiveEvidenceUploadCount() { return activeUploads.size; }
 export function getActiveEvidenceUploadCount(scope: Scope | null | undefined) {
   return scope ? Array.from(activeUploads.values()).filter(value => value.jobId === scope.jobId && value.draftIdentity === scope.draftIdentity).length : 0;
 }
