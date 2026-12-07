@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
+import { whenUploadsSettle } from "@/lib/uploads/uploads-in-progress";
 
 const SOFT_SYNC_MIN_AWAY_MS = 45_000;
 const MIN_SYNC_GAP_MS = 12_000;
@@ -20,9 +21,23 @@ const FILE_DIALOG_HIDE_WINDOW_MS = 3_000;
  */
 const FILE_DIALOG_RESTORE_WINDOW_MS = 10 * 60_000;
 
-type SyncMode = "soft" | "hard";
+type SyncMode = "soft" | "restore";
 
-export function ReturnSync({ onHardSync }: { onHardSync: () => void }) {
+/**
+ * Refreshes the page's data after the person comes back to the tab.
+ *
+ * It never remounts the app. A back/forward-cache restore used to bump a key
+ * on the <div> wrapping every page ("hard" sync), which threw away all client
+ * state and unmounted whatever held an upload: to a cleaner who came back from
+ * their camera app, the whole website visibly reloaded and the photo had to be
+ * sent again (owner report, 2026-12-07). A restore now refreshes data in place
+ * like any other return.
+ *
+ * It also waits while an upload is running: `router.refresh()` after a
+ * deployment makes Next.js reload the whole page, which kills uploads in
+ * flight. The refresh runs as soon as the last upload settles.
+ */
+export function ReturnSync() {
   const router = useRouter();
   const pathname = usePathname() ?? "";
   const queryClient = useQueryClient();
@@ -30,6 +45,8 @@ export function ReturnSync({ onHardSync }: { onHardSync: () => void }) {
   const lastSyncAtRef = useRef(0);
   /** When a file input was last clicked — see the file-dialog note below. */
   const fileDialogAtRef = useRef(0);
+  /** Cancels a refresh that is waiting for uploads to finish. */
+  const pendingRef = useRef<(() => void) | null>(null);
 
   const isAuthRoute = pathname === "/login" || pathname === "/register";
 
@@ -39,21 +56,23 @@ export function ReturnSync({ onHardSync }: { onHardSync: () => void }) {
       const now = Date.now();
       if (!force && now - lastSyncAtRef.current < MIN_SYNC_GAP_MS) return;
       lastSyncAtRef.current = now;
-
-      queryClient.invalidateQueries();
-      router.refresh();
-      window.dispatchEvent(
-        new CustomEvent("app:data-refresh", {
-          detail: { mode, at: now, pathname },
-        })
-      );
-
-      if (mode === "hard") {
-        onHardSync();
-      }
+      // One waiting refresh at a time; a newer return replaces it.
+      pendingRef.current?.();
+      pendingRef.current = whenUploadsSettle(() => {
+        pendingRef.current = null;
+        queryClient.invalidateQueries();
+        router.refresh();
+        window.dispatchEvent(
+          new CustomEvent("app:data-refresh", {
+            detail: { mode, at: Date.now(), pathname },
+          })
+        );
+      });
     },
-    [isAuthRoute, onHardSync, pathname, queryClient, router]
+    [isAuthRoute, pathname, queryClient, router]
   );
+
+  useEffect(() => () => { pendingRef.current?.(); pendingRef.current = null; }, []);
 
   useEffect(() => {
     if (isAuthRoute) return;
@@ -124,21 +143,13 @@ export function ReturnSync({ onHardSync }: { onHardSync: () => void }) {
 
       // ...but a file picker also puts the page in bfcache on some browsers,
       // and restoring from THAT is not a stale page — it is someone who just
-      // chose a photo. This branch is the dangerous one: "hard" bumps
-      // providers.tsx's `hardRefreshKey`, which keys the <div> wrapping the
-      // entire app and therefore REMOUNTS the whole tree, unmounting whatever
-      // holds the in-flight upload. The request dies and the server logs
-      // `abortIncoming` / ECONNRESET.
-      //
-      // It also passed force=true, which skipped the guard the other handlers
-      // use — so excluding file dialogs from visibilitychange/focus alone left
-      // this path wide open.
+      // chose a photo, so nothing needs refreshing at all.
       const openedAt = fileDialogAtRef.current;
       if (openedAt && Date.now() - openedAt <= FILE_DIALOG_RESTORE_WINDOW_MS) {
         fileDialogAtRef.current = 0;
         return;
       }
-      runSync("hard", true);
+      runSync("restore", true);
     }
 
     // Capture phase: a click on a <label> wrapping a hidden input reaches the
