@@ -642,11 +642,15 @@ describe("job evidence: bounded lanes and automatic retry", () => {
   function attachOk() {
     return vi.fn(async (_url: string, opts: any) => {
       const body = JSON.parse(opts.body);
+      // Attachments that finish together arrive as one batch (2026-12-08).
+      if (Array.isArray(body.items)) {
+        return new Response(JSON.stringify({ ok: true, results: body.items.map((item: any) => ({ captureId: item.captureId, status: 200, body: { ok: true, captureId: item.captureId, key: item.key } })) }));
+      }
       return new Response(JSON.stringify({ ok: true, captureId: body.captureId, key: body.key }));
     });
   }
 
-  it("processes several photos at once (at most three), not one after another", async () => {
+  it("processes several photos at once (at most four), not one after another", async () => {
     stubLocks();
     const state = installFakeXhr(() => "ok", 20);
     vi.stubGlobal("fetch", attachOk());
@@ -655,7 +659,7 @@ describe("job evidence: bounded lanes and automatic retry", () => {
     expect(result.failedCount).toBe(0);
     expect(result.results).toHaveLength(7);
     expect(state.peak).toBeGreaterThan(1);
-    expect(state.peak).toBeLessThanOrEqual(3);
+    expect(state.peak).toBeLessThanOrEqual(4);
     // Results keep the order the cleaner picked.
     expect(result.results.map(item => item.name)).toEqual(files.map(file => file.name));
   });

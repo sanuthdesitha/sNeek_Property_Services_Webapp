@@ -45,3 +45,13 @@ export function whenUploadsSettle(callback: () => void): () => void {
   unsubscribers.push(subscribeFailedUploads(check));
   return stop;
 }
+
+/** Calls `listener` whenever any of the three upload sources changes. Returns an unsubscribe function. */
+export function subscribeUploadsInProgress(listener: () => void): () => void {
+  const unsubscribers = [
+    subscribeVolatileEvidence(listener),
+    subscribeActivityBatches({ onLive: listener, onEnd: listener }),
+    subscribeFailedUploads(listener),
+  ];
+  return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+}
