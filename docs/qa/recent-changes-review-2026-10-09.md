@@ -2981,3 +2981,34 @@ Migration `20261203120000_video_compression` (additive). SYSTEM.md › A6 "Video
 - **Full runs:** `tsc --noEmit` clean; `npx vitest run --exclude 'tests/db/**' --maxWorkers=6`: 1217 files passed, 1 failed (the move-client-notice timing above, passes alone and after the fix), 1 skipped; production build passed twice (before and after the notice fix). No schema change, so DB suites and migrations were not re-run.
 - **Browser (Chromium, built app on :3021, `sneek_ui`, workers off, 390px light and dark):** as the cleaner on `demo-job-001`, a synthetic `pageshow` with `persisted: true` left the page mounted (a marker on `<main>` survived); a reload with a fresh camera marker showed "The page was reloaded" with the camera text, posted one `PAGE_CLOSED_WHILE_CAMERA_OPEN` failure, cleared the marker, and had no horizontal overflow. Role scans: 390px admin 89, cleaner 21, client 27, laundry 17, QA 10, maintenance 7 pages; 1280px ops 89, client 27 pages; 0 flagged.
 - **Not checked:** a real phone discarding the tab (cannot be reproduced in desktop Chromium; the marker path was simulated), an actual deployment mid-upload, and whether production runs the 2026-12-03 upload changes — the production site is not reachable from this environment.
+
+## Uploads slow and videos failing (2026-12-08)
+
+- **Report:** the owner said cleaners find uploads slow and many fail. Bulk uploads took about one second per photo. Videos took more than 15 minutes and then failed, including videos recorded in the site.
+- **Causes found:**
+  - Every photo made its own attach request. Each request holds the job-wide draft lock and rewrites the whole draft, so the requests ran one at a time per job.
+  - Gallery photos were resized to 2400 px / 0.8 MB, but camera photos to 1600 px. That made gallery photos about twice the bytes to send.
+  - Saving the originals to the device ran alongside the upload lanes, and lanes were capped at 3.
+  - The phone re-encoded every video that was not already H.264. This included the site's own small WebM recordings. A slow phone could encode for many minutes before sending a byte, while the server compresses every video afterwards anyway.
+  - When the screen turned off, the browser paused the page, so the upload stalled and then failed.
+- **Changes:**
+  - **Batched attach:** `POST /api/cleaner/jobs/[id]/evidence` also accepts `{ items }` (up to `EVIDENCE_ATTACH_BATCH_MAX` = 25). It applies all items under one lock and one draft save, and returns a result for each item. Per-capture checks, messages and statuses are unchanged. A single request keeps its original body and response. Lock or transaction failure returns 503 `EVIDENCE_ATTACH_UNAVAILABLE` with Retry-After.
+  - **Client:** `attachEvidence` queues per job and draft and sends what is ready as one batch. A 400 falls back to single requests. A 2xx without results is reported as unconfirmed, not success.
+  - **Sizing:** gallery evidence uses the camera's 1600 px / 0.6 MB (`EVIDENCE_GALLERY_SIZING`).
+  - **Lanes and originals:** upload lanes are raised from 3 to 4. Originals are saved in order, and each photo waits only for its own original.
+  - **Video:** the already-small skip no longer needs H.264. An encode projected to take more than half the video's length (allowance 45 s to 4 min) is stopped. The original is then uploaded, with an explanation shown to the cleaner.
+  - **Wake lock:** `UploadWakeLock` keeps the screen awake while uploads run.
+  - Locked rules (`lib/scheduling-rules/**`, `lib/time/clock-rules.ts`) are untouched. No schema change.
+- **Tests:**
+  - New: `tests/api/cleaner-evidence-batch.test.ts` (7), `tests/lib/evidence-attach-batching.test.ts` (8), `tests/lib/compress-video-speed.test.ts` (7), `tests/lib/evidence-gallery-sizing.test.ts` (4), `tests/components/upload-wake-lock.test.tsx` (4).
+  - Changed: `tests/lib/upload-pipeline.test.ts` now expects at most four lanes and handles batch bodies.
+- **Full runs:**
+  - `tsc --noEmit` is clean.
+  - Non-DB vitest: 1223 files passed, 1 failed, 1 skipped. The failure was `upload-pipeline` still expecting three lanes; it was updated, and the 137 related tests now pass.
+  - The production build passed after the last change.
+  - Role scans at 390px: cleaner 21 pages and admin 89 pages, 0 flagged.
+- **Measurements:** run locally with simulated 4G (100 ms latency, 10 Mb/s up) and fake storage (120 ms).
+  - **30-photo bulk upload:** 21–23 s became 11.3 s (0.38 s per photo). Photos went from 2400×1800 (about 625 KB) to 1600×1200 (about 278 KB).
+  - **60 s WebM recorded in the site:** the first byte went from 7.2 s to 0.4 s, and the total from 14 s to 8.7 s.
+  - **45 s 1080p 80 MB clip, CPU throttled 6×:** before, the phone encoded for 115 s before sending anything (122 s total). Now the encode stops at 13 s and the original is sent (78.5 s total). At normal CPU it is unchanged (still compressed, about 22 s).
+- **Not checked:** real phones, real R2 latency, real mobile networks, the wake lock with a real screen turning off, and the production deployment.

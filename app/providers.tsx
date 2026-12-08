@@ -8,6 +8,7 @@ import { TextHistorySuggestions } from "@/components/shared/text-history-suggest
 import { GlobalRequestProgress } from "@/components/shared/global-request-progress";
 import { ReturnSync } from "@/components/shared/return-sync";
 import { CaptureReloadWatch } from "@/components/shared/capture-reload-watch";
+import { UploadWakeLock } from "@/components/shared/upload-wake-lock";
 import { LiveNotifications } from "@/components/shared/live-notifications";
 import { NativeDevicePushRegistration } from "@/components/shared/native-device-push-registration";
 import { WebPushSubscriber } from "@/components/notifications/web-push-subscriber";
@@ -70,6 +71,7 @@ export function Providers({ children, accountContext = null, opsSeed = null }: {
       <QueryClientProvider client={queryClient}>
         <ReturnSync />
         <CaptureReloadWatch />
+        <UploadWakeLock />
         <OpsAccessProvider seed={opsSeed}><div>{children}</div></OpsAccessProvider>
         <GlobalRequestProgress />
         <LiveNotifications />

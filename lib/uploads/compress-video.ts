@@ -27,11 +27,47 @@ export const LOW_MEMORY_DEVICE_GB = 2;
 export const LOW_MEMORY_COMPRESS_MAX_BYTES = 200 * 1024 * 1024;
 /** Without a private workspace the encoder writes to memory: only short clips. */
 export const MEMORY_TARGET_MAX_BYTES = 25 * 1024 * 1024;
-/** Already H.264-sized: at most 720p and this many bits per second in total. */
+/**
+ * Already small: at most 720p and this many bits per second in total, in any
+ * codec. Was H.264 only, so a clip the in-app recorder had already made small
+ * (WebM on Android) was re-encoded on the phone for nothing (2026-12-08). The
+ * server makes every video an H.264 MP4 afterwards.
+ */
 export const ALREADY_SMALL_BITS_PER_SECOND = 1_800_000;
 
-/** Why the phone sent the original without trying to compress it. */
-export type VideoCompressionSkip = "too_large" | "low_memory" | "already_small";
+/**
+ * Phone encoding that would take longer than this share of the video's own
+ * length is abandoned and the original is uploaded instead (2026-12-08 owner
+ * report: videos took more than 15 minutes and failed). Bounded below and
+ * above; when the length is unknown the upper bound applies.
+ */
+export const ENCODE_MAX_SHARE_OF_DURATION = 0.5;
+export const ENCODE_MIN_ALLOWANCE_MS = 45_000;
+export const ENCODE_MAX_ALLOWANCE_MS = 4 * 60_000;
+/** The encoder is judged after it has run this long. */
+export const ENCODE_PROBE_MS = 12_000;
+const ENCODE_CHECK_INTERVAL_MS = 2_000;
+
+/** Why the phone sent the original without compressing it. */
+export type VideoCompressionSkip = "too_large" | "low_memory" | "already_small" | "too_slow";
+
+/** How long the phone may spend encoding a video of this length (seconds; 0 when unknown). */
+export function encodeAllowanceMs(durationSeconds: number): number {
+  if (!(durationSeconds > 0)) return ENCODE_MAX_ALLOWANCE_MS;
+  return Math.min(ENCODE_MAX_ALLOWANCE_MS, Math.max(ENCODE_MIN_ALLOWANCE_MS, durationSeconds * 1000 * ENCODE_MAX_SHARE_OF_DURATION));
+}
+
+/**
+ * True when an encode that has run `elapsedMs` and reached `progress` (0 to 1)
+ * is projected to exceed `allowanceMs`, or has already exceeded it. Judged
+ * only after ENCODE_PROBE_MS, so a slow start is not punished.
+ */
+export function encodeIsTooSlow(elapsedMs: number, progress: number, allowanceMs: number): boolean {
+  if (elapsedMs >= allowanceMs) return true;
+  if (elapsedMs < ENCODE_PROBE_MS) return false;
+  if (!(progress > 0)) return true;
+  return elapsedMs / progress > allowanceMs;
+}
 
 export interface CompressVideoResult {
   file: File;
@@ -84,6 +120,8 @@ export async function compressVideo(file: File, options: {
     await directory?.removeEntry(temporaryName).catch(() => {});
   };
   let conversion: Conversion | undefined;
+  let tooSlow = false;
+  let watchdog: ReturnType<typeof setInterval> | undefined;
   const cancel = () => { void conversion?.cancel().catch(() => {}); };
   try {
     const track = await input.getPrimaryVideoTrack();
@@ -91,7 +129,7 @@ export async function compressVideo(file: File, options: {
     signal?.throwIfAborted();
     // A video that is already small gains nothing from a second encode.
     const duration = await input.computeDuration().catch(() => 0);
-    if (duration > 0 && track.codec === "avc" && Math.min(track.displayWidth, track.displayHeight) <= BROWSER_VIDEO_MAX_SHORT_SIDE &&
+    if (duration > 0 && Math.min(track.displayWidth, track.displayHeight) <= BROWSER_VIDEO_MAX_SHORT_SIDE &&
       (file.size * 8) / duration <= ALREADY_SMALL_BITS_PER_SECOND) {
       return { file, dispose: noop, skipped: "already_small" };
     }
@@ -134,8 +172,36 @@ export async function compressVideo(file: File, options: {
     }
     signal?.addEventListener("abort", cancel, { once: true });
     signal?.throwIfAborted();
-    conversion.onProgress = (progress) => onProgress?.(Math.round(progress * 100));
-    await conversion.execute();
+    // Stop an encode that would take longer than sending the original: the
+    // server compresses every video anyway.
+    const allowanceMs = encodeAllowanceMs(duration);
+    const startedAt = Date.now();
+    let latestProgress = 0;
+    const judge = () => {
+      if (!tooSlow && encodeIsTooSlow(Date.now() - startedAt, latestProgress, allowanceMs)) {
+        tooSlow = true;
+        cancel();
+      }
+    };
+    conversion.onProgress = (progress) => {
+      latestProgress = progress;
+      onProgress?.(Math.round(progress * 100));
+      judge();
+    };
+    watchdog = setInterval(judge, ENCODE_CHECK_INTERVAL_MS);
+    try {
+      await conversion.execute();
+    } catch (error) {
+      if (tooSlow && !signal?.aborted) {
+        await dispose();
+        return { file, dispose: noop, skipped: "too_slow" };
+      }
+      throw error;
+    }
+    if (tooSlow && !signal?.aborted) {
+      await dispose();
+      return { file, dispose: noop, skipped: "too_slow" };
+    }
     signal?.throwIfAborted();
     const blob = handle ? await handle.getFile() : new Blob([(target as InstanceType<typeof media.BufferTarget>).buffer!], { type: "video/mp4" });
     if (!blob.size) throw new Error("Video compression produced an empty file. Please retry.");
@@ -146,6 +212,7 @@ export async function compressVideo(file: File, options: {
     await dispose();
     throw error;
   } finally {
+    if (watchdog) clearInterval(watchdog);
     signal?.removeEventListener("abort", cancel);
     input.dispose();
   }
