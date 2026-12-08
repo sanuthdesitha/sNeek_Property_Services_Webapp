@@ -1,6 +1,7 @@
 import { uploadRequest } from "@/lib/uploads/request";
 import { UploadHttpError, classifyUploadError, parseRetryAfter } from "@/lib/uploads/upload-errors";
 import type { SharedCleanerJobDraftRecord } from "./shared-job-draft";
+import { EVIDENCE_ATTACH_BATCH_MAX } from "./evidence-attach-batch";
 import { getEvidence, listEvidence, putEvidence, sameEvidenceScope, type EvidenceRecord, type EvidenceScope, type EvidenceReceipt } from "./evidence-store";
 import { destinationOf, destinationKey, destinationMedia, setDestinationMedia, evidenceDestinationSchema, isLegacyEvidenceKey, type EvidenceDestination } from "./evidence-destination";
 // Keep a known remote receipt available in this tab even if device storage
@@ -100,18 +101,24 @@ export async function moveEvidenceBatch(scope: EvidenceScope,
   if (failures.length) throw new Error(`${failures.length} photo(s) need attention. ${failures[0]} Confirmed assignments were kept.`);
 }
 
-export async function attachEvidence(record: EvidenceRecord): Promise<EvidenceReceipt> {
+/** The JSON one capture sends to the attach endpoint, alone or inside `{ items }`. */
+function attachRequestBody(record: EvidenceRecord, expectedKey: string) {
+  return { captureId: record.id, fieldId: record.fieldId, destination: record.destination, templateId: record.templateId,
+    formRevision: record.formRevision, key: expectedKey, name: record.filename };
+}
+
+function expectedAttachKey(record: EvidenceRecord): string {
   const expectedKey = record.receipt?.key ?? record.allocation?.key;
   if (!expectedKey) throw new Error("Upload receipt is missing.");
-  const { response, body } = await uploadRequest(`/api/cleaner/jobs/${encodeURIComponent(record.jobId)}/evidence`, {
-    method: "POST", headers: { "Content-Type": "application/json", "X-Cleaner-Draft-Identity": record.draftIdentity },
-    body: JSON.stringify({ captureId: record.id, fieldId: record.fieldId, destination: record.destination, templateId: record.templateId,
-      formRevision: record.formRevision, key: expectedKey, name: record.filename }),
-  }, async response => ({ response, body: await response.json().catch(() => null) }));
-  if (!response.ok) {
-    throw new UploadHttpError(response.status, body?.error || "Evidence attachment was not confirmed. Keep the file and retry.", {
+  return expectedKey;
+}
+
+/** Turns the server's answer for one capture into its verified receipt, or the error it carries. */
+function receiptFromAttachAnswer(record: EvidenceRecord, expectedKey: string, status: number, body: any, retryAfter: string | null | undefined): EvidenceReceipt {
+  if (status < 200 || status >= 300) {
+    throw new UploadHttpError(status, body?.error || "Evidence attachment was not confirmed. Keep the file and retry.", {
       code: typeof body?.code === "string" ? body.code : undefined,
-      retryAfterMs: parseRetryAfter(response.headers?.get?.("retry-after")),
+      retryAfterMs: parseRetryAfter(retryAfter ?? null),
     });
   }
   if (body?.ok !== true || body.captureId !== record.id || body.key !== expectedKey) {
@@ -129,8 +136,118 @@ export async function attachEvidence(record: EvidenceRecord): Promise<EvidenceRe
   throw new Error("Evidence recovery did not return its verified media receipt. Keep the original and retry.");
 }
 
-// A known receipt is always attached again, never uploaded again. The Web Lock
-// serializes processing of one capture across tabs sharing this browser profile.
+async function attachEvidenceAlone(record: EvidenceRecord): Promise<EvidenceReceipt> {
+  const expectedKey = expectedAttachKey(record);
+  const { response, body } = await uploadRequest(`/api/cleaner/jobs/${encodeURIComponent(record.jobId)}/evidence`, {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Cleaner-Draft-Identity": record.draftIdentity },
+    body: JSON.stringify(attachRequestBody(record, expectedKey)),
+  }, async response => ({ response, body: await response.json().catch(() => null) }));
+  return receiptFromAttachAnswer(record, expectedKey, response.status, body, response.headers?.get?.("retry-after"));
+}
+
+interface QueuedAttach {
+  record: EvidenceRecord;
+  resolve: (receipt: EvidenceReceipt) => void;
+  reject: (error: unknown) => void;
+}
+
+interface AttachQueue {
+  waiting: QueuedAttach[];
+  sending: boolean;
+  gathering: boolean;
+}
+
+/**
+ * Captures that finish uploading while an attach request for the same job is
+ * on its way wait here and go together in the next request. Owner report,
+ * 2026-12-08: one locked server transaction per photo held bulk uploads to
+ * about one photo per second. A capture with nothing else waiting is sent
+ * alone, in the original single-capture form.
+ */
+const attachQueues = new Map<string, AttachQueue>();
+
+function attachQueueKey(record: EvidenceRecord) {
+  return `${record.jobId}\u0000${record.draftIdentity}`;
+}
+
+async function sendAttachBatch(batch: QueuedAttach[]) {
+  const first = batch[0].record;
+  const expected = batch.map(entry => {
+    try { return expectedAttachKey(entry.record); } catch (error) { entry.reject(error); return null; }
+  });
+  const ready = batch.filter((_, index) => expected[index] !== null);
+  const keys = expected.filter((key): key is string => key !== null);
+  if (!ready.length) return;
+  if (ready.length === 1) {
+    await attachEvidenceAlone(ready[0].record).then(ready[0].resolve, ready[0].reject);
+    return;
+  }
+  let answer: { response: Response; body: any };
+  try {
+    answer = await uploadRequest(`/api/cleaner/jobs/${encodeURIComponent(first.jobId)}/evidence`, {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Cleaner-Draft-Identity": first.draftIdentity },
+      body: JSON.stringify({ items: ready.map((entry, index) => attachRequestBody(entry.record, keys[index])) }),
+    }, async response => ({ response, body: await response.json().catch(() => null) }), undefined, 45_000);
+  } catch (error) {
+    ready.forEach(entry => entry.reject(error));
+    return;
+  }
+  const { response, body } = answer;
+  const results = Array.isArray(body?.results) ? body.results : null;
+  if (response.ok && results) {
+    ready.forEach((entry, index) => {
+      const result = results.find((item: any) => item?.captureId === entry.record.id);
+      if (!result) { entry.reject(new Error("Evidence attachment could not be confirmed. Retry from device recovery.")); return; }
+      try { entry.resolve(receiptFromAttachAnswer(entry.record, keys[index], Number(result.status), result.body, result.status === 503 ? "2" : null)); }
+      catch (error) { entry.reject(error); }
+    });
+    return;
+  }
+  if (response.ok) {
+    const malformed = new Error("Evidence attachment could not be confirmed. Retry from device recovery.");
+    ready.forEach(entry => entry.reject(malformed));
+    return;
+  }
+  // A server that does not know batches yet answers 400: send each alone.
+  if (response.status === 400) {
+    await Promise.all(ready.map(entry => attachEvidenceAlone(entry.record).then(entry.resolve, entry.reject)));
+    return;
+  }
+  const error = new UploadHttpError(response.status, body?.error || "Evidence attachment was not confirmed. Keep the file and retry.", {
+    code: typeof body?.code === "string" ? body.code : undefined,
+    retryAfterMs: parseRetryAfter(response.headers?.get?.("retry-after") ?? null),
+  });
+  ready.forEach(entry => entry.reject(error));
+}
+
+function flushAttachQueue(key: string) {
+  const queue = attachQueues.get(key);
+  if (!queue || queue.sending || queue.gathering) return;
+  if (!queue.waiting.length) { attachQueues.delete(key); return; }
+  const batch = queue.waiting.splice(0, EVIDENCE_ATTACH_BATCH_MAX);
+  queue.sending = true;
+  void sendAttachBatch(batch)
+    .catch(error => batch.forEach(entry => entry.reject(error)))
+    .finally(() => {
+      queue.sending = false;
+      flushAttachQueue(key);
+    });
+}
+
+export function attachEvidence(record: EvidenceRecord): Promise<EvidenceReceipt> {
+  return new Promise<EvidenceReceipt>((resolve, reject) => {
+    const key = attachQueueKey(record);
+    let queue = attachQueues.get(key);
+    if (!queue) { queue = { waiting: [], sending: false, gathering: false }; attachQueues.set(key, queue); }
+    queue.waiting.push({ record, resolve, reject });
+    if (queue.sending || queue.gathering) return;
+    // Captures settling in the same task share the first request too.
+    const current = queue;
+    current.gathering = true;
+    queueMicrotask(() => { current.gathering = false; flushAttachQueue(key); });
+  });
+}
+
 export async function processEvidence(record: EvidenceRecord, scope: EvidenceScope,
   upload: (record: EvidenceRecord, beforeNetwork: () => Promise<void>) => Promise<EvidenceReceipt>): Promise<EvidenceReceipt> {
   if (!sameEvidenceScope(record, scope)) throw new Error("This evidence belongs to an older form. Keep it for office review.");

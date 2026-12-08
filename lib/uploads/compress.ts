@@ -13,13 +13,30 @@ export interface CompressResult {
   skipped: boolean;
 }
 
-export async function compressImage(file: File): Promise<CompressResult> {
+/** Overrides for one caller; the defaults suit general uploads (2400 px, 0.8 MB). */
+export interface ImageSizing {
+  maxDimension?: number;
+  targetBytes?: number;
+}
+
+/**
+ * Job-evidence photos chosen from the gallery: the same 1600 px long side that
+ * camera evidence is stamped at (lib/uploads/stamp.ts), and about 0.6 MB.
+ * Gallery photos used to go up at 2400 px, about twice the bytes of a camera
+ * shot, so a bulk upload spent most of its time on the phone's uplink (owner
+ * report 2026-12-08: about one photo per second).
+ */
+export const EVIDENCE_GALLERY_SIZING: Required<ImageSizing> = { maxDimension: 1600, targetBytes: 0.6 * 1024 * 1024 };
+
+export async function compressImage(file: File, sizing: ImageSizing = {}): Promise<CompressResult> {
   const start = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const maxDimension = sizing.maxDimension ?? MAX_WIDTH_OR_HEIGHT;
+  const targetBytes = sizing.targetBytes ?? MAX_SIZE_MB * 1024 * 1024;
   if (!IMAGE_TYPES.has(file.type)) {
     return { blob: file, originalSize: file.size, finalSize: file.size, durationMs: 0, skipped: true };
   }
   // Skip files already smaller than target
-  if (file.size <= MAX_SIZE_MB * 1024 * 1024) {
+  if (file.size <= targetBytes) {
     return { blob: file, originalSize: file.size, finalSize: file.size, durationMs: 0, skipped: true };
   }
   // ROOT CAUSE of "picking a photo flashes/reloads the page on phones":
@@ -31,10 +48,7 @@ export async function compressImage(file: File): Promise<CompressResult> {
   // as a fallback for files the scaled decoder refuses (some HEIC paths) —
   // those rarely decode in-canvas at all, so the fallback risk is unchanged.
   try {
-    const shrunk = await downscaleImage(file, {
-      maxDimension: MAX_WIDTH_OR_HEIGHT,
-      targetBytes: MAX_SIZE_MB * 1024 * 1024,
-    });
+    const shrunk = await downscaleImage(file, { maxDimension, targetBytes });
     const end = typeof performance !== "undefined" ? performance.now() : Date.now();
     return {
       blob: shrunk,
@@ -47,8 +61,8 @@ export async function compressImage(file: File): Promise<CompressResult> {
     // Fall through to the legacy full-decode path below.
   }
   const compressed = await imageCompression(file, {
-    maxSizeMB: MAX_SIZE_MB,
-    maxWidthOrHeight: MAX_WIDTH_OR_HEIGHT,
+    maxSizeMB: targetBytes / (1024 * 1024),
+    maxWidthOrHeight: maxDimension,
     useWebWorker: true,
     initialQuality: 0.8,
   });
@@ -75,7 +89,8 @@ export async function compressImage(file: File): Promise<CompressResult> {
  */
 export async function prepareUploadFile(
   file: File,
-  stamp?: StampOptions | null
+  stamp?: StampOptions | null,
+  sizing?: ImageSizing
 ): Promise<File> {
   if (stamp && isStampableImage(file)) {
     try {
@@ -85,7 +100,7 @@ export async function prepareUploadFile(
     }
   }
   try {
-    const result = await compressImage(file);
+    const result = await compressImage(file, sizing);
     if (result.blob instanceof File) return result.blob;
     return new File([result.blob], file.name, { type: file.type || "image/jpeg", lastModified: Date.now() });
   } catch {
