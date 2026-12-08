@@ -39,7 +39,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { prepareUploadFile } from "@/lib/uploads/compress";
+import { EVIDENCE_GALLERY_SIZING, prepareUploadFile } from "@/lib/uploads/compress";
 import { isStampableImage, type StampGps, type StampOptions } from "@/lib/uploads/stamp";
 import { getAccuratePosition } from "@/lib/geo/get-position";
 import { uploadMultipart, type ConnectionAdvice, type MultipartTransferOptions, type UploadTransferStats } from "@/lib/uploads/multipart-client";
@@ -159,8 +159,8 @@ async function prepareCapturedFile(
     if (source === "camera" && stamp !== null) {
       return await prepareUploadFile(file, await buildEvidenceStamp(stamp));
     }
-    // Uploaded image — don't double-stamp; just size it for upload.
-    return await prepareUploadFile(file, null);
+    // Uploaded image — don't double-stamp; size it like camera evidence.
+    return await prepareUploadFile(file, null, EVIDENCE_GALLERY_SIZING);
   } catch {
     return file;
   }
@@ -444,12 +444,14 @@ async function processEvidenceWithRetry(
  *
  * Was one: forty photos ran one after another, each with its own allocation,
  * transfer, completion and attachment round trip, so a batch took minutes and
- * stayed exposed to every dropout for that whole time. Three photos at once
- * plus one video keeps four transfers on the uplink, below the browser's six
- * connections per host, leaving room for draft saves; each attachment is a
- * short locked write on the server, so three do not queue for long.
+ * stayed exposed to every dropout for that whole time. Then three (2026-12-03).
+ * Four from 2026-12-08: attachments that finish together now share one server
+ * transaction (lib/cleaner/evidence-client.ts), so a fourth photo no longer
+ * just queues on the job lock. Part transfers go to the storage host, so the
+ * application host keeps room for draft saves under the browser's six
+ * connections per host.
  */
-export const EVIDENCE_PHOTO_CONCURRENCY = 3;
+export const EVIDENCE_PHOTO_CONCURRENCY = 4;
 export const EVIDENCE_VIDEO_CONCURRENCY = 1;
 
 /**
@@ -473,7 +475,7 @@ function isHeavyUpload(file: File): boolean {
 }
 
 /** What the browser sent for a video: its own compression or the original. */
-type VideoEncoding = "compressed" | "original_not_smaller" | "original_unsupported" | "original_too_large" | "original_low_memory" | "original_already_small" | "saved_compressed" | "saved_original";
+type VideoEncoding = "compressed" | "original_not_smaller" | "original_unsupported" | "original_too_large" | "original_low_memory" | "original_already_small" | "original_too_slow" | "saved_compressed" | "saved_original";
 
 /** Plain-language connection advice, shown through the existing capture advice. */
 function connectionAdviceMessage(advice: ConnectionAdvice, file: File): string {
@@ -488,6 +490,7 @@ const LARGE_VIDEO_NO_DEVICE_COPY_ADVICE = "This video is too large to keep a spa
 
 /** Shown when a video is too big for the phone to re-encode; it uploads as it is. */
 const LARGE_VIDEO_ADVICE = "Large video: uploading it as it is, in parts. Keep this page open; the server makes it smaller afterwards.";
+const SLOW_ENCODE_ADVICE = "This phone was slow to make the video smaller, so it is uploading as it is. Keep this page open; the server makes it smaller afterwards.";
 
 const CONNECTION_FAILED_MESSAGE = "The connection was too slow to finish. Retry the saved upload with a better signal or on Wi-Fi; finished parts are not sent again.";
 
@@ -639,26 +642,38 @@ export async function prepareAndUploadFiles(
       filename: file.name, mime: file.type, blob: file, createdAt: Date.now(),
       folder: opts.folder, source: opts.source, stamp: opts.stamp, status: "captured",
     }));
-    const durableIds = new Set<string>();
     if (!opts.recoveryRecords) records.forEach(retainVolatileEvidence);
     // Retain originals before asking the browser about available storage.
     if (opts.onAdvice) {
       const advice = await deviceStorageAdvice(files.reduce((total, file) => total + file.size, 0));
       if (advice.length) opts.onAdvice("Device storage", advice);
     }
-    for (let index = 0; index < records.length; index++) {
+    /** Saves one original on the device; true once it is durable. */
+    const saveOriginal = async (index: number): Promise<boolean> => {
       try {
         if (!opts.recoveryRecords) await putEvidence(records[index]);
         if (isTooLargeForDeviceCopy(records[index].blob)) opts.onAdvice?.(files[index].name, [LARGE_VIDEO_NO_DEVICE_COPY_ADVICE]);
         else if (isEvidenceVolatile(records[index].id)) opts.onAdvice?.(files[index].name, ["Device storage is full or unavailable. Keep this page open until the upload finishes."]);
         releaseVolatileEvidence(records[index].id);
-        durableIds.add(records[index].id);
+        return true;
       } catch (error) {
         failed.push({ volatileId: records[index].id, name: files[index].name, file: files[index], kind: "not_saved", retryable: true, error,
           reason: `Not saved on this device. Keep this page open and save the original: ${error instanceof Error ? error.message : "storage unavailable"}` });
+        return false;
       }
+    };
+    // Originals are saved one after another, in picking order, and each file
+    // starts as soon as its own original is durable (2026-12-08: a bulk pick
+    // used to wait for every original before the first upload began). Each
+    // original still enters durable storage before its compression, stamping
+    // or upload.
+    const durableReady = new Array<Promise<boolean>>(records.length);
+    let previousSave: Promise<unknown> = Promise.resolve();
+    for (let index = 0; index < records.length; index++) {
+      const saved = previousSave.then(() => saveOriginal(index));
+      durableReady[index] = saved;
+      previousSave = saved;
     }
-    // Originals enter durable storage before compression, stamping or upload.
     // Each receipt is acknowledged independently, even if later files fail.
     // Bounded lanes (photos, and one for videos); results keep picking order.
     const evidence = opts.evidence;
@@ -667,7 +682,7 @@ export async function prepareAndUploadFiles(
     const processOne = async (index: number) => {
       const file = files[index];
       const record = records[index];
-      if (!durableIds.has(record.id)) return;
+      if (!(await durableReady[index])) return;
       const release = markCaptureActive(record.id);
       try {
         const receipt = await processEvidenceWithRetry(record, evidence, async (current, beforeNetwork) => {
@@ -721,6 +736,8 @@ export async function prepareAndUploadFiles(
       await Promise.all(Array.from({ length: Math.min(width, queue.length) }, worker));
     };
     await Promise.all([runEvidenceLane(lightIndexes, EVIDENCE_PHOTO_CONCURRENCY), runEvidenceLane(heavyIndexes, EVIDENCE_VIDEO_CONCURRENCY)]);
+    // A cancelled batch stops starting files, but every original being saved still finishes saving.
+    await Promise.all(durableReady);
     results.push(...slots.filter((item): item is CapturedMedia => item !== null));
     return { results, failed, failedCount: failed.length };
   }
@@ -781,6 +798,8 @@ export async function prepareAndUploadFiles(
               // smaller on the server; say so instead of failing.
               if (result.skipped === "too_large" || result.skipped === "low_memory") {
                 opts.onAdvice?.(file.name, [LARGE_VIDEO_ADVICE]);
+              } else if (result.skipped === "too_slow") {
+                opts.onAdvice?.(file.name, [SLOW_ENCODE_ADVICE]);
               }
             } catch (error) {
               opts.signal?.throwIfAborted();
