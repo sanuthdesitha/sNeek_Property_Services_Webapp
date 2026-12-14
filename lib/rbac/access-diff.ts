@@ -5,7 +5,7 @@
  */
 import { capabilityDefinition, CAPABILITY_KEYS, SENSITIVE_ACTION_CAPABILITY, type CapabilityKey } from "./capabilities";
 import { ACCESS_LEVEL_LABELS, OPS_FEATURES, type AccessLevel } from "./ops-catalog";
-import { findPreset, resolveAccessLevels, type OpsPolicy } from "./ops-policy";
+import { findPreset, resolveAccessLevels, UNASSIGNED_PRESET_ID, type OpsPolicy } from "./ops-policy";
 import type { SensitiveAction } from "@/lib/security/sensitive-actions";
 
 export type AccessChange = { subject: { kind: "person"; id: string } | { kind: "preset"; id: string; name: string }; text: string };
@@ -53,9 +53,9 @@ export function personChanges(before: OpsPolicy, after: OpsPolicy, userId: strin
   const from = before.assignments[userId];
   const to = after.assignments[userId];
   const lines: string[] = [];
-  const fromPreset = from ? findPreset(before, from.presetId)?.name ?? from.presetId : "Existing ops access";
-  const toPreset = to ? findPreset(after, to.presetId)?.name ?? to.presetId : "Existing ops access";
-  if ((from?.presetId ?? "existing") !== (to?.presetId ?? "existing")) lines.push(`Started from ${toPreset} (was ${fromPreset})`);
+  const fromPreset = from ? findPreset(before, from.presetId)?.name ?? from.presetId : "No access (not set up)";
+  const toPreset = to ? findPreset(after, to.presetId)?.name ?? to.presetId : "No access (not set up)";
+  if ((from?.presetId ?? UNASSIGNED_PRESET_ID) !== (to?.presetId ?? UNASSIGNED_PRESET_ID)) lines.push(`Started from ${toPreset} (was ${fromPreset})`);
   lines.push(...levelChanges(resolveAccessLevels(before, userId), resolveAccessLevels(after, userId)));
   lines.push(...switchChanges(from?.capabilities, to?.capabilities));
   lines.push(...sensitiveChanges(from?.sensitive, to?.sensitive));

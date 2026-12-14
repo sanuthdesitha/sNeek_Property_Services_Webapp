@@ -10,7 +10,7 @@ vi.mock("@/lib/db", () => ({ db: { $transaction: (fn: any) => fn(new Proxy({
   qaReworkTransfer: { count: m.transfers, deleteMany: m.remove },
   qaAssignment: { count: m.qa, deleteMany: m.remove },
   cleanerInvoiceSubmission: { findFirst: m.claim },
-  auditLog: { create: m.audit, deleteMany: m.remove },
+  auditLog: { create: m.audit, deleteMany: m.remove, updateMany: m.remove },
 }, { get: (target: any, key) => target[key] ?? { deleteMany: m.remove } })) } }));
 vi.mock("@/lib/job-tasks/service", () => ({ syncAdminJobTasks: vi.fn(), notifyJobTasksAdded: vi.fn() }));
 vi.mock("@/lib/accountability/rotation", () => ({ applyJobRotationCompletion: vi.fn() }));

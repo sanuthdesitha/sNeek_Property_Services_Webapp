@@ -28,7 +28,7 @@ vi.mock("@/lib/lost-found/guest-link", async (importOriginal) => ({ ...(await im
 vi.mock("@/lib/lost-found/return-requests", async (importOriginal) => ({ ...(await importOriginal<object>()), guestPageView: m.view }));
 vi.mock("@/lib/lost-found/return-decisions", async (importOriginal) => ({ ...(await importOriginal<object>()), approveReturnRequest: m.approve }));
 vi.mock("@/lib/auth/session", () => ({ requireRole: m.requireRole }));
-vi.mock("@/lib/rbac/ops-access", () => ({ getOpsAccess: m.ops, getOpsPolicy: async () => ({ revision: 0, presets: [], assignments: {} }) }));
+vi.mock("@/lib/rbac/ops-access", () => ({ getOpsAccess: m.ops, getOpsPolicy: async () => (await import("../helpers/ops-policy-fixtures")).managersAtManagePolicy() }));
 vi.mock("@/lib/settings", () => ({ getAppSettings: async () => ({ timezone: "Australia/Sydney", companyName: "sNeek", companyPhone: "" }) }));
 vi.mock("@/lib/s3", () => ({ resolveS3: async () => ({ bucket: "b" }), getPresignedDownloadUrl: m.sign, publicUrl: (key: string) => `https://files.invalid/${key}` }));
 vi.mock("@/lib/db", () => ({ db: {} }));

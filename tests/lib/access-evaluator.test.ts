@@ -113,7 +113,8 @@ describe("draft edits", () => {
   });
   it("setting a level back to the saved one is no change", () => {
     const saved = policyWith({});
-    const draft = setPersonLevel(setPersonLevel(saved, "m", "jobs", "off"), "m", "jobs", "manage");
+    // Unassigned since 2026-12-14 means every area off.
+    const draft = setPersonLevel(setPersonLevel(saved, "m", "jobs", "manage"), "m", "jobs", "off");
     expect(changedPeople(draft, saved)).toEqual([]);
     expect(changedPeople(setPersonCapability(saved, "m", "jobs.cancel", false), saved)).toEqual(["m"]);
   });

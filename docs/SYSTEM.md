@@ -4301,7 +4301,23 @@ A review of sign-in, public routes, cross-account access, staff privileges, file
 
 **Outbound fetches.** The iCal sync checks the feed address is public before fetching (http still allowed, redirects still followed — see the review record). `::ffff:7f00:1`-style addresses count as private.
 
+## Security fixes batch 1: money and staff data (2026-12-14)
+
+Owner decisions of 2026-12-14 on the security review. No schema change.
+
+**Operations manager packs.** A manager with no pack assignment now has no access (`UNASSIGNED_PRESET_ID = "restricted"` in `lib/rbac/ops-policy.ts`); it used to be every area at Manage. The access screen shows such a person as "No access" and the built-in "Existing ops access" preset is now named "Manage every area" (same id, same levels). **On deploy, any manager without an assignment loses access until an administrator sets their packs in Settings › Access.** Pack boundaries moved (`opsRequestFeature`): payslips (`/api/admin/finance/payroll/*`) → Payroll; a person's pay rates (`/api/admin/users/[id]/pay`) → Payroll; turning a lead into a client (`/api/admin/leads/[id]/create-client`) → Clients.
+
+**Pay runs.** Changing one payout's status by hand now needs the person's own PIN (password while they have none), verified by `PATCH /api/admin/payroll/runs/[id]`; both pay run screens ask for it. The older `/api/admin/phase4/payruns/[id]` status change is administrators only, with the `payroll.run_status` PIN and an audit entry.
+
+**Bank details.** `GET /api/admin/users` and `GET /api/admin/users/[id]` show full account numbers to administrators only; everyone else sees the last three digits (`lib/accounts/bank-mask.ts`). Editing bank details was already administrator-only.
+
+**History kept.** Deleting a job (and the job deletions in QA reset and the booking-feed sync) detaches its audit rows instead of deleting them. An account that has audit history can no longer be deleted (409 `ACCOUNT_HAS_HISTORY`, "Disable it instead").
+
+**Other.** Copying an operations manager's or administrator's invitation link is for administrators only. A single rate-card price change is administrators only and audited (`UPDATE_RATE_CARD_PRICE`), like the price book. CSV exports that did not already guard against spreadsheet formulas use `lib/utils/csv-cell.ts` (phase 4 pay run, Xero export, stock items, activity, quotes pipeline, suppliers, client invoice Xero CSV, jobs list).
+
 ## Change Log
+
+- **2026-12-14 (Security fixes batch 1: money and staff data):** no schema change. Owner decisions: an unassigned operations manager has no access (was every area at Manage); payslips and pay rates under Payroll, lead to client under Clients; payout status by hand needs the own PIN; older pay-run status change admin + PIN + audit; bank account numbers masked except for administrators; job deletion keeps audit rows, accounts with history cannot be deleted; manager invitation links admin only; rate-card price admin only and audited; formula-safe CSV exports. See "Security fixes batch 1".
 
 - **2026-12-14 (Security review fixes):** no schema change. Owner asked for a security sweep. Fixed: Next 14.2.35 (middleware bypass) and next-auth 4.24.15, image optimiser off; sign-up codes no longer re-enable a disabled account; password change/reset ends other sessions; lockout on the two-step first step; no built-in fallback secrets in production (`NEXTAUTH_SECRET` required); payment gateway credentials and the legacy PIN hash no longer returned; foreign upload keys refused on maintenance and QA routes; maintenance reads narrowed; lifecycle emails, email previews, report signatures and JSON-LD escaped or sandboxed; iCal feed address checked; public upload, rating, quote-note and inbound webhook hardening. Items needing an owner decision are in the review record. See "Security review fixes (2026-12-14)".
 

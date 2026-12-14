@@ -13,7 +13,7 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/auth/session", () => ({ requireRole: m.session }));
 // The live policy behind the shared capability evaluator (lib/rbac/can.ts): no per-person switches.
-vi.mock("@/lib/rbac/ops-access", () => ({ getOpsAccess: m.ops, getOpsPolicy: async () => ({ revision: 0, presets: [], assignments: {} }) }));
+vi.mock("@/lib/rbac/ops-access", () => ({ getOpsAccess: m.ops, getOpsPolicy: async () => (await import("../helpers/ops-policy-fixtures")).managersAtManagePolicy() }));
 vi.mock("@/lib/settings", () => ({ getAppSettings: m.settings }));
 vi.mock("@/lib/notifications/office-sends", async () => {
   const actual = await vi.importActual<typeof import("@/lib/notifications/office-sends")>("@/lib/notifications/office-sends");

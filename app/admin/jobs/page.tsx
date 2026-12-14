@@ -21,6 +21,7 @@ import { MultiSelectDropdown } from "@/components/shared/multi-select-dropdown";
 import { toast } from "@/hooks/use-toast";
 import { JobRow, STATUS_COLORS, STATUS_LABELS } from "./job-row";
 import { BoardCard } from "./board-card";
+import { quotedSpreadsheetCell } from "@/lib/utils/csv-cell";
 
 const TZ = "Australia/Sydney";
 
@@ -931,7 +932,7 @@ export default function JobsPage() {
                   return;
                 }
                 const headers = Object.keys(rows[0]);
-                const csv = [headers.join(","), ...rows.map((r: Record<string, string>) => headers.map((h) => `"${String(r[h]).replace(/"/g, '""')}"`).join(","))].join("\n");
+                const csv = [headers.join(","), ...rows.map((r: Record<string, string>) => headers.map((h) => quotedSpreadsheetCell(String(r[h]))).join(","))].join("\n");
                 const blob = new Blob([csv], { type: "text/csv" });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement("a");
