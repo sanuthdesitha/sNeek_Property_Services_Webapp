@@ -1,30 +1,11 @@
-import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { applyStripeCheckoutPayment, readCheckoutSession } from "@/lib/finance/stripe-checkout-payment";
+import { verifyStripeSignature } from "@/lib/webhooks/stripe-signature";
 
 function getWebhookSecret() {
   return process.env.STRIPE_WEBHOOK_SECRET?.trim() || "";
-}
-
-function safeEqual(left: string, right: string) {
-  const leftBuffer = Buffer.from(left);
-  const rightBuffer = Buffer.from(right);
-  if (leftBuffer.length !== rightBuffer.length) return false;
-  return crypto.timingSafeEqual(leftBuffer, rightBuffer);
-}
-
-function verifyStripeSignature(signatureHeader: string, body: string, secret: string) {
-  const parts = signatureHeader.split(",").map((part) => part.trim());
-  const timestamp = parts.find((part) => part.startsWith("t="))?.slice(2);
-  const signature = parts.find((part) => part.startsWith("v1="))?.slice(3);
-  if (!timestamp || !signature) return false;
-  const expected = crypto
-    .createHmac("sha256", secret)
-    .update(`${timestamp}.${body}`)
-    .digest("hex");
-  return safeEqual(expected, signature);
 }
 
 export const dynamic = "force-dynamic";
@@ -52,7 +33,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ received: true });
   } catch (error: any) {
-    return NextResponse.json({ error: error?.message ?? "Webhook failed." }, { status: 400 });
+    logger.warn({ err: error }, "[stripe-webhook] failed");
+    return NextResponse.json({ error: "Webhook failed." }, { status: 400 });
   }
 }
 

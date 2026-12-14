@@ -12,8 +12,10 @@ import {
   parseRequestedAddOns,
   resolveRequestedAddOnEntries,
 } from "@/lib/quotes/requested-addons";
+import { limitPublicRequest } from "@/lib/security/public-rate-limit";
 import {
   appendNoteLinePreservingMeta,
+  canRequestAddOns,
   findQuoteByToken,
   resolveRequestedAddOns,
 } from "../../_lib";
@@ -43,9 +45,17 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
       return NextResponse.json({ error: "Pick at least one add-on to request." }, { status: 400 });
     }
 
+    const limited = await limitPublicRequest(req, "quoteAddon", params.token.slice(0, 24));
+    if (limited) return limited;
+
     const quote = await findQuoteByToken(params.token);
     if (!quote) {
       return NextResponse.json({ error: "Quote not found." }, { status: 404 });
+    }
+    // Security review 2026-12-14: only an open quote (sent and not past its
+    // date) or an accepted one takes add-on requests.
+    if (!canRequestAddOns(quote)) {
+      return NextResponse.json({ error: "This quote can no longer take add-on requests. Please contact us." }, { status: 409 });
     }
 
     const recipient = quote.client?.name ?? quote.lead?.name ?? "Client";

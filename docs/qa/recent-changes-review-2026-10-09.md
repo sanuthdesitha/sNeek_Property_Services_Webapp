@@ -3074,3 +3074,19 @@ Migration `20261203120000_video_compression` (additive). SYSTEM.md › A6 "Video
   - Sign-out requested from another site: 200 "Sign out?" page, still signed in.
   - Test-only noise, not product faults: the localhost-only service-worker reset in `app/providers.tsx` reloads a fresh browser once, and blocking the service worker in the test browser raises a `waiting` error from the worker registration script.
 - **Not checked:** database test suites; passkeys with a real authenticator; email delivery of codes (no `RESEND_API_KEY` locally, so the code email was skipped and the page said so); production. **Deploy notes:** set `TRUSTED_PROXY_HOPS` if more than one proxy sits in front of the app (default 1); `ENCRYPTION_KEY` is needed for authenticator secrets to be stored encrypted; changing `NEXTAUTH_SECRET` invalidates outstanding invitation links; the account-wide lockout (40 tries in 15 minutes) can be triggered by someone guessing, so office staff may need to wait it out.
+
+## Security fixes batch 3: public pages (2026-12-14)
+
+- **Request:** batch 3 of the approved security fixes. Owner decisions: new registrations wait for office approval; rating links expire after 30 days. The rest fixes the open public-page findings.
+- **Changes:** see "Security fixes batch 3: public pages" in `docs/SYSTEM.md`. No schema change.
+- **Tests:**
+  - New: `tests/lib/security-review-batch3.test.ts` (10) and `tests/api/security-review-batch3-routes.test.ts` (8: approval wait, welcome once on switch-on, sign-in help, shared limits and fallback, add-on refusal, single-use legacy Resend signature, fixed code-resend error).
+  - Changed: admin user guards (approval on switch-on), the December security review test (rating link status), the notification catalog (welcome producer), and the lost-and-found DB suite (acknowledgement only to a known contact; event lookup ordered).
+- **Full runs:** `tsc --noEmit` clean; non-DB vitest 1235 files passed, 1 skipped (13,011 tests); DB suites `lost-found-returns` and `quote-autosave-internal-notes` passed on a disposable database; production build passed.
+- **Checked on the built app (local, disposable database), Chromium:**
+  - Register at 390px and 1280px, light and dark, with a local stand-in for the email service: the code confirms the email and the page ends on "Waiting for approval"; the account stays switched off with its waiting mark. Signing in at 390 light says the registration is waiting for office approval. No sideways overflow.
+  - Found and fixed while checking: without an email key, registration showed the provider's internal reason ("RESEND_API_KEY is not configured"). It now shows "We could not send the confirmation email. Please try again later." (checked at 390 light and 1280 dark) and the code resend has its own fixed sentence.
+  - Public quote at 390 light: add-on section shown while sent, hidden once declined; the add-on API answered 200 then 409.
+  - Rating page at 390 light and dark: a fresh link opens the form (API 200); a link issued 31 days ago shows the expired notice (API 410).
+  - Test-only noise as in batch 2 (service-worker `waiting` error with the worker blocked).
+- **Not checked:** real email delivery; the administrator switch-on through the People screen in a browser (covered by the route test); the Stripe and Resend webhooks against the real providers; production. **Deploy notes:** new registrations now need an administrator to switch them on in People; set `GOOGLE_MAPS_BROWSER_KEY` restricted to the site address, otherwise the existing key is still sent to browsers.

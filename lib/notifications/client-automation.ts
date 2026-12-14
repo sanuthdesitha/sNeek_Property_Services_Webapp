@@ -6,6 +6,7 @@ import { sendSmsDetailed } from "@/lib/notifications/sms";
 import { NotificationChannel, NotificationStatus, Role } from "@prisma/client";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
 import { renderAutomationTemplate, type AutomationValue } from "@/lib/messages/template-variables";
+import { newFeedbackToken } from "@/lib/public-site/feedback-token";
 
 const REVIEW_THROTTLE_MS = 3 * 24 * 60 * 60 * 1000;
 const DATABASE_URL = process.env.DATABASE_URL?.trim() || "";
@@ -104,7 +105,7 @@ async function ensureFeedbackRecord(jobId: string, clientId: string) {
   const tokenExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
   return db.jobFeedback.upsert({
     where: { jobId },
-    create: { jobId, clientId, tokenExpiresAt },
+    create: { jobId, clientId, token: newFeedbackToken(), tokenExpiresAt },
     update: { tokenExpiresAt },
   });
 }

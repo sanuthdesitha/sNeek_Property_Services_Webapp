@@ -14,7 +14,7 @@ import {
   requiredNameSchema,
 } from "@/lib/validations/common";
 import { getValidationErrorMessage } from "@/lib/validations/errors";
-import { rateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { limitPublicRequest } from "@/lib/security/public-rate-limit";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
 
 const contactSchema = z.object({
@@ -43,11 +43,8 @@ export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
   try {
-    const ip = getClientIp(req);
-    const { ok } = rateLimit(`contact:${ip}`, { limit: 5, windowMs: 10 * 60 * 1000 });
-    if (!ok) {
-      return NextResponse.json({ error: "Too many requests. Please try again shortly." }, { status: 429 });
-    }
+    const limited = await limitPublicRequest(req, "contact");
+    if (limited) return limited;
 
     const body = contactSchema.parse(await req.json());
     const settings = await getAppSettings();

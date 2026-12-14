@@ -7,6 +7,7 @@ import { sendEmailDetailed } from "@/lib/notifications/email";
 import { recordQuoteEvent } from "@/lib/quotes/events";
 import { findQuoteByToken, isQuoteExpired } from "../../_lib";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
+import { limitPublicRequest } from "@/lib/security/public-rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,8 @@ function escapeHtml(value: unknown) {
  */
 export async function POST(req: NextRequest, { params }: { params: { token: string } }) {
   try {
+    const limited = await limitPublicRequest(req, "quoteRespond", params.token.slice(0, 24));
+    if (limited) return limited;
     const body = await req.json().catch(() => ({}));
     const decision = body?.decision === "ACCEPT" || body?.decision === "DECLINE" ? body.decision : null;
     const note =

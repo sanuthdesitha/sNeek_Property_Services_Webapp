@@ -26,6 +26,7 @@ import { ExternalMessageError, isValidExternalAddress, sendExternalRecipientMess
 import { getJobReference } from "@/lib/jobs/job-number";
 import { resolveClientNoticeTarget } from "./client-notice";
 import { buildGuestItemEmail } from "./guest-email";
+import { isKnownGuestEmail, isKnownGuestPhone, knownGuestContacts } from "./known-guest-contacts";
 import { GUEST_SMS_MAX_CHARS } from "./message";
 import { describeRequestChoice, fillAcknowledgementBody, fillTemplate, guestFirstName, type ReturnMethod } from "./return-rules";
 import { loadStayDetailsForItem } from "./stay-details-server";
@@ -187,19 +188,46 @@ export async function acknowledgementText(settings: LostFoundSettings, input: { 
  * Sends the acknowledgement (email when the guest gave one, else SMS) and puts
  * the exact text and the answer on the timeline. Switched off in Settings:
  * nothing is sent and nothing is recorded as sent.
+ *
+ * Only to an email or phone the item already holds (its guest details or the
+ * linked booking): whoever holds the link cannot make the company message an
+ * address they typed (security review 2026-12-14). Otherwise the office sees
+ * the request and the reason, and replies itself.
  */
 export async function sendGuestAcknowledgement(input: {
   settings: LostFoundSettings;
-  item: { id: string; itemName: string; jobId: string | null; photos: Prisma.JsonValue };
+  item: { id: string; itemName: string; jobId: string | null; photos: Prisma.JsonValue; guestEmail: string | null; guestContact: string | null; reservationId: string | null };
   request: { id: string; version: number; contactName: string; contactEmail: string | null; contactPhone: string | null; method: ReturnMethod; requestedDate: string | null; proposedTime: string | null; otherDetails: string | null };
   link: { id: string; createdById: string; token: string; url: string };
 }): Promise<AckRecord | null> {
   if (!input.settings.acknowledgement.enabled) return null;
-  const transport: "EMAIL" | "SMS" | null = isValidExternalAddress("EMAIL", input.request.contactEmail) ? "EMAIL" : isValidExternalAddress("SMS", input.request.contactPhone) ? "SMS" : null;
+  const reservation = input.item.reservationId
+    ? await db.reservation.findUnique({ where: { id: input.item.reservationId }, select: { guestEmail: true, guestPhone: true } }).catch(() => null)
+    : null;
+  const known = knownGuestContacts({
+    guestEmail: input.item.guestEmail,
+    guestContact: input.item.guestContact,
+    reservationEmail: reservation?.guestEmail ?? null,
+    reservationPhone: reservation?.guestPhone ?? null,
+  });
+  const emailUsable = isValidExternalAddress("EMAIL", input.request.contactEmail);
+  const phoneUsable = isValidExternalAddress("SMS", input.request.contactPhone);
+  const transport: "EMAIL" | "SMS" | null = emailUsable && isKnownGuestEmail(known, input.request.contactEmail)
+    ? "EMAIL"
+    : phoneUsable && isKnownGuestPhone(known, input.request.contactPhone) ? "SMS" : null;
+  const unknownContact = !transport && (emailUsable || phoneUsable);
   const { subject, body } = await acknowledgementText(input.settings, { itemId: input.item.id, guestName: input.request.contactName, itemName: input.item.itemName, method: input.request.method, requestedDate: input.request.requestedDate, proposedTime: input.request.proposedTime, otherDetails: input.request.otherDetails, link: input.link.url, transport });
   let record: AckRecord;
   if (!transport) {
-    record = { sent: false, transport: null, subject, body, note: "Acknowledgement not sent: the guest gave no usable email or phone." };
+    record = {
+      sent: false,
+      transport: null,
+      subject,
+      body,
+      note: unknownContact
+        ? "Acknowledgement not sent: the email or phone given does not match the guest details on this item or its booking. Check who asked before replying."
+        : "Acknowledgement not sent: the guest gave no usable email or phone.",
+    };
   } else {
     try {
       const hasPhoto = Array.isArray(input.item.photos) && input.item.photos.length > 0;
