@@ -3,6 +3,7 @@ import { Role, GatewayStatus } from "@prisma/client";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { GATEWAY_PUBLIC_SELECT, toPublicGateway } from "@/lib/payments/gateway-public";
 import { routeSecurityRefusal, securityFromBody } from "@/lib/security/route-verification";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
@@ -21,9 +22,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const gateway = await db.paymentGateway.update({
       where: { id: params.id },
       data: body as any,
+      select: GATEWAY_PUBLIC_SELECT,
     });
 
-    return NextResponse.json(gateway);
+    return NextResponse.json(toPublicGateway(gateway));
   } catch (err: any) {
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message ?? "Could not update gateway." }, { status });

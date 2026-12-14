@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { authenticator } from "otplib";
 import { db } from "@/lib/db";
 import { generateOtpCode, hashOtp, otpExpiresAt } from "@/lib/auth/otp";
+import { requireServerSecret } from "@/lib/security/server-secret";
 
 /**
  * Two-factor authentication primitives — TOTP (authenticator app) + email
@@ -20,7 +21,7 @@ export const TWO_FA_OK_COOKIE = "sneek_2fa_ok";
 export const TRUSTED_DEVICE_COOKIE = "sneek_td";
 
 function secret(): string {
-  return process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET || "dev-secret";
+  return requireServerSecret([process.env.NEXTAUTH_SECRET, process.env.AUTH_SECRET], "dev-secret", "Two-step sign-in");
 }
 
 function sha256(value: string): string {

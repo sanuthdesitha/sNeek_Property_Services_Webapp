@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { requireSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { upsertAuthUserState } from "@/lib/auth/account-state";
+import { endSessionsAfterPasswordChange } from "@/lib/auth/sign-in-records";
 
 const schema = z.object({
   currentPassword: z.string().min(1),
@@ -34,16 +35,19 @@ export async function POST(req: NextRequest) {
     }
 
     const newHash = await bcrypt.hash(newPassword, 10);
-    await db.user.update({
-      where: { id: user.id },
-      data: { passwordHash: newHash },
+    // The new password signs out every other browser and removes "remember
+    // this device" tokens, so a device the person is locking out stops
+    // working. This browser stays signed in. (Passkeys are a deliberate second
+    // factor the person set up, so they are left in place.)
+    await db.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash: newHash } });
+      await endSessionsAfterPasswordChange(tx, {
+        userId: user.id,
+        keepSignInId: session.signInId ?? null,
+        revokedById: user.id,
+      });
     });
     await upsertAuthUserState(user.id, { requiresPasswordReset: false });
-
-    // Revoke all "remember this device" 2FA tokens so a device the user is
-    // trying to lock out can no longer skip 2FA. (Passkeys are a deliberate
-    // second factor the user set up, so they're intentionally left in place.)
-    await db.trustedDevice.deleteMany({ where: { userId: user.id } });
     await db.auditLog.create({ data: { userId: user.id, action: "OWN_PASSWORD_CHANGED", entity: "User", entityId: user.id } });
 
     return NextResponse.json({ ok: true });

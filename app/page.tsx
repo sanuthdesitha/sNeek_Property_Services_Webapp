@@ -1,3 +1,4 @@
+import { jsonLdScript } from "@/lib/utils/json-ld";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import type { Metadata } from "next";
@@ -93,7 +94,7 @@ export default async function HomePage() {
       <>
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(localBusinessJsonLd) }}
+          dangerouslySetInnerHTML={{ __html: jsonLdScript(localBusinessJsonLd) }}
         />
         <PublicThemeProvider>
           {/* Lenis smooth scroll + the public theme/serif scope, mirroring the

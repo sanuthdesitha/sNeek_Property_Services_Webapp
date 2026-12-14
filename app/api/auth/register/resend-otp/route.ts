@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { issueSignupOtp } from "@/lib/auth/registration-otp";
+import { readSignupCodeUse, SIGNUP_NOT_PENDING_MESSAGE } from "@/lib/auth/signup-pending";
 
 const resendOtpSchema = z.object({
   email: z.string().trim().email(),
@@ -21,6 +22,10 @@ export async function POST(req: NextRequest) {
     }
     if (user.emailVerified && user.isActive) {
       return NextResponse.json({ error: "Account is already verified." }, { status: 400 });
+    }
+    // A disabled account that is not a fresh registration gets no code.
+    if ((await readSignupCodeUse(user)) === "REFUSE") {
+      return NextResponse.json({ error: SIGNUP_NOT_PENDING_MESSAGE }, { status: 403 });
     }
 
     const sent = await issueSignupOtp(email, { enforceCooldown: true });

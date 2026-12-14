@@ -1,9 +1,10 @@
 import { createHash, randomInt } from "crypto";
+import { requireServerSecret } from "@/lib/security/server-secret";
 
 const OTP_MINUTES = 10;
 
 function otpSecret() {
-  return process.env.NEXTAUTH_SECRET || "dev-secret";
+  return requireServerSecret([process.env.NEXTAUTH_SECRET], "dev-secret", "Sign-up codes");
 }
 
 export function generateOtpCode(): string {

@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { verifyAuthenticationResponse } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture } from "@simplewebauthn/types";
 import { db } from "@/lib/db";
+import { requireServerSecret } from "@/lib/security/server-secret";
 
 /**
  * Shared WebAuthn (passkey / platform biometric) helpers.
@@ -64,13 +65,8 @@ export function getRelyingParty(headers: HeaderLike | Record<string, any>): {
 }
 
 function getSigningKey(): string {
-  return (
-    process.env.NEXTAUTH_SECRET?.trim() ||
-    process.env.AUTH_SECRET?.trim() ||
-    // Last-resort fallback so we never throw at import time; real deployments
-    // always set NEXTAUTH_SECRET (it is required for sessions anyway).
-    "sneek-webauthn-dev-secret"
-  );
+  // Read when a request is handled, so nothing throws while the module loads.
+  return requireServerSecret([process.env.NEXTAUTH_SECRET, process.env.AUTH_SECRET], "sneek-webauthn-dev-secret", "Passkey sign-in");
 }
 
 /**

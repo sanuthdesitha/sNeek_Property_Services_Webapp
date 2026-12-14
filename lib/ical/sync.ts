@@ -1,3 +1,4 @@
+import { assertSafePublicUrl } from "@/lib/security/ssrf";
 import { mobilePendingMarker } from "@/lib/notifications/mobile-outbox-marker";
 import ICAL from "ical.js";
 import { incomingStayDates, nextIncomingStay } from "./stay-dates";
@@ -1207,6 +1208,11 @@ export async function syncPropertyIcal(
     let res: Response;
     let text = "";
     try {
+      // The address is saved by the office or by a client's onboarding link.
+      // It must be a public host: a private or loopback address would let the
+      // sync be used to probe the server's own network (security review
+      // 2026-12-14).
+      await assertSafePublicUrl(integration.icalUrl, { allowHttp: true });
       res = await fetch(integration.icalUrl, {
         headers,
         cache: "no-store",
