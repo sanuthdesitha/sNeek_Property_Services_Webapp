@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { hashPassword, PASSWORD_MIN_MESSAGE } from "@/lib/auth/password-policy";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { requireSession } from "@/lib/auth/session";
@@ -8,7 +9,7 @@ import { endSessionsAfterPasswordChange } from "@/lib/auth/sign-in-records";
 
 const schema = z.object({
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(8),
+  newPassword: z.string().min(10),
 });
 
 export async function POST(req: NextRequest) {
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Current password is incorrect." }, { status: 400 });
     }
 
-    const newHash = await bcrypt.hash(newPassword, 10);
+    const newHash = await hashPassword(newPassword);
     // The new password signs out every other browser and removes "remember
     // this device" tokens, so a device the person is locking out stops
     // working. This browser stays signed in. (Passkeys are a deliberate second
@@ -51,8 +52,12 @@ export async function POST(req: NextRequest) {
     await db.auditLog.create({ data: { userId: user.id, action: "OWN_PASSWORD_CHANGED", entity: "User", entityId: user.id } });
 
     return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
-    return NextResponse.json({ error: err.message }, { status });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "";
+    if (message === "UNAUTHORIZED") return NextResponse.json({ error: "Sign in again." }, { status: 401 });
+    if (message === "FORBIDDEN") return NextResponse.json({ error: "Not allowed." }, { status: 403 });
+    if (err instanceof z.ZodError) return NextResponse.json({ error: PASSWORD_MIN_MESSAGE }, { status: 400 });
+    // Fixed wording: internal error text is never sent back (security review 2026-12-14).
+    return NextResponse.json({ error: "Your password could not be changed. Try again." }, { status: 400 });
   }
 }

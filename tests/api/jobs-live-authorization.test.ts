@@ -25,6 +25,8 @@ vi.mock("next/headers", () => ({
       "x-sneek-request-method": "GET",
     }),
 }));
+// No one here must change their password; the manager policy is the only settings read under test.
+vi.mock("@/lib/auth/account-state", () => ({ getAuthUserState: async () => null }));
 vi.mock("@/lib/db", () => ({
   db: {
     user: { findUnique: m.user },

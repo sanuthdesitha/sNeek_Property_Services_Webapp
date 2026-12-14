@@ -346,7 +346,7 @@ describe.skipIf(!url)("social post generator (database)", () => {
     const results = await publishGroup({ groupId, networks: ["FACEBOOK", "INSTAGRAM", "GOOGLE_BUSINESS"], actorId: ids.admin, trigger: "CLICK" }, { http: metaStub().http, publicBase: PUBLIC });
     const audits = await m.client.auditLog.findMany({ where: { userId: ids.admin, action: { startsWith: "SOCIAL_" } } });
     const text = JSON.stringify([await listAccounts(), results, audits]);
-    expect(text).not.toMatch(/PAGE-TOKEN-SECRET|USER-TOKEN-SECRET|enc:v1:/);
+    expect(text).not.toMatch(/PAGE-TOKEN-SECRET|USER-TOKEN-SECRET|enc:v[12]:/);
   });
 
   it("a planned post is sent at its time after the checks run again; a lost right or a late run is refused with the reason", async () => {

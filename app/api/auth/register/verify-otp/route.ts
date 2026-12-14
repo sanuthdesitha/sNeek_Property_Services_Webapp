@@ -113,7 +113,9 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 400 });
+  } catch (err: unknown) {
+    if (err instanceof z.ZodError) return NextResponse.json({ error: "Enter your email and the 6-digit code." }, { status: 400 });
+    // Fixed wording: internal error text is never sent back (security review 2026-12-14).
+    return NextResponse.json({ error: "The code could not be checked. Try again." }, { status: 400 });
   }
 }

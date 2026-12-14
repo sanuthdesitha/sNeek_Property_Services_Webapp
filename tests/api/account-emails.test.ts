@@ -32,6 +32,7 @@ vi.mock("@/lib/auth/invitations", () => ({
   createUserInvitation: m.createInvitation,
   sendInvitationEmail: m.sendInvitation,
   buildInvitationUrl: (token: string) => `https://app.invalid/accept-invite/${token}`,
+  invitationLinkToken: (stored: string) => stored,
 }));
 vi.mock("@/lib/auth/recovery", () => ({ issueRecoveryToken: m.issueToken, appBaseUrl: () => "https://app.invalid", RECOVERY_TTL_MINUTES: 30 }));
 vi.mock("@/lib/notifications/email", () => ({ sendEmailDetailed: m.sendEmail }));

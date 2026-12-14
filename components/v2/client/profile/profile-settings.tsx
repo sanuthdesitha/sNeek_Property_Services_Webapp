@@ -413,8 +413,8 @@ function PasswordCard() {
   async function submit() {
     setError(null);
     setDone(false);
-    if (next.length < 8) {
-      setError("New password must be at least 8 characters.");
+    if (next.length < 10) {
+      setError("New password must be at least 10 characters.");
       return;
     }
     if (next !== confirm) {
@@ -448,7 +448,7 @@ function PasswordCard() {
         <EField label="Current password">
           <EInput type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
         </EField>
-        <EField label="New password" hint="At least 8 characters.">
+        <EField label="New password" hint="At least 10 characters.">
           <EInput type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
         </EField>
         <EField label="Confirm new password">

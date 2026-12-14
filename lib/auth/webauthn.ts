@@ -4,6 +4,7 @@ import { verifyAuthenticationResponse } from "@simplewebauthn/server";
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture } from "@simplewebauthn/types";
 import { db } from "@/lib/db";
 import { requireServerSecret } from "@/lib/security/server-secret";
+import { sharedRateLimit } from "@/lib/security/shared-rate-limit";
 
 /**
  * Shared WebAuthn (passkey / platform biometric) helpers.
@@ -44,14 +45,40 @@ function firstValue(headerValue: string): string {
   return headerValue.split(",")[0]?.trim() ?? "";
 }
 
-/**
- * Derive the relying-party identity from the inbound request headers.
- * Works behind proxies (x-forwarded-*) and on bare localhost.
- */
-export function getRelyingParty(headers: HeaderLike | Record<string, any>): {
+function configuredSiteUrl(): URL | null {
+  const candidates = [process.env.APP_BASE_URL, process.env.APP_URL, process.env.NEXT_PUBLIC_APP_URL, process.env.NEXTAUTH_URL];
+  for (const candidate of candidates) {
+    const value = candidate?.trim();
+    if (!value) continue;
+    try {
+      return new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `https://${value}`);
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function isLocalHostname(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "0.0.0.0" || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname);
+}
+
+export type RelyingParty = {
   rpID: string;
+  /** The origin the request arrived on (used for cookie flags). */
   origin: string;
-} {
+  /** Origins a passkey response may come from. */
+  allowedOrigins: string[];
+};
+
+/**
+ * The relying-party identity. On a deployed site it comes from the configured
+ * site address (APP_BASE_URL / APP_URL / NEXT_PUBLIC_APP_URL / NEXTAUTH_URL),
+ * not from request headers (security review 2026-12-14); a sub-domain of it
+ * is also accepted. Without a configured public address (local development)
+ * it is derived from the request headers as before.
+ */
+export function getRelyingParty(headers: HeaderLike | Record<string, any>): RelyingParty {
   const forwardedProto = firstValue(readHeader(headers, "x-forwarded-proto"));
   const forwardedHost = firstValue(readHeader(headers, "x-forwarded-host"));
   const rawHost = forwardedHost || firstValue(readHeader(headers, "host"));
@@ -61,7 +88,23 @@ export function getRelyingParty(headers: HeaderLike | Record<string, any>): {
   const hostname = rawHost.replace(/:\d+$/, "").trim() || "localhost";
   const origin = rawHost ? `${protocol}://${rawHost}` : `${protocol}://${hostname}`;
 
-  return { rpID: hostname, origin };
+  const site = configuredSiteUrl();
+  if (site && !isLocalHostname(site.hostname)) {
+    const rpID = site.hostname;
+    const sameSite = hostname === rpID || hostname.endsWith(`.${rpID}`);
+    const allowedOrigins = sameSite && origin !== site.origin ? [site.origin, origin] : [site.origin];
+    return { rpID, origin, allowedOrigins };
+  }
+  return { rpID: hostname, origin, allowedOrigins: [origin] };
+}
+
+const usedChallengeWindowMs = 10 * 60_000;
+
+/** A passkey challenge is accepted once, across every app replica. */
+async function claimChallenge(challenge: string): Promise<boolean> {
+  const digest = crypto.createHash("sha256").update(challenge).digest("hex");
+  const use = await sharedRateLimit(`passkey-challenge:${digest}`, { limit: 1, windowMs: usedChallengeWindowMs });
+  return use.ok;
 }
 
 function getSigningKey(): string {
@@ -198,7 +241,7 @@ export type WebAuthnVerifiedUser = {
 export async function verifyAssertionAndGetUser(params: {
   response: AuthenticationResponseJSON;
   expectedChallenge: string;
-  expectedOrigin: string;
+  expectedOrigin: string | string[];
   expectedRPID: string;
 }): Promise<WebAuthnVerifiedUser | null> {
   const { response, expectedChallenge, expectedOrigin, expectedRPID } = params;
@@ -224,7 +267,8 @@ export async function verifyAssertionAndGetUser(params: {
       expectedChallenge,
       expectedOrigin,
       expectedRPID,
-      requireUserVerification: false,
+      // The device must check the person (fingerprint, face or device PIN).
+      requireUserVerification: true,
       authenticator: {
         credentialID: new Uint8Array(Buffer.from(stored.credentialId, "base64url")),
         credentialPublicKey: new Uint8Array(Buffer.from(stored.publicKey, "base64url")),
@@ -237,6 +281,8 @@ export async function verifyAssertionAndGetUser(params: {
   }
 
   if (!verification.verified) return null;
+  // Single use: the same signed challenge cannot sign in twice.
+  if (!(await claimChallenge(expectedChallenge))) return null;
 
   const newCounter = verification.authenticationInfo.newCounter;
   await db.webAuthnCredential.update({

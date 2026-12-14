@@ -236,7 +236,7 @@ describe.skipIf(!url)("onboarding workspace (explicit local DB)", () => {
     if (resolved.state !== "open") return;
     const page = await clientLinkPageView(resolved);
     const text = JSON.stringify(page);
-    for (const secret of ["5150", "7788", "1234", "999.5", "CleanCo", "margin notes", "enc:v1", "pw", "Gate code"]) expect(text).not.toContain(secret);
+    for (const secret of ["5150", "7788", "1234", "999.5", "CleanCo", "margin notes", "enc:v1", "enc:v2", "pw", "Gate code"]) expect(text).not.toContain(secret);
     expect(page.sections.map((section) => section.key)).toEqual(["access", "rules", "linen"]);
     expect(page.access).toEqual({ officeEntryCount: 3, entries: [] });
     expect(page.photos).toBeUndefined();
@@ -245,7 +245,7 @@ describe.skipIf(!url)("onboarding workspace (explicit local DB)", () => {
     const afterClient = await m.client.propertyOnboardingSurvey.findUnique({ where: { id: survey.id } });
     const clientEntry = afterClient.workspace.access.find((entry: any) => entry.id === "c-abc");
     expect(clientEntry.source).toBe("CLIENT_SUBMITTED");
-    expect(clientEntry.codeCipher.startsWith("enc:v1:")).toBe(true);
+    expect(clientEntry.codeCipher.startsWith("enc:v2:")).toBe(true);
     expect(JSON.stringify(afterClient.workspace)).not.toContain("2468");
     expect(decryptSecret(clientEntry.codeCipher)).toBe("2468");
     expect(afterClient.workspace.access.find((entry: any) => entry.id === "office-1").codeCipher).toBeTruthy();

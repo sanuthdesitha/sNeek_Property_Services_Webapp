@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import { startOwnEmailChange } from "@/lib/accounts/own-email-change";
 import { Role } from "@prisma/client";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
@@ -113,6 +115,8 @@ export async function PATCH(req: NextRequest) {
     const legacyInput: Record<string, unknown> = {};
     const extendedInput: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(rawBody ?? {})) {
+      // The password only authorises an email change; it is never a profile field.
+      if (k === "currentPassword") continue;
       if (LEGACY_FIELDS.has(k)) legacyInput[k] = v;
       else extendedInput[k] = v;
     }
@@ -131,6 +135,7 @@ export async function PATCH(req: NextRequest) {
         phone: true,
         image: true,
         profileEditingEnabled: true,
+        passwordHash: true,
       },
     });
     if (!current) {
@@ -148,6 +153,7 @@ export async function PATCH(req: NextRequest) {
 
     const policy = await getProfilePolicyForUser(current.id, current.role as Role);
     const data: Record<string, unknown> = {};
+    let emailChangeTo: string | null = null;
     const currentName = (current.name ?? "").trim();
     const currentPhone = (current.phone ?? "").trim();
     const currentEmail = current.email.trim().toLowerCase();
@@ -180,16 +186,24 @@ export async function PATCH(req: NextRequest) {
         }
       } else {
         if (normalizedEmail !== currentEmail) {
+          // Security review 2026-12-14: a new sign-in email needs the current
+          // password and a code sent to the new address. The account keeps the
+          // old address until the code is confirmed (/api/me/email-change).
+          if (session.impersonation) {
+            return NextResponse.json({ error: "Stop testing as someone else to change your own email.", code: "ACTUAL_ACTOR_REQUIRED" }, { status: 403 });
+          }
+          if (current.passwordHash) {
+            const password = typeof rawBody?.currentPassword === "string" ? rawBody.currentPassword : "";
+            if (!password || !(await bcrypt.compare(password, current.passwordHash))) {
+              return NextResponse.json({ error: password ? "Incorrect password." : "Enter your password to change your email.", code: "PASSWORD_REQUIRED" }, { status: 403 });
+            }
+          }
           const existing = await db.user.findUnique({ where: { email: normalizedEmail }, select: { id: true } });
           if (existing && existing.id !== current.id) {
             return NextResponse.json({ error: "Email is already in use." }, { status: 409 });
           }
+          emailChangeTo = normalizedEmail;
         }
-        data.email = normalizedEmail;
-        // A self-entered address has not been confirmed by anyone. Access that
-        // is granted by email (client approval requests) requires a verified
-        // address, so a changed one starts unverified.
-        if (normalizedEmail !== currentEmail) data.emailVerified = null;
       }
     }
 
@@ -209,17 +223,23 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    if (Object.keys(data).length === 0) {
+    if (Object.keys(data).length === 0 && !emailChangeTo) {
       return NextResponse.json({ error: "No changes submitted." }, { status: 400 });
     }
 
-    const updated = await db.user.update({
-      where: { id: current.id },
-      data: data as any,
-      select: { id: true, name: true, email: true, phone: true, role: true, image: true },
-    });
+    const updated = Object.keys(data).length
+      ? await db.user.update({
+          where: { id: current.id },
+          data: data as any,
+          select: { id: true, name: true, email: true, phone: true, role: true, image: true },
+        })
+      : await db.user.findUniqueOrThrow({
+          where: { id: current.id },
+          select: { id: true, name: true, email: true, phone: true, role: true, image: true },
+        });
 
-    return NextResponse.json(updated);
+    const emailChange = emailChangeTo ? await startOwnEmailChange(current.id, emailChangeTo) : null;
+    return NextResponse.json({ ...updated, emailChange });
   } catch (err: any) {
     const status = err.message === "UNAUTHORIZED" ? 401 : 400;
     return NextResponse.json({ error: getValidationErrorMessage(err, "Could not update profile.") }, { status });

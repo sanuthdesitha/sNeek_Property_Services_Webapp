@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
 
     const options = await generateAuthenticationOptions({
       rpID,
-      userVerification: "preferred",
+      userVerification: "required",
       allowCredentials,
     });
 
@@ -56,9 +56,9 @@ export async function POST(req: NextRequest) {
       challengeCookieOptions(origin)
     );
     return res;
-  } catch (err: any) {
+  } catch {
     return NextResponse.json(
-      { error: err?.message ?? "Could not start biometric sign in." },
+      { error: "Could not start biometric sign in." },
       { status: 400 }
     );
   }

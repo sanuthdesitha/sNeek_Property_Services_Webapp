@@ -1,7 +1,7 @@
 import "server-only";
 import type { Session } from "next-auth";
 import { db } from "@/lib/db";
-import { buildInvitationUrl, createUserInvitation, sendInvitationEmail } from "@/lib/auth/invitations";
+import { buildInvitationUrl, createUserInvitation, invitationLinkToken, sendInvitationEmail } from "@/lib/auth/invitations";
 import { issueRecoveryToken } from "@/lib/auth/recovery";
 import { passwordResetEmail, passwordResetLink } from "@/lib/auth/password-reset-email";
 import { issueSignupOtp } from "@/lib/auth/registration-otp";
@@ -147,7 +147,7 @@ export async function copyInvitationLink(actor: AccountEmailActor, userId: strin
   if (invitation?.revokedAt) throw new AccountEmailError(409, "The invitation was withdrawn. Resend the invitation to issue a new link.");
   if (!invitation || invitation.expiresAt.getTime() <= now.getTime()) throw new AccountEmailError(409, "The invitation has expired. Resend the invitation to get a new link.");
   await db.auditLog.create({ data: { userId: actor.id, action: "ACCOUNT_INVITATION_LINK_COPIED", entity: "User", entityId: target.id, after: { actorRole: actor.role, expiresAt: invitation.expiresAt.toISOString() } } });
-  return { link: buildInvitationUrl(invitation.token), expiresAt: invitation.expiresAt.toISOString() };
+  return { link: buildInvitationUrl(invitationLinkToken(invitation.token)), expiresAt: invitation.expiresAt.toISOString() };
 }
 
 export type AccountEmailHistoryEntry = {

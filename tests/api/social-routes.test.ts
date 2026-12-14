@@ -109,7 +109,7 @@ describe("connecting", () => {
     m.metaApp.mockResolvedValue({ appId: "123456", hasSecret: true, updatedAt: null });
     const response = await accountsRoute(new NextRequest("https://app.example.test/api/admin/marketing/social/accounts"));
     const text = JSON.stringify(await response.json());
-    expect(text).not.toMatch(/Ciphertext|enc:v1|appSecret"/);
+    expect(text).not.toMatch(/Ciphertext|enc:v[12]|appSecret"/);
     expect(text).toContain("\"hasSecret\":true");
   });
 });

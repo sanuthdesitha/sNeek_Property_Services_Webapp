@@ -159,7 +159,9 @@ export function TwoStepCard({ timeZone, readOnlyReason, prompted }: { timeZone: 
     setMessage(null);
     try {
       const method: Method = setup.phase === "totp" ? "TOTP" : "EMAIL";
-      const res = await fetch("/api/auth/2fa/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ method, code: code.trim() }) });
+      // Switching while two-step is on asks for the password too (security review 2026-12-14).
+      const switching = load.kind === "ready" && load.status.enabled;
+      const res = await fetch("/api/auth/2fa/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ method, code: code.trim(), ...(switching ? { password } : {}) }) });
       const body = await res.json().catch(() => null);
       if (!res.ok || !body?.ok) return setMessage({ tone: "error", text: typeof body?.error === "string" ? body.error : "That code was not accepted." });
       setNewCodes(Array.isArray(body.backupCodes)
@@ -167,6 +169,7 @@ export function TwoStepCard({ timeZone, readOnlyReason, prompted }: { timeZone: 
         : null);
       setSetup({ phase: "idle" });
       setCode("");
+      setPassword("");
       setMessage({ tone: "ok", text: `Two-step sign-in is on with the ${METHOD_WORD[method]}.` });
       setAttempt((value) => value + 1);
     } catch {
@@ -312,9 +315,16 @@ export function TwoStepCard({ timeZone, readOnlyReason, prompted }: { timeZone: 
                 <fieldset disabled={busy} className="space-y-2">
                   <label htmlFor={`${id}-code`} className={PROFILE_LABEL}>Code</label>
                   <input id={`${id}-code`} inputMode="numeric" autoComplete="one-time-code" className={PROFILE_INPUT} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 8))} />
+                  {status.enabled ? (
+                    <>
+                      <label htmlFor={`${id}-switch-password`} className={PROFILE_LABEL}>Your password</label>
+                      <input id={`${id}-switch-password`} type="password" autoComplete="current-password" className={PROFILE_INPUT} value={password} onChange={(event) => setPassword(event.target.value)} />
+                      <p className={PROFILE_HINT}>Two-step sign-in is on, so changing it needs your password. Your current method works until you confirm.</p>
+                    </>
+                  ) : null}
                   <div className="flex flex-wrap gap-2">
-                    <EButton type="submit" size="sm" disabled={code.length < 6}>{busy ? "Checking…" : "Confirm code"}</EButton>
-                    <EButton type="button" variant="ghost" size="sm" onClick={() => { setSetup({ phase: "idle" }); setCode(""); }}>Cancel</EButton>
+                    <EButton type="submit" size="sm" disabled={code.length < 6 || (status.enabled && !password)}>{busy ? "Checking…" : "Confirm code"}</EButton>
+                    <EButton type="button" variant="ghost" size="sm" onClick={() => { setSetup({ phase: "idle" }); setCode(""); setPassword(""); }}>Cancel</EButton>
                   </div>
                 </fieldset>
               </form>

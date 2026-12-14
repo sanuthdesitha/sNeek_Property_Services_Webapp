@@ -67,7 +67,8 @@ describe("invitation link", () => {
     [{ acceptedAt: null, revokedAt: new Date(), expiresAt: new Date(Date.now() - 1000), user }, "Invitation withdrawn"],
   ])("explains a broken link with one way out (%#)", async (invite, title) => {
     mocks.findInvite.mockResolvedValue(invite);
-    render(await AcceptInvitePage({ params: { token: "tok" } }));
+    // A link in the older format (32 characters); new links are signed (lib/auth/invitations.ts).
+    render(await AcceptInvitePage({ params: { token: "a".repeat(32) } }));
     expect(screen.getByRole("heading", { level: 1, name: title })).toBeVisible();
     expect(screen.getAllByRole("link")).toHaveLength(1);
     expect(screen.getByRole("link", { name: "Go to sign in" })).toHaveAttribute("href", "/login");
@@ -78,7 +79,7 @@ describe("invitation link", () => {
     fireEvent.change(screen.getByLabelText("Create a password"), { target: { value: "short" } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "short" } });
     fireEvent.click(screen.getByRole("button", { name: "Set password and continue" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("at least 8 characters");
+    expect(await screen.findByRole("alert")).toHaveTextContent("at least 10 characters");
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Create a password"), { target: { value: "long-enough-1" } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "long-enough-1" } });

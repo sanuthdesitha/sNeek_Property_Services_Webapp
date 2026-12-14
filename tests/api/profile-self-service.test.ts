@@ -63,6 +63,16 @@ vi.mock("@/lib/auth/twofactor", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth/twofactor")>();
   return { ...actual, verifyTotp: m.verifyTotp };
 });
+// The candidate authenticator secret is held apart from the working one (security review 2026-12-14).
+const totp = vi.hoisted(() => ({ candidate: vi.fn(), save: vi.fn(), clear: vi.fn() }));
+vi.mock("@/lib/auth/totp-secrets", () => ({
+  readTotpCandidate: totp.candidate,
+  saveTotpCandidate: totp.save,
+  clearTotpCandidate: totp.clear,
+  claimTotpCode: async (_userId: string, code: string, secret: string) => m.verifyTotp(code, secret),
+  sealTotpSecret: (secret: string) => `sealed:${secret}`,
+  openTotpSecret: (stored: string | null) => stored ?? null,
+}));
 
 import * as notificationRoute from "@/app/api/me/notification-preferences/route";
 import * as sessionsRoute from "@/app/api/me/sessions/route";
@@ -175,11 +185,33 @@ describe("Two-step sign-in settings", () => {
     expect(m.userUpdate).not.toHaveBeenCalled();
   });
 
+  it("starting app setup keeps the working secret and holds the new one apart", async () => {
+    m.userFind.mockResolvedValue({ email: "a@x" });
+    const response = await twoFactorRoute.POST(json({ method: "TOTP" }));
+    expect(response.status).toBe(200);
+    expect(totp.save).toHaveBeenCalledWith(expect.any(String), expect.any(String));
+    expect(m.userUpdate).not.toHaveBeenCalled();
+  });
+
+  it("changing a method that is already on needs the password, and keeps the old one when refused", async () => {
+    m.userFind.mockResolvedValue({ email: "a@x", twoFactorEnabled: true, passwordHash: "hash" });
+    totp.candidate.mockResolvedValue("NEWSECRET");
+    m.verifyTotp.mockReturnValue(true);
+    const missing = await twoFactorRoute.PUT(json({ method: "TOTP", code: "123456" }, "PUT"));
+    expect(missing.status).toBe(403);
+    expect((await missing.json()).code).toBe("PASSWORD_REQUIRED");
+    expect(m.userUpdate).not.toHaveBeenCalled();
+    expect(m.verifyTotp).not.toHaveBeenCalled();
+  });
+
   it("audits turning it on", async () => {
-    m.userFind.mockResolvedValue({ email: "a@x", totpSecret: "SECRET" });
+    m.userFind.mockResolvedValue({ email: "a@x", twoFactorEnabled: false });
+    totp.candidate.mockResolvedValue("SECRET");
     m.verifyTotp.mockReturnValue(true);
     const response = await twoFactorRoute.PUT(json({ method: "TOTP", code: "123456" }, "PUT"));
     expect(response.status).toBe(200);
+    expect(m.userUpdate.mock.calls[0][0].data.totpSecret).toBe("sealed:SECRET");
+    expect(totp.clear).toHaveBeenCalled();
     expect(m.audit.mock.calls.map((call) => call[0].data.action)).toContain("OWN_TWO_FACTOR_ENABLED");
     // A new set of backup codes comes with it, shown once; the audit never holds a code.
     const body = await response.json();

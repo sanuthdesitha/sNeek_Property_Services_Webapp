@@ -21,6 +21,7 @@ vi.mock("@/lib/auth/active-role", () => ({ readActiveRoleCookie: () => null }));
 vi.mock("@/lib/auth/impersonation-server", () => ({ resolveImpersonation: m.impersonate }));
 vi.mock("@/lib/auth/last-seen", () => ({ recordLastSeen: vi.fn() }));
 vi.mock("@/lib/rbac/ops-access", () => ({ enforceOpsRequest: vi.fn() }));
+vi.mock("@/lib/auth/account-state", () => ({ getAuthUserState: async () => null }));
 vi.mock("next/headers", () => ({ headers: () => ({ get: () => m.path() }) }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {

@@ -1,5 +1,5 @@
 import "server-only";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/auth/password-policy";
 import { randomBytes } from "node:crypto";
 import { Prisma, Role } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -185,9 +185,10 @@ async function insertAccount(tx: Tx, options: AccountCreateOptions, email: strin
   let token: string | null = null;
   let expiresAt: Date | null = null;
   if (invite) {
-    token = generateInvitationToken();
+    const issued = generateInvitationToken();
+    token = issued.linkToken;
     expiresAt = new Date(Date.now() + INVITATION_LIFETIME_DAYS * 24 * 60 * 60 * 1000);
-    await tx.userInvitation.create({ data: { userId: user.id, token, expiresAt, createdById: actor.id } });
+    await tx.userInvitation.create({ data: { userId: user.id, token: issued.storedToken, expiresAt, createdById: actor.id } });
   }
   if (input.role === Role.OPS_MANAGER) {
     await assignNewManagerPacks(tx, { actorId: actor.id, userId: user.id, packs: input.opsPacks ?? [] });
@@ -273,13 +274,13 @@ export async function createAccountWithInvitation(options: AccountCreateOptions)
   const { input, actor } = options;
   const email = input.email.trim().toLowerCase();
   const key = options.idempotencyKey ?? null;
-  if (input.signIn === "PASSWORD" && (!input.password || input.password.length < 8)) {
-    throw new AccountCreateError(400, "Password must be at least 8 characters.");
+  if (input.signIn === "PASSWORD" && (!input.password || input.password.length < 10)) {
+    throw new AccountCreateError(400, "Password must be at least 10 characters.");
   }
   if ((input.role === Role.CLIENT || input.role === Role.VA) && !input.clientId && !options.beforeInsert) {
     throw new AccountCreateError(400, "A client login must be linked to a client.");
   }
-  const passwordHash = await bcrypt.hash(input.signIn === "PASSWORD" ? input.password! : randomBytes(32).toString("hex"), 10);
+  const passwordHash = await hashPassword(input.signIn === "PASSWORD" ? input.password! : randomBytes(32).toString("hex"));
 
   let created: CreatedRow | null = null;
   try {

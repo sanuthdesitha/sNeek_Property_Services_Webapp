@@ -10,15 +10,15 @@ import {
   trustedDeviceCookieOptions,
   twoFaOkCookieOptions,
   verifyEmailTwoFaCode,
-  verifyTotp,
 } from "@/lib/auth/twofactor";
 import {
   twoFaKey,
-  ensureNotLockedOut,
-  recordFailedAttempt,
+  claimAttempt,
   clearFailedAttempts,
 } from "@/lib/auth/login-lockout";
 import { redeemBackupCode } from "@/lib/auth/backup-codes";
+import { claimTotpCode, openTotpSecret } from "@/lib/auth/totp-secrets";
+import { getClientIp } from "@/lib/security/rate-limit";
 import { BACKUP_CODES_LOW, looksLikeBackupCode, type BackupCodeSignInOutcome } from "@/lib/auth/backup-code-format";
 import { sendBackupCodeUsedNotice } from "@/lib/auth/backup-code-notice";
 import { canMakeBackupCodesInProfile, twoStepSettingsPath } from "@/lib/auth/two-step-policy";
@@ -61,7 +61,8 @@ export async function POST(req: NextRequest) {
 
     // Brute-force lockout on the 2FA code (a 6-digit email code / backup code is
     // otherwise unthrottled). Tracked separately from the password lockout.
-    const lock = await ensureNotLockedOut(twoFaKey(email));
+    const ip = getClientIp(req);
+    const lock = await claimAttempt(twoFaKey(email), ip);
     if (!lock.ok) {
       return NextResponse.json({ error: lock.message }, { status: 429 });
     }
@@ -70,7 +71,6 @@ export async function POST(req: NextRequest) {
     const passwordOk =
       !!user?.passwordHash && user.isActive && (await bcrypt.compare(password, user.passwordHash));
     if (!user || !passwordOk) {
-      await recordFailedAttempt(twoFaKey(email));
       return NextResponse.json({ error: "Invalid credentials." }, { status: 401 });
     }
     if (!user.twoFactorEnabled) {
@@ -80,8 +80,10 @@ export async function POST(req: NextRequest) {
 
     let verified = false;
     if (!backupRequested) {
-      if (user.twoFactorMethod === "TOTP" && user.totpSecret) {
-        verified = verifyTotp(code, user.totpSecret);
+      const totpSecret = user.twoFactorMethod === "TOTP" ? openTotpSecret(user.totpSecret) : null;
+      if (totpSecret) {
+        // Each code signs in once (security review 2026-12-14).
+        verified = await claimTotpCode(user.id, code, totpSecret);
       } else if (user.twoFactorMethod === "EMAIL") {
         verified = await verifyEmailTwoFaCode(email, code);
       }
@@ -116,14 +118,13 @@ export async function POST(req: NextRequest) {
     }
 
     if (!verified) {
-      await recordFailedAttempt(twoFaKey(email));
       return NextResponse.json(
         { error: backupRequested ? "That backup code was not accepted. Each code works once." : "Invalid or expired code." },
         { status: 401, headers: NO_STORE },
       );
     }
     // Second factor passed — clear the counter.
-    await clearFailedAttempts(twoFaKey(email));
+    await clearFailedAttempts(twoFaKey(email), ip);
 
     const res = NextResponse.json(backupOutcome ? { ok: true, backupCode: backupOutcome } : { ok: true }, { headers: NO_STORE });
     res.cookies.set(TWO_FA_OK_COOKIE, signTwoFaOk(email), twoFaOkCookieOptions());

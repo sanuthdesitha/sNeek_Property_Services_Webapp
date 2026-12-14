@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/auth/password-policy";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { upsertAuthUserState } from "@/lib/auth/account-state";
+import { storedInvitationToken } from "@/lib/auth/invitations";
 import { INVITATION_REFUSAL_TEXT, invitationLinkState, type InvitationLinkState } from "@/lib/auth/invitation-state";
 
 const acceptSchema = z.object({
-  password: z.string().min(8, "Password must be at least 8 characters").max(100),
+  password: z.string().min(10, "Password must be at least 10 characters").max(100),
 });
 
-async function loadInvite(token: string) {
+async function loadInvite(linkToken: string) {
+  const token = storedInvitationToken(linkToken);
+  if (!token) return null;
   return db.userInvitation.findUnique({
     where: { token },
     include: {
@@ -52,7 +55,7 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
     const state = invitationLinkState(invite);
     if (state !== "valid" || !invite) return refusal(state === "valid" ? "invalid" : state);
 
-    const passwordHash = await bcrypt.hash(parsed.password, 10);
+    const passwordHash = await hashPassword(parsed.password);
     const now = new Date();
     try {
       await db.$transaction(async (tx) => {
@@ -60,7 +63,7 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
         // withdrawn and not expired: a revoke (or a resend) between the check
         // above and here wins, and no password is set.
         const claimed = await tx.userInvitation.updateMany({
-          where: { id: invite.id, token: params.token, acceptedAt: null, revokedAt: null, expiresAt: { gte: now } },
+          where: { id: invite.id, token: invite.token, acceptedAt: null, revokedAt: null, expiresAt: { gte: now } },
           data: { acceptedAt: now },
         });
         if (claimed.count !== 1) throw new InvitationChanged();

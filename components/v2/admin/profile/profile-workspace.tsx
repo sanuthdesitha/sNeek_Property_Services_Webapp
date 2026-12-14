@@ -48,7 +48,21 @@ export type ProfileWorkspaceProps = {
 
 export function ProfileWorkspace(props: ProfileWorkspaceProps) {
   const phone = useIsPhone();
-  const [open, setOpen] = React.useState<ProfileSectionId | null>(props.twoStepPrompted ? "two-step" : null);
+  const [open, setOpenState] = React.useState<ProfileSectionId | null>(props.twoStepPrompted ? "two-step" : null);
+
+  // The refresh after a save remounts this workspace. The open phone section
+  // is noted when it unmounts and restored only by a remount moments later,
+  // so a later visit still starts on the section list.
+  const openRef = React.useRef(open);
+  const setOpen = React.useCallback((id: ProfileSectionId | null) => {
+    openRef.current = id;
+    setOpenState(id);
+  }, []);
+  React.useEffect(() => {
+    const restored = props.twoStepPrompted ? null : takeRememberedSection();
+    if (restored) setOpen(restored);
+    return () => rememberSection(openRef.current);
+  }, [props.twoStepPrompted, setOpen]);
   const readOnlyReason = props.testingAsName ? `Stop testing as ${props.testingAsName} to change your own settings.` : null;
 
   // A phone shows one section at a time; from 640px up every card is visible.
@@ -91,6 +105,30 @@ export function ProfileWorkspace(props: ProfileWorkspaceProps) {
       </div>
     </div>
   );
+}
+
+const REMEMBERED_SECTION_KEY = "sneek:profile-open-section";
+const REMEMBER_FOR_MS = 10_000;
+
+function rememberSection(id: ProfileSectionId | null) {
+  try {
+    if (id) window.sessionStorage.setItem(REMEMBERED_SECTION_KEY, JSON.stringify({ id, at: Date.now() }));
+    else window.sessionStorage.removeItem(REMEMBERED_SECTION_KEY);
+  } catch {
+    // Remembering the open section is a convenience only.
+  }
+}
+
+function takeRememberedSection(): ProfileSectionId | null {
+  try {
+    const raw = window.sessionStorage.getItem(REMEMBERED_SECTION_KEY);
+    window.sessionStorage.removeItem(REMEMBERED_SECTION_KEY);
+    const saved = raw ? (JSON.parse(raw) as { id?: unknown; at?: unknown }) : null;
+    if (!saved || typeof saved.at !== "number" || Date.now() - saved.at > REMEMBER_FOR_MS) return null;
+    return PROFILE_SECTIONS.find((section) => section.id === saved.id)?.id ?? null;
+  } catch {
+    return null;
+  }
 }
 
 const DESKTOP_STATES = new Set<ProfileSectionId>(["own-pin", "two-step", "passkeys", "sessions", "sending"]);

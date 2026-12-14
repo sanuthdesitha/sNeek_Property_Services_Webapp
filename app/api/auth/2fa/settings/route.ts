@@ -14,8 +14,8 @@ import {
   issueEmailTwoFaCode,
   totpKeyUri,
   verifyEmailTwoFaCode,
-  verifyTotp,
 } from "@/lib/auth/twofactor";
+import { claimTotpCode, clearTotpCandidate, readTotpCandidate, saveTotpCandidate, sealTotpSecret } from "@/lib/auth/totp-secrets";
 
 async function sessionOr401() {
   try {
@@ -84,8 +84,9 @@ export async function POST(req: NextRequest) {
 
   if (method === "TOTP") {
     const secret = generateTotpSecret();
-    // Persist the candidate secret; 2FA stays disabled until confirmed (PUT).
-    await db.user.update({ where: { id: session.user.id }, data: { totpSecret: secret } });
+    // Held as a candidate until a code from it is confirmed (PUT). The working
+    // secret, if any, keeps signing in until then (security review 2026-12-14).
+    await saveTotpCandidate(session.user.id, secret);
     const uri = totpKeyUri(user.email, secret);
     const qr = await QRCode.toDataURL(uri);
     return NextResponse.json({ method, secret, otpauthUri: uri, qr });
@@ -110,6 +111,8 @@ export async function POST(req: NextRequest) {
  * Confirm setup with a code → enable 2FA and return a new set of backup codes,
  * shown once (only their hashes are kept). Re-confirming to switch method
  * makes a new set too; the old codes stop working in the same commit.
+ * Changing a method that is already on asks for the account password
+ * (security review 2026-12-14), the same as turning it off.
  */
 export async function PUT(req: NextRequest) {
   const session = await sessionOr401();
@@ -123,19 +126,32 @@ export async function PUT(req: NextRequest) {
 
   const user = await db.user.findUnique({
     where: { id: session.user.id },
-    select: { email: true, totpSecret: true },
+    select: { email: true, twoFactorEnabled: true, passwordHash: true },
   });
   if (!user?.email) return NextResponse.json({ error: "Account has no email." }, { status: 400 });
 
+  if (user.twoFactorEnabled) {
+    const password = typeof body.password === "string" ? body.password : "";
+    if (!user.passwordHash) return NextResponse.json({ error: "Set an account password first.", code: "PASSWORD_REQUIRED" }, { status: 400 });
+    if (!password) return NextResponse.json({ error: "Enter your password to change two-step sign-in.", code: "PASSWORD_REQUIRED" }, { status: 403 });
+    if (!(await bcrypt.compare(password, user.passwordHash))) {
+      return NextResponse.json({ error: "Incorrect password.", code: "PASSWORD_REQUIRED" }, { status: 403 });
+    }
+  }
+
+  const userId = session.user.id;
   let verified = false;
-  if (method === "TOTP" && user.totpSecret) {
-    verified = verifyTotp(code, user.totpSecret);
-  } else if (method === "EMAIL") {
+  let newTotpSecret: string | null = null;
+  if (method === "TOTP") {
+    const candidate = await readTotpCandidate(userId);
+    if (!candidate) return NextResponse.json({ error: "Setup has expired. Start again to get a new code to scan." }, { status: 400 });
+    verified = await claimTotpCode(userId, code, candidate);
+    newTotpSecret = candidate;
+  } else {
     verified = await verifyEmailTwoFaCode(user.email, code);
   }
   if (!verified) return NextResponse.json({ error: "That code is incorrect or expired." }, { status: 400 });
 
-  const userId = session.user.id;
   const created = await db.$transaction(async (tx) => {
     await tx.user.update({
       where: { id: userId },
@@ -143,10 +159,11 @@ export async function PUT(req: NextRequest) {
         twoFactorEnabled: true,
         twoFactorMethod: method,
         twoFactorBackupCodes: null,
-        // Email method doesn't use a TOTP secret.
-        ...(method === "EMAIL" ? { totpSecret: null } : {}),
+        // Email method doesn't use a TOTP secret; the app method takes the confirmed candidate.
+        totpSecret: method === "TOTP" && newTotpSecret ? sealTotpSecret(newTotpSecret) : null,
       },
     });
+    await clearTotpCandidate(userId, tx);
     // Re-configuring 2FA (often because the account may be compromised) must
     // invalidate any "remember this device" tokens minted under the old setup —
     // otherwise a previously-trusted device keeps skipping the new second factor.
