@@ -4,13 +4,10 @@ import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { getPhase3IntegrationsSettings } from "@/lib/phase3/integrations";
 import { CLIENT_INVOICE_EXPORT_REFUSAL, resolveClientInvoiceAccounts } from "@/lib/xero/client-invoice-accounts";
+import { spreadsheetCell } from "@/lib/utils/csv-cell";
 
 function csvEscape(value: string) {
-  const text = value ?? "";
-  if (/[",\n]/.test(text)) {
-    return `"${text.replace(/"/g, '""')}"`;
-  }
-  return text;
+  return spreadsheetCell(value ?? "");
 }
 
 function parseRange(startDate?: string | null, endDate?: string | null) {

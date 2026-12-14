@@ -15,6 +15,7 @@ import {
   accountEmailIneligibility,
   invitationRevokeIneligibility,
   roleAboveRefusal,
+  invitationLinkCopyRefusal,
   type AccountEmailState,
   type AccountEmailType,
 } from "./account-email-rules";
@@ -140,7 +141,7 @@ export async function sendAccountEmail(actor: AccountEmailActor, userId: string,
 /** A copy of the pending invitation link (not re-issued, so the emailed link keeps working). Audited. */
 export async function copyInvitationLink(actor: AccountEmailActor, userId: string, now = new Date()): Promise<{ link: string; expiresAt: string }> {
   const target = await loadTarget(userId);
-  const refusal = refusalFor(actor, target, "INVITATION");
+  const refusal = refusalFor(actor, target, "INVITATION") ?? invitationLinkCopyRefusal(actor.heldRoles, targetRoles(target));
   if (refusal) throw new AccountEmailError(refusalStatus(refusal), refusal);
   const invitation = target.invitation;
   if (invitation?.revokedAt) throw new AccountEmailError(409, "The invitation was withdrawn. Resend the invitation to issue a new link.");

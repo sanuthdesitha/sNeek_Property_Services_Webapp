@@ -34,12 +34,12 @@ describe("role reference", () => {
     }
   });
 
-  it("describes the operations manager from the real area default (Manage everywhere)", () => {
+  it("describes the operations manager from the real area default (no access until assigned, 2026-12-14)", () => {
     const levels = defaultOpsManagerLevels();
     expect(Object.keys(levels)).toHaveLength(OPS_FEATURES.length);
-    expect(new Set(Object.values(levels))).toEqual(new Set(["manage"]));
-    expect(roleSummaries()[Role.OPS_MANAGER]).toContain(`Manage in every office area (${OPS_FEATURES.length})`);
-    expect(row("jobs:read:all").cells[Role.OPS_MANAGER]).toEqual({ kind: "area-default", area: "Jobs & assignments", level: "Manage" });
+    expect(new Set(Object.values(levels))).toEqual(new Set(["off"]));
+    expect(roleSummaries()[Role.OPS_MANAGER]).toContain(`Off in every office area (${OPS_FEATURES.length})`);
+    expect(row("jobs:read:all").cells[Role.OPS_MANAGER]).toEqual({ kind: "area-off", area: "Jobs & assignments" });
   });
 
   it("corrects what the access model changed: sensitive deletes need Full, admin-only stays admin-only", () => {

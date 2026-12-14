@@ -147,7 +147,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         await tx.report.deleteMany({ where: { jobId: rw.id } });
         await tx.laundryConfirmation.deleteMany({ where: { laundryTask: { jobId: rw.id } } });
         await tx.laundryTask.deleteMany({ where: { jobId: rw.id } });
-        await tx.auditLog.deleteMany({ where: { jobId: rw.id } });
+        // The job's history is kept (security review 2026-12-14): its rows are
+        // detached from the job; entity and entityId still name it.
+        await tx.auditLog.updateMany({ where: { jobId: rw.id }, data: { jobId: null } });
         await tx.job.delete({ where: { id: rw.id } });
       }
       cancelledReworks = unstartedReworks.length;

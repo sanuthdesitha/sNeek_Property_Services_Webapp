@@ -45,10 +45,12 @@ function json(body: Record<string, unknown>, status: number) {
 /**
  * One payout's status, for payments made outside the automated flow.
  * Administrators and operations managers (owner default 2026-11-17: as
- * before). Idempotent: asking for the status it already has changes nothing,
- * so a double click cannot move the paid date or write a second history row.
+ * before). Since 2026-12-14 (security review) the change is confirmed with
+ * the person's own PIN, verified here; refused while testing as someone else.
+ * Idempotent: asking for the status it already has changes nothing, so a
+ * double click cannot move the paid date or write a second history row.
  */
-async function changePayoutStatus(session: RouteSession, runId: string, body: PatchBody) {
+async function changePayoutStatus(session: RouteSession, runId: string, body: PatchBody, raw: unknown) {
   const payoutId = body.payoutId!;
   const target = body.payoutStatus!;
   const current = await db.payout.findFirst({ where: { id: payoutId, payrollRunId: runId }, select: { id: true, status: true } });
@@ -57,6 +59,8 @@ async function changePayoutStatus(session: RouteSession, runId: string, body: Pa
   if (body.expectedPayoutStatus && body.expectedPayoutStatus !== current.status) {
     return json({ error: "This payout changed while you were looking. Reload and check it again.", code: "PAYOUT_CHANGED" }, 409);
   }
+  const refusal = await routeSecurityRefusal(session, securityFromBody(raw) ?? null);
+  if (refusal) return refusal;
   const changed = await db.payout.updateMany({
     where: { id: payoutId, payrollRunId: runId, status: current.status },
     data: { status: target, processedAt: target === PayoutStatus.PAID ? new Date() : null },
@@ -125,7 +129,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const body = patchSchema.parse(raw);
     const refused = body.status
       ? await changeRunStatus(session, params.id, body, raw)
-      : await changePayoutStatus(session, params.id, body);
+      : await changePayoutStatus(session, params.id, body, raw);
     if (refused) return refused;
     const run = await getPayrollRun(params.id);
     return NextResponse.json(run);

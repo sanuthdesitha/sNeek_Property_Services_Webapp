@@ -114,20 +114,39 @@ export async function POST() {
 }
 
 // ─── PATCH: manual override of a single base rate ──────────────────────────────
+// Security review 2026-12-14: administrators only, as for the price book itself
+// (PATCH /api/admin/pricebook/[id]) and regenerating the card; every change is
+// written to the activity log with the old and new rate.
 const patchSchema = z.object({ id: z.string().min(1), baseRate: z.number().min(0).max(100000) });
 
 export async function PATCH(req: NextRequest) {
   try {
-    await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
+    const session = await requireRole([Role.ADMIN]);
     const body = patchSchema.parse(await req.json());
-    const updated = await db.priceBook.update({
-      where: { id: body.id },
-      data: { baseRate: body.baseRate },
-      select: { id: true, baseRate: true },
+    const before = await db.priceBook.findUnique({ where: { id: body.id }, select: { id: true, baseRate: true } });
+    if (!before) return NextResponse.json({ error: "Price not found." }, { status: 404 });
+    const updated = await db.$transaction(async (tx) => {
+      const row = await tx.priceBook.update({
+        where: { id: body.id },
+        data: { baseRate: body.baseRate },
+        select: { id: true, baseRate: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: session.user.id,
+          action: "UPDATE_RATE_CARD_PRICE",
+          entity: "PriceBook",
+          entityId: body.id,
+          before: { baseRate: before.baseRate },
+          after: { baseRate: row.baseRate },
+        },
+      });
+      return row;
     });
     return NextResponse.json({ ok: true, ...updated });
   } catch (err: any) {
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
-    return NextResponse.json({ error: err.message ?? "Could not update price." }, { status });
+    const message = status === 403 ? "Only an administrator can change a price." : err.message ?? "Could not update price.";
+    return NextResponse.json({ error: message }, { status });
   }
 }

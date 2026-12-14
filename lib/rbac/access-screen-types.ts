@@ -6,7 +6,7 @@
 import { CAPABILITIES, type CapabilityKey } from "./capabilities";
 import { effectiveCapabilities } from "./access-evaluator";
 import { OPS_FEATURES } from "./ops-catalog";
-import { findPreset, isOpsSubject, resolveAccessLevels, type OpsPolicy } from "./ops-policy";
+import { findPreset, isOpsSubject, resolveAccessLevels, UNASSIGNED_PRESET_ID, type OpsPolicy } from "./ops-policy";
 
 export type AccessPerson = {
   id: string;
@@ -83,7 +83,7 @@ export function personGroup(policy: OpsPolicy, person: AccessPerson): PersonGrou
   if (isAdminPerson(person)) return "admin";
   if (person.role !== "OPS_MANAGER") return "other";
   const assignment = policy.assignments[person.id];
-  const preset = findPreset(policy, assignment?.presetId ?? "existing");
+  const preset = findPreset(policy, assignment?.presetId ?? UNASSIGNED_PRESET_ID);
   return preset?.audience === "assistant" ? "assistant" : "manager";
 }
 
@@ -112,7 +112,7 @@ export function accessSummary(policy: OpsPolicy, userId: string): AccessSummary 
 /** One line under the name in the people list: "Coordinator · 6 Manage, 28 View". */
 export function personSummaryLine(policy: OpsPolicy, person: AccessPerson): string {
   if (isAdminPerson(person)) return "Full access (administrator)";
-  const preset = findPreset(policy, policy.assignments[person.id]?.presetId ?? "existing")?.name ?? "Custom";
+  const preset = findPreset(policy, policy.assignments[person.id]?.presetId ?? UNASSIGNED_PRESET_ID)?.name ?? "Custom";
   const summary = accessSummary(policy, person.id);
   const prefix = person.role === "OPS_MANAGER" ? preset : `${ROLE_NAMES[person.role] ?? person.role} + ${preset}`;
   if (summary.on === 0) return `${prefix} · no areas`;

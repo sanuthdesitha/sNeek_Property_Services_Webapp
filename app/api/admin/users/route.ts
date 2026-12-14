@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/session";
+import { canActAs } from "@/lib/auth/roles";
+import { maskBankDetails } from "@/lib/accounts/bank-mask";
+import type { UserExtendedProfile } from "@/lib/accounts/user-details";
 import { db } from "@/lib/db";
 import { Role } from "@prisma/client";
 import { createUserByAdminSchema } from "@/lib/validations/user";
@@ -23,6 +26,11 @@ const overrideSchema = z.object({
     .nullable(),
 });
 
+function shownExtendedProfile(profile: UserExtendedProfile | null, isAdmin: boolean): UserExtendedProfile | null {
+  if (!profile || isAdmin) return profile;
+  return { ...profile, bankDetails: maskBankDetails(profile.bankDetails) };
+}
+
 export async function GET(req: NextRequest) {
   // The Accounts hub's paged, sorted list. Every other caller keeps the plain
   // array below, unchanged.
@@ -35,7 +43,9 @@ export async function GET(req: NextRequest) {
     }
   }
   try {
-    await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
+    const session = await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
+    // Full bank account numbers go to administrators only (security review 2026-12-14).
+    const isAdmin = canActAs((session.user.heldRoles ?? [session.user.role]) as Role[], [Role.ADMIN]);
     const { searchParams } = new URL(req.url);
     const role = searchParams.get("role") as Role | null;
     const includeInactive = searchParams.get("includeInactive") === "1";
@@ -87,7 +97,7 @@ export async function GET(req: NextRequest) {
       users.map((user) => ({
         ...user,
         profileEditOverride: settings.profileEditOverrides[user.id] ?? null,
-        extendedProfile: extendedProfiles.get(user.id) ?? null,
+        extendedProfile: shownExtendedProfile(extendedProfiles.get(user.id) ?? null, isAdmin),
         notificationPreference: user.notificationPreference,
       }))
     );

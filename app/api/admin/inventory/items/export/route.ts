@@ -2,13 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { spreadsheetCell } from "@/lib/utils/csv-cell";
 
 function csvEscape(value: unknown): string {
-  const str = String(value ?? "");
-  if (/[",\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
+  if (typeof value === "number" || typeof value === "boolean") return spreadsheetCell(value);
+  return spreadsheetCell(value == null ? "" : String(value));
 }
 
 export async function GET(req: NextRequest) {

@@ -12,6 +12,7 @@ import {
   type ActivityPeriod,
   type ActivityRowView,
 } from "./activity-format";
+import { spreadsheetCell } from "@/lib/utils/csv-cell";
 
 /**
  * Activity log reads (administrators only, as the page has always been):
@@ -123,8 +124,7 @@ export async function listActivity(filters: ActivityFilters, query: ListQuery<Ac
 }
 
 function csvCell(value: string | null | undefined): string {
-  const text = value ?? "";
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return spreadsheetCell(value);
 }
 
 /** The filtered log as CSV (newest first), capped at ACTIVITY_CSV_LIMIT rows; the cap is stated when hit. */

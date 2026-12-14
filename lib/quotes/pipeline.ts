@@ -14,6 +14,7 @@ import {
   type PipelineSort,
   type PipelineStage,
 } from "./pipeline-types";
+import { spreadsheetCell } from "@/lib/utils/csv-cell";
 
 /**
  * The Quotes and pricing list: leads that have no quote yet, plus every quote,
@@ -173,8 +174,7 @@ export function pagePipeline(rows: PipelineRow[], filters: PipelineFilters, quer
 const CSV_LIMIT = 2000;
 
 function csvCell(value: string | number | null): string {
-  const text = value == null ? "" : String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return spreadsheetCell(value);
 }
 
 /** The filtered list as CSV, capped at CSV_LIMIT rows (the cap is stated in the last line when hit). */

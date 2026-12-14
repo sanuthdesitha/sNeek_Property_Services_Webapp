@@ -257,9 +257,9 @@ function levelsWith(base: OpsLevel, changes: Partial<OpsLevels>): OpsLevels {
 export const OPS_BUILTIN_PRESETS = [
   {
     id: "existing",
-    name: "Existing ops access",
+    name: "Manage every area",
     description:
-      "Keep the current role's access. Admin-only actions stay protected.",
+      "Every office area at Manage. Admin-only actions stay protected.",
     levels: allOpsLevels("manage"),
     audience: "manager",
   },
@@ -591,6 +591,12 @@ export function opsRequestFeature(input: string): OpsRequestFeature {
   // laundry). Other /admin/ops tools (e.g. the SLA run) stay System.
   if (/^\/(?:api\/)?admin\/ops(?:\/(?:live-locations|live-board|map|live-map)(?:\/|$)|\/?$)/.test(path)) return "dashboard";
   if (/^\/(?:api\/)?admin\/phase4\/payruns/.test(path)) return "payroll";
+  // Pack boundaries (owner decision 2026-12-14, security review): payslips
+  // belong to Payroll (not Finance), a person's pay rates to Payroll (not
+  // Staff accounts), and turning a lead into a client to Clients (not Quotes).
+  if (/^\/(?:api\/)?admin\/finance\/payroll(?:\/|$)/.test(path)) return "payroll";
+  if (/^\/api\/admin\/users\/[^/]+\/pay\/?$/.test(path)) return "payroll";
+  if (/^\/api\/admin\/leads\/[^/]+\/create-client\/?$/.test(path)) return "clients";
   if (/^\/(?:api\/)?admin\/phase4\/disputes/.test(path)) return "cases";
   if (/^\/(?:api\/)?admin\/phase4\/reschedule/.test(path)) return "calendar";
   if (/^\/(?:api\/)?admin\/phase4\/template-versions/.test(path))
