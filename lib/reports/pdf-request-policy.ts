@@ -77,3 +77,9 @@ export function useChromiumSandbox(env: NodeJS.ProcessEnv = process.env, uid: nu
   if (setting === "on" || setting === "true" || setting === "1") return true;
   return uid !== 0;
 }
+
+/** True only when someone asked for the sandbox by name; then a failure to start it is not papered over. */
+export function chromiumSandboxRequired(env: NodeJS.ProcessEnv = process.env): boolean {
+  const setting = env.PDF_CHROMIUM_SANDBOX?.trim().toLowerCase();
+  return setting === "on" || setting === "true" || setting === "1";
+}

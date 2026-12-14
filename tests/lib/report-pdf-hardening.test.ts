@@ -12,7 +12,7 @@ vi.mock("@/lib/settings", () => ({ getAppSettings: vi.fn() }));
 
 import { REPORT_HTML_CSP, reportHtmlHeaders } from "@/lib/security/report-html-headers";
 import { buildPayslipHtml } from "@/lib/finance/payroll";
-import { decidePdfRequest, pdfOwnAssetHosts, useChromiumSandbox } from "@/lib/reports/pdf-request-policy";
+import { chromiumSandboxRequired, decidePdfRequest, pdfOwnAssetHosts, useChromiumSandbox } from "@/lib/reports/pdf-request-policy";
 
 describe("report HTML headers", () => {
   it("sandbox the page with no scripts and nothing but images, styles and fonts", () => {
@@ -89,5 +89,11 @@ describe("PDF request policy", () => {
     expect(useChromiumSandbox({} as unknown as NodeJS.ProcessEnv, 0)).toBe(false);
     expect(useChromiumSandbox({ PDF_CHROMIUM_SANDBOX: "off" } as unknown as NodeJS.ProcessEnv, 1000)).toBe(false);
     expect(useChromiumSandbox({ PDF_CHROMIUM_SANDBOX: "on" } as unknown as NodeJS.ProcessEnv, 0)).toBe(true);
+  });
+
+  it("treats only an explicit 'on' as a sandbox that must start (otherwise a container without it falls back)", () => {
+    expect(chromiumSandboxRequired({} as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(chromiumSandboxRequired({ PDF_CHROMIUM_SANDBOX: "off" } as unknown as NodeJS.ProcessEnv)).toBe(false);
+    expect(chromiumSandboxRequired({ PDF_CHROMIUM_SANDBOX: "on" } as unknown as NodeJS.ProcessEnv)).toBe(true);
   });
 });
