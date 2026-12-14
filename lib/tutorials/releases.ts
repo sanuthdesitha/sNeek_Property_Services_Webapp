@@ -24,6 +24,16 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.14-qa-assigned-only",
+    date: "2026-12-14",
+    author: "QA inspectors: assigned inspections only",
+    items: [
+      { change: "A QA inspector sees and opens only inspections assigned to them or that they performed; unassigned jobs and the open pool are no longer listed or claimable.", covered: { tourKey: "qa.today", version: 2, stepIds: ["queue"] } },
+      { change: "Inspectors no longer see cleaners' pay rates, so the rework pay suggestion is gone; they enter the amount and the office approves it.", covered: { tourKey: "qa.inspection", version: 2, stepIds: ["rework"] } },
+      { change: "Opening an inspection that is not assigned to you says so instead of \"QA job not found\".", noVisibleChange: "Shown only on a refused load; no step points at it and no registered control changed." },
+    ],
+  },
+  {
     release: "2026.12.03-video-any-size",
     date: "2026-12-03",
     author: "Videos: any size, compressed automatically",

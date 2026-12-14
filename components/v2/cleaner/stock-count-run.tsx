@@ -22,6 +22,11 @@
  * make the cleaner's job "get the scanning perfect", which nobody can, instead
  * of "check the numbers", which anyone can.
  *
+ * A cleaner's count is SENT FOR OFFICE APPROVAL rather than written (owner
+ * decision, security review 2026-12-14): the apply endpoint answers
+ * `status: "PENDING_APPROVAL"`, and the done screen says the count went to the
+ * office and stock levels have not changed yet.
+ *
  * The scan list is kept as RAW CODES rather than resolved items. Resolution and
  * counting happen server-side, so what the review screen shows and what the
  * apply endpoint writes come from the same functions over the same input — the
@@ -30,7 +35,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, PackageSearch, ScanLine, Undo2 } from "lucide-react";
+import { AlertTriangle, Check, Clock, PackageSearch, ScanLine, Undo2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import {
   EBadge,
@@ -64,12 +69,22 @@ interface Reconciliation {
   shoppingNeeds: Array<{ itemId: string; itemName: string; needed: number; unit?: string | null }>;
 }
 
+/** The apply endpoint's reply. */
+interface ApplyResult {
+  /** APPLIED: written to stock. PENDING_APPROVAL: sent to the office. NO_CHANGE: nothing differed. */
+  status: "APPLIED" | "PENDING_APPROVAL" | "NO_CHANGE";
+  applied: number;
+  submitted?: number;
+  shoppingNeeds?: Array<{ itemId: string; itemName: string; needed: number; unit?: string | null }>;
+}
+
 type Phase = "scan" | "review" | "done";
 
 export function StockCountRun({
   propertyId,
   propertyName,
   taskId = null,
+  needsApproval = false,
 }: {
   propertyId: string;
   propertyName: string;
@@ -79,6 +94,8 @@ export function StockCountRun({
    * ownership check that validated it stays server-side.
    */
   taskId?: string | null;
+  /** Known from the server page: this person's count goes to the office for approval. */
+  needsApproval?: boolean;
 }) {
   const router = useRouter();
   const [phase, setPhase] = React.useState<Phase>("scan");
@@ -87,7 +104,7 @@ export function StockCountRun({
   const [review, setReview] = React.useState<Reconciliation | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [zeroPrompt, setZeroPrompt] = React.useState<CountLine[] | null>(null);
-  const [result, setResult] = React.useState<Reconciliation | null>(null);
+  const [result, setResult] = React.useState<ApplyResult | null>(null);
 
   const addScan = React.useCallback((code: string) => {
     // Appended, never de-duplicated here: ten identical bottles are ten scans,
@@ -132,7 +149,7 @@ export function StockCountRun({
       if (!res.ok) throw new Error(body.error ?? "Could not save the count.");
 
       setZeroPrompt(null);
-      setResult(body);
+      setResult(body as ApplyResult);
       setPhase("done");
       router.refresh();
     } catch (err: any) {
@@ -213,6 +230,13 @@ export function StockCountRun({
             <ScanLine className="h-3.5 w-3.5" /> Scan more
           </EButton>
         </div>
+
+        {needsApproval ? (
+          <p className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] px-3 py-2 text-[0.8125rem] text-[hsl(var(--e-text-secondary))]">
+            Your count goes to the office for approval. Stock levels change only when the office
+            approves it.
+          </p>
+        ) : null}
 
         {review.rejected.length > 0 ? (
           <p className="rounded-[var(--e-radius)] border border-[hsl(var(--e-warning)/0.4)] bg-[hsl(var(--e-warning)/0.1)] px-3 py-2 text-[0.8125rem]">
@@ -325,7 +349,7 @@ export function StockCountRun({
             Recalculate
           </EButton>
           <EButton variant="gold" className="flex-1" disabled={busy} onClick={() => apply(false)}>
-            {busy ? "Saving…" : "Approve count"}
+            {busy ? (needsApproval ? "Sending…" : "Saving…") : needsApproval ? "Send for approval" : "Approve count"}
           </EButton>
         </div>
 
@@ -343,7 +367,7 @@ export function StockCountRun({
                   .map((l) => l.itemName)
                   .join(", ")}${
                   zeroPrompt.length > 8 ? "…" : ""
-                }. Approving records them as empty. Are you sure none were missed?`
+                }. ${needsApproval ? "Sending" : "Approving"} records them as empty. Are you sure none were missed?`
               : ""
           }
           confirmLabel="Yes, none were missed"
@@ -355,6 +379,29 @@ export function StockCountRun({
   }
 
   /* ── DONE ──────────────────────────────────────────────────────────────── */
+  if (result && result.status !== "APPLIED") {
+    const sent = result.status === "PENDING_APPROVAL";
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Clock className="h-5 w-5 text-[hsl(var(--e-warning))]" />
+          <h1 className="text-[1.125rem] font-[600]">
+            {sent ? "Count sent for office approval" : "No changes to send"}
+          </h1>
+        </div>
+        <p className="text-[0.875rem] text-[hsl(var(--e-text-secondary))]">
+          {sent
+            ? `${result.submitted ?? 0} item${result.submitted === 1 ? "" : "s"} differed from the stock record. Stock levels have not changed; they change when the office approves your count.`
+            : "Every item matched the stock record, so nothing was sent."}
+        </p>
+        <EButton variant="outline" className="w-full" onClick={() => router.push("/v2/cleaner")}>
+          Back to my schedule
+        </EButton>
+      </div>
+    );
+  }
+
+  const shoppingNeeds = result?.shoppingNeeds ?? [];
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
@@ -362,14 +409,14 @@ export function StockCountRun({
         <h1 className="text-[1.125rem] font-[600]">Count saved</h1>
       </div>
 
-      {result && result.shoppingNeeds.length > 0 ? (
+      {shoppingNeeds.length > 0 ? (
         <ECard>
           <ECardHeader className="pb-2">
             <ECardTitle className="text-[0.95rem]">Needs restocking</ECardTitle>
           </ECardHeader>
           <ECardBody className="pt-0">
             <ul className="divide-y divide-[hsl(var(--e-border))]">
-              {result.shoppingNeeds.map((need) => (
+              {shoppingNeeds.map((need) => (
                 <li key={need.itemId} className="flex items-center justify-between gap-2 py-2">
                   <span className="truncate text-[0.875rem]">{need.itemName}</span>
                   <span className="text-[0.875rem] font-[600]">

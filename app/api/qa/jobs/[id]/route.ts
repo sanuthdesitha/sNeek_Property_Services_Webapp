@@ -53,6 +53,8 @@ import { canReopenInspection, reopenMoneyWarnings } from "@/lib/qa/reopen";
 import { normalizeFormSchema } from "@/lib/forms/normalize-schema";
 import { collectReopenMoneyFacts } from "@/lib/qa/reopen-facts";
 import { holdsRoleWhere } from "@/lib/auth/role-query";
+import { qaAssignmentClaimableWhere, qaAssignmentOwnerWhere } from "@/lib/qa/ownership";
+import { redactQaJobForInspector, resolveQaJobAccess, withoutRate } from "@/lib/qa/job-access";
 
 import { enqueueQaReportFollowup, processQaReportFollowups } from "@/lib/qa/report-followups";
 import { applyJobRotationCompletion } from "@/lib/accountability/rotation";
@@ -223,6 +225,15 @@ const submitSchema = z.object({
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await requireRole([...QA_ROLES]);
+    // ASSIGNED JOBS ONLY (lib/qa/job-access.ts): an inspector opens a job only
+    // through a QA assignment they own, and not while another inspector owns
+    // its live inspection. Checked before anything about the job is read.
+    const viewer = { id: session.user.id, role: session.user.role, heldRoles: session.user.heldRoles };
+    const access = await resolveQaJobAccess(viewer, params.id, { rejectForeignActive: true });
+    if (!access.allowed) {
+      return NextResponse.json({ error: access.message, code: access.code }, { status: 403 });
+    }
+    const office = access.basis === "OFFICE";
     // The inspection form needs the admin's accountability configuration —
     // categories and deduction values. Without it the workspaces fall back to a
     // hardcoded client-side copy and every configured value is invisible.
@@ -279,7 +290,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
         where: {
           jobId: params.id,
           status: { in: [QaAssignmentStatus.OPEN, QaAssignmentStatus.ASSIGNED, QaAssignmentStatus.IN_PROGRESS] },
-          OR: [{ assignedToId: null }, { assignedToId: session.user.id }, { pickedUpById: session.user.id }],
+          // The office may pick up unowned work; an inspector sees only their own.
+          ...(office ? qaAssignmentClaimableWhere(session.user.id) : qaAssignmentOwnerWhere(session.user.id)),
         },
       }),
       db.mediaOverrideRequest.findMany({
@@ -292,30 +304,6 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       }),
     ]);
     if (!job || !template) return NextResponse.json({ error: "QA job not found." }, { status: 404 });
-
-    // ── VISIBILITY SCOPING — an inspector may not open a job whose ACTIVE
-    //    assignment belongs to another inspector. Admin/ops are unaffected, as
-    //    are unassigned (OPEN pool) assignments and jobs with no assignment.
-    if (!(session.user.heldRoles ?? [session.user.role]).some(role => role === Role.ADMIN || role === Role.OPS_MANAGER)) {
-      const activeAssignments = await db.qaAssignment.findMany({
-        where: {
-          jobId: params.id,
-          status: { notIn: [QaAssignmentStatus.CANCELLED, QaAssignmentStatus.COMPLETED] },
-        },
-        select: { assignedToId: true, pickedUpById: true },
-      });
-      const foreignAssignment = activeAssignments.some(
-        (a) =>
-          (a.assignedToId != null && a.assignedToId !== session.user.id) ||
-          (a.pickedUpById != null && a.pickedUpById !== session.user.id)
-      );
-      if (foreignAssignment) {
-        return NextResponse.json(
-          { error: "This inspection is assigned to another inspector." },
-          { status: 403 }
-        );
-      }
-    }
 
     // Property stock for the restock + full inventory count tools.
     const propertyStock = await db.propertyStock.findMany({
@@ -340,8 +328,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     // (effective-dated history), the same rate the pay code would use.
     const candidateRates = await loadPayRateBook([...rosterCandidates, ...payeeRoster].map((u) => u.id));
     const onJobDay = <T extends { id: string; hourlyRate: number | null }>(u: T): T => ({ ...u, hourlyRate: candidateRates.rateFor(u.id, job.scheduledDate, u.hourlyRate) });
-    const cleanerCandidates = rosterCandidates.map(onJobDay);
-    const reworkPayeeCandidates = payeeRoster.map(onJobDay);
+    // Pay rates are office information: an inspector gets the people, not
+    // their rates (see redactQaJobForInspector).
+    const cleanerCandidates = rosterCandidates.map(onJobDay).map((u) => (office ? u : withoutRate(u)));
+    const reworkPayeeCandidates = payeeRoster.map(onJobDay).map((u) => (office ? u : withoutRate(u)));
 
     // Resolve previously-saved per-section QA photos (keys → presigned URLs) so
     // re-opening the QA job shows the existing thumbnails.
@@ -683,7 +673,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     );
 
     return NextResponse.json({
-      job,
+      job: office ? job : redactQaJobForInspector(job),
       template: shownTemplate,
       templateCopy,
       assignment: assignment

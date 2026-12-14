@@ -156,7 +156,23 @@ function WorkDoneDialog({ item }: { item: MaintenanceListItem }) {
   );
 }
 
-type AssignableWorker = { id: string; name: string; trade: string | null; company: string | null };
+/** From GET /api/maintenance/workers: only this client's own people (lib/maintenance/client-workers.ts). */
+type AssignableWorker = {
+  id: string;
+  name: string;
+  trade: string | null;
+  company: string | null;
+  /** WAITING_FOR_OFFICE: their login waits for office approval and cannot be assigned yet. */
+  loginState?: "NO_LOGIN" | "ACTIVE" | "WAITING_FOR_OFFICE" | "SWITCHED_OFF";
+  assignable?: boolean;
+};
+
+function workerOptionLabel(w: AssignableWorker): string {
+  const base = `${w.name}${w.trade ? ` · ${w.trade}` : ""}${w.company ? ` (${w.company})` : ""}`;
+  if (w.loginState === "WAITING_FOR_OFFICE") return `${base} — waiting for office approval`;
+  if (w.loginState === "SWITCHED_OFF") return `${base} — login switched off`;
+  return base;
+}
 
 const money = (n: number) =>
   n.toLocaleString("en-AU", { style: "currency", currency: "AUD" });
@@ -264,12 +280,14 @@ function AddWorkerDialog() {
         return;
       }
       toast({
-        title: "Maintenance person added",
-        description: invite
-          ? b.invitationEmailSent
-            ? "A portal invite has been emailed to them."
-            : "Saved — but the invite email couldn't be sent; an admin can resend it."
-          : "You can now assign them to your items.",
+        title: b.awaitingApproval ? "Sent to the office for approval" : "Maintenance person added",
+        description: b.awaitingApproval
+          ? "Their login is waiting for office approval. Once the office approves it, they get the portal invite and you can assign them."
+          : invite
+            ? b.invitationEmailSent
+              ? "A portal invite has been emailed to them."
+              : "Saved — but the invite email couldn't be sent; an admin can resend it."
+            : "You can now assign them to your items.",
       });
       setOpen(false);
       setForm({ name: "", email: "", phone: "", trade: "", company: "" });
@@ -314,7 +332,7 @@ function AddWorkerDialog() {
           </div>
           <label className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/30 p-2.5 text-xs leading-snug">
             <Checkbox checked={invite} onCheckedChange={(v) => setInvite(v === true)} className="mt-0.5 shrink-0" />
-            <span>Invite them to the maintenance portal (emails a secure set-password link so they can manage their assigned jobs).</span>
+            <span>Ask for a maintenance portal login. The office approves it first; then they get a secure set-password link and you can assign them.</span>
           </label>
           <Button className="w-full" onClick={() => void save()} disabled={saving}>
             {saving ? "Adding…" : "Add maintenance person"}
@@ -382,11 +400,11 @@ function ManageDialog({ item, onSaved }: { item: MaintenanceListItem; onSaved: (
               <SelectTrigger><SelectValue placeholder="Choose a worker…" /></SelectTrigger>
               <SelectContent>
                 {workers.length === 0 ? (
-                  <div className="px-2 py-1.5 text-xs text-muted-foreground">No workers available yet.</div>
+                  <div className="px-2 py-1.5 text-xs text-muted-foreground">No maintenance people of yours yet.</div>
                 ) : (
                   workers.map((w) => (
-                    <SelectItem key={w.id} value={w.id}>
-                      {w.name}{w.trade ? ` · ${w.trade}` : ""}{w.company ? ` (${w.company})` : ""}
+                    <SelectItem key={w.id} value={w.id} disabled={w.assignable === false}>
+                      {workerOptionLabel(w)}
                     </SelectItem>
                   ))
                 )}

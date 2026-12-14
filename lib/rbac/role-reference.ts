@@ -57,7 +57,7 @@ export function roleSummaries(): Record<Role, string> {
   return {
     [Role.ADMIN]: "Everything, including settings, pricing, security and access. Presets and area levels never limit an administrator.",
     [Role.OPS_MANAGER]: opsDefaultSummary(),
-    [Role.QA_INSPECTOR]: "Claimable QA queue, inspections, and feedback to cleaners",
+    [Role.QA_INSPECTOR]: "Inspections assigned to them by the office, and feedback to cleaners",
     [Role.CLEANER]: "Assigned jobs, form submission, uploads, and time logs",
     [Role.CLIENT]: "Own properties and reports only",
     [Role.LAUNDRY]: "Laundry week schedule and ready queue",

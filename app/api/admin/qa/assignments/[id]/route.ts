@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { heldRolesOf } from "@/lib/auth/role-query";
 import { QaAssignmentStatus, Role } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -86,9 +87,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (body.assignedToId) {
       const user = await db.user.findUnique({
         where: { id: body.assignedToId },
-        select: { role: true, isActive: true },
+        select: { role: true, isActive: true, extraRoles: { select: { role: true } } },
       });
-      if (!user?.isActive || (user.role !== Role.QA_INSPECTOR && user.role !== Role.OPS_MANAGER)) {
+      // Held roles, not only the primary (same rule as POST /api/admin/qa/assignments).
+      if (!user?.isActive || !heldRolesOf(user).some((role) => role === Role.QA_INSPECTOR || role === Role.OPS_MANAGER)) {
         return NextResponse.json({ error: "Assign QA to an active QA inspector or OPS manager." }, { status: 400 });
       }
     }

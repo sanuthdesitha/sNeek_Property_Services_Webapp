@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
 
 const STOCK_SCAN_ROLES: Role[] = [Role.ADMIN, Role.OPS_MANAGER, Role.CLEANER];
@@ -8,11 +8,25 @@ import { db } from "@/lib/db";
 import { tallyScans, unitsPerScan } from "@/lib/inventory/barcodes";
 import { reconcileCountRun, shoppingNeedsFromCount } from "@/lib/inventory/count-run";
 import { notifyScanCountCompleted } from "@/lib/inventory/notifications";
+import {
+  canApplyStockDirectly,
+  submissionTimezone,
+  submitStockChangesForApproval,
+} from "@/lib/inventory/stock-scan-approval";
+import { deliverInboxIntentsNow } from "@/lib/notifications/inline-dispatch";
 
 export const runtime = "nodejs";
 
 /**
- * Approve a count run and write it to the stock.
+ * Approve a count run and write it to the stock — or, for anyone who is not
+ * office (a cleaner), send it to the office for approval.
+ *
+ * Owner decision (security review 2026-12-14): cleaners may count any property,
+ * but their numbers reach stock levels only when the office approves them. The
+ * count becomes a SUBMITTED stock run (lib/inventory/stock-scan-approval.ts)
+ * and the reply says `status: "PENDING_APPROVAL"`; nothing in PropertyStock or
+ * StockTx moves until ADMIN, or an OPS_MANAGER with the inventory pack at
+ * manage, applies it in Stock › Stock counts.
  *
  * THE COUNT IS RECOMPUTED HERE from the raw scans, rather than trusting figures
  * the client worked out. The review screen and this endpoint run the same pure
@@ -46,6 +60,30 @@ const bodySchema = z.object({
   taskId: z.string().trim().min(1).optional(),
   note: z.string().trim().max(500).optional(),
 });
+
+/**
+ * Close the ScanTask this count answers.
+ *
+ * updateMany, not update, because the WHERE is the authorisation: the task must
+ * belong to THIS caller and to THIS property. A guessed id from someone else's
+ * email otherwise closes their task off the back of a count they never did. No
+ * match simply stamps nothing.
+ *
+ * completedByCountAt goes on together with completedAt so "done" stays
+ * evidenced by a real count rather than merely asserted.
+ */
+async function closeScanTask(
+  tx: Prisma.TransactionClient,
+  taskId: string,
+  userId: string,
+  propertyId: string,
+) {
+  const now = new Date();
+  await tx.scanTask.updateMany({
+    where: { id: taskId, assigneeId: userId, propertyId, cancelledAt: null, completedAt: null },
+    data: { completedAt: now, completedByCountAt: now },
+  });
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -133,6 +171,56 @@ export async function POST(req: NextRequest) {
     // held — that turns the stock history into noise nobody can read.
     const changed = allLines.filter((line) => line.countedOnHand !== line.previousOnHand);
 
+    if (!(await canApplyStockDirectly(session.user))) {
+      const timezone = await submissionTimezone();
+      const submission = await db.$transaction(async (tx) => {
+        const result =
+          changed.length > 0
+            ? await submitStockChangesForApproval(tx, {
+                actor: {
+                  id: session.user.id,
+                  role: session.user.role as Role,
+                  heldRoles: session.user.heldRoles,
+                  label: session.user.name?.trim() || session.user.email || "A team member",
+                },
+                propertyId: body.propertyId,
+                source: "SCAN_COUNT",
+                note: body.note ?? null,
+                timezone,
+                lines: changed.flatMap((line) => {
+                  const row = stockByItem.get(line.itemId);
+                  if (!row) return [];
+                  const wasManual = Object.prototype.hasOwnProperty.call(overrides, line.itemId);
+                  return [
+                    {
+                      propertyStockId: row.id,
+                      countedOnHand: line.countedOnHand,
+                      note: wasManual ? "Counted by hand" : "Scanned",
+                    },
+                  ];
+                }),
+              })
+            : null;
+        // The count was done, so the ask is answered; the numbers wait.
+        if (body.taskId) await closeScanTask(tx, body.taskId, session.user.id, body.propertyId);
+        return result;
+      });
+      if (submission && submission.intentIds.length > 0) {
+        await deliverInboxIntentsNow(submission.intentIds).catch(() => undefined);
+      }
+      return NextResponse.json({
+        status: submission ? "PENDING_APPROVAL" : "NO_CHANGE",
+        applied: 0,
+        submitted: changed.length,
+        submissionId: submission?.runId ?? null,
+        zeroed: 0,
+        wouldZero: reconciliation.wouldZero.length,
+        unknown: reconciliation.unknown,
+        rejected,
+        countedBy: session.user.id,
+      });
+    }
+
     await db.$transaction(async (tx) => {
       for (const line of changed) {
         const row = stockByItem.get(line.itemId);
@@ -161,26 +249,7 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      if (body.taskId) {
-        const now = new Date();
-        // updateMany, not update, because the WHERE is the authorisation: the
-        // task must belong to THIS caller and to THIS property. A guessed id
-        // from someone else's email otherwise closes their task off the back
-        // of a count they never did. No match simply stamps nothing.
-        //
-        // completedByCountAt goes on together with completedAt so "done" stays
-        // evidenced by a real count rather than merely asserted.
-        await tx.scanTask.updateMany({
-          where: {
-            id: body.taskId,
-            assigneeId: session.user.id,
-            propertyId: body.propertyId,
-            cancelledAt: null,
-            completedAt: null,
-          },
-          data: { completedAt: now, completedByCountAt: now },
-        });
-      }
+      if (body.taskId) await closeScanTask(tx, body.taskId, session.user.id, body.propertyId);
     });
 
     // Tell the office. AFTER the transaction and deliberately not awaited
@@ -205,6 +274,7 @@ export async function POST(req: NextRequest) {
     }).catch(() => undefined);
 
     return NextResponse.json({
+      status: "APPLIED",
       applied: changed.length,
       zeroed: reconciliation.wouldZero.length,
       unknown: reconciliation.unknown,
