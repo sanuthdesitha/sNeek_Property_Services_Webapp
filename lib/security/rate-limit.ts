@@ -49,16 +49,32 @@ export function rateLimit(
 }
 
 /**
- * Extract a best-effort client IP from a request, reading `x-forwarded-for`
- * (first hop) then `x-real-ip`, falling back to "unknown".
+ * How many proxies in front of the app append to X-Forwarded-For. The client
+ * address is the entry that many places from the right: entries to its left
+ * were sent by the caller and can be anything (security review 2026-12-14).
+ * Default 1 (the Dokploy/Traefik proxy). Set TRUSTED_PROXY_HOPS when the app
+ * sits behind more than one proxy (for example a CDN in front of Traefik).
  */
-export function getClientIp(req: Request): string {
-  const forwarded = req.headers.get("x-forwarded-for");
+export function trustedProxyHops(): number {
+  const raw = Number(process.env.TRUSTED_PROXY_HOPS ?? "1");
+  return Number.isInteger(raw) && raw >= 1 && raw <= 5 ? raw : 1;
+}
+
+/** The client address from request headers, read from the trusted end of X-Forwarded-For. */
+export function clientIpFromHeaders(get: (name: string) => string | null | undefined): string {
+  const forwarded = get("x-forwarded-for");
   if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
+    const hops = forwarded.split(",").map((part) => part.trim()).filter(Boolean);
+    const index = hops.length - trustedProxyHops();
+    const chosen = hops[Math.max(0, index)];
+    if (chosen) return chosen;
   }
-  const realIp = req.headers.get("x-real-ip");
+  const realIp = get("x-real-ip");
   if (realIp) return realIp.trim();
   return "unknown";
+}
+
+/** The client address of a request (see clientIpFromHeaders). */
+export function getClientIp(req: Request): string {
+  return clientIpFromHeaders((name) => req.headers.get(name));
 }

@@ -531,8 +531,8 @@ function PasswordSection() {
   const [saving, setSaving] = React.useState(false);
 
   async function submit() {
-    if (newPassword.length < 8) {
-      toast({ title: "New password must be at least 8 characters.", variant: "destructive" });
+    if (newPassword.length < 10) {
+      toast({ title: "New password must be at least 10 characters.", variant: "destructive" });
       return;
     }
     if (newPassword !== confirm) {
@@ -578,7 +578,7 @@ function PasswordSection() {
           />
         </EField>
         <div className="grid gap-4 sm:grid-cols-2">
-          <EField label="New password" hint="At least 8 characters.">
+          <EField label="New password" hint="At least 10 characters.">
             <EInput
               type="password"
               autoComplete="new-password"
@@ -629,6 +629,7 @@ function TwoFactorSection() {
   const [code, setCode] = React.useState("");
   const [backupCodes, setBackupCodes] = React.useState<string[] | null>(null);
   const [disablePassword, setDisablePassword] = React.useState("");
+  const [switchPassword, setSwitchPassword] = React.useState("");
   const [showDisable, setShowDisable] = React.useState(false);
 
   React.useEffect(() => {
@@ -679,7 +680,8 @@ function TwoFactorSection() {
       const res = await fetch("/api/auth/2fa/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ method, code }),
+        // Changing a method that is already on needs the password (security review 2026-12-14).
+        body: JSON.stringify({ method, code, ...(status?.enabled ? { password: switchPassword } : {}) }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -689,6 +691,7 @@ function TwoFactorSection() {
       setBackupCodes(body.backupCodes || []);
       setSetup({ phase: "idle" });
       setCode("");
+      setSwitchPassword("");
       await load();
     } finally {
       setBusy(false);
@@ -877,8 +880,19 @@ function TwoFactorSection() {
                     className="max-w-[200px]"
                   />
                 </EField>
+                {status?.enabled ? (
+                  <EField label="Your password" hint="Changing two-step sign-in needs your password. Your current method works until you confirm.">
+                    <EInput
+                      type="password"
+                      autoComplete="current-password"
+                      value={switchPassword}
+                      onChange={(e) => setSwitchPassword(e.target.value)}
+                      className="max-w-[260px]"
+                    />
+                  </EField>
+                ) : null}
                 <div className="flex gap-2">
-                  <EButton size="sm" onClick={() => void confirmSetup()} disabled={busy || !code}>
+                  <EButton size="sm" onClick={() => void confirmSetup()} disabled={busy || !code || (status?.enabled === true && !switchPassword)}>
                     Verify &amp; turn on
                   </EButton>
                   <EButton
@@ -887,6 +901,7 @@ function TwoFactorSection() {
                     onClick={() => {
                       setSetup({ phase: "idle" });
                       setCode("");
+                      setSwitchPassword("");
                       setError(null);
                     }}
                   >

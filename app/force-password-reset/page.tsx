@@ -21,8 +21,8 @@ export default function ForcePasswordResetPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (form.newPassword.length < 8) {
-      setError("New password must be at least 8 characters.");
+    if (form.newPassword.length < 10) {
+      setError("New password must be at least 10 characters.");
       return;
     }
     if (form.newPassword !== form.confirmPassword) {
@@ -80,7 +80,7 @@ export default function ForcePasswordResetPage() {
                 value={form.newPassword}
                 onChange={(e) => setForm((prev) => ({ ...prev, newPassword: e.target.value }))}
                 required
-                minLength={8}
+                minLength={10}
               />
             </div>
             <div className="space-y-1.5">
@@ -90,7 +90,7 @@ export default function ForcePasswordResetPage() {
                 value={form.confirmPassword}
                 onChange={(e) => setForm((prev) => ({ ...prev, confirmPassword: e.target.value }))}
                 required
-                minLength={8}
+                minLength={10}
               />
             </div>
             <Button type="submit" className="w-full" disabled={saving}>

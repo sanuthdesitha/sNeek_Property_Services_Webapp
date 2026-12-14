@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
+import crypto from "crypto";
 import { encryptSecret, decryptSecret, isEncrypted } from "@/lib/security/encryption";
 
 /**
@@ -47,10 +48,26 @@ describe("encryptSecret", () => {
     expect(encryptSecret(undefined)).toBeNull();
   });
 
-  it("produces a prefixed enc:v1 payload", () => {
+  it("produces a prefixed enc:v2 (AES-GCM) payload", () => {
     withKey(KEY);
     const result = encryptSecret("1234#");
-    expect(result).toMatch(/^enc:v1:[0-9a-f]{32}:[0-9a-f]+$/);
+    expect(result).toMatch(/^enc:v2:[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/);
+  });
+
+  it("refuses a changed AES-GCM ciphertext instead of returning garbage", () => {
+    withKey(KEY);
+    const result = encryptSecret("1234#")!;
+    const last = result.slice(-1);
+    expect(decryptSecret(`${result.slice(0, -1)}${last === "0" ? "1" : "0"}`)).toBeNull();
+  });
+
+  it("still reads values written in the older enc:v1 (AES-CBC) format", () => {
+    withKey(KEY);
+    const key = crypto.createHash("sha256").update(KEY).digest();
+    const iv = crypto.randomBytes(16);
+    const cipher = crypto.createCipheriv("aes-256-cbc", key, iv);
+    const body = Buffer.concat([cipher.update("4321#", "utf8"), cipher.final()]);
+    expect(decryptSecret(`enc:v1:${iv.toString("hex")}:${body.toString("hex")}`)).toBe("4321#");
   });
 
   it("uses a fresh IV, so the same code does not encrypt to the same ciphertext", () => {

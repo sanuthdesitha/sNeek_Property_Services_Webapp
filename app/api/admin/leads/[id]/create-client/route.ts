@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/auth/password-policy";
 import { NextRequest, NextResponse } from "next/server";
 import { LeadStatus, Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
@@ -57,7 +57,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
 
     const tempPassword = generateTempPassword();
-    const passwordHash = await bcrypt.hash(tempPassword, 10);
+    const passwordHash = await hashPassword(tempPassword);
     const propertyAddress = deriveAddress(lead);
 
     const result = await db.$transaction(async (tx) => {

@@ -35,6 +35,30 @@ export const ACCOUNT_DESIGNS: readonly EmailDesignDefinition[] = [
     ]),
   }),
   design({
+    key: "ownEmailChangeCode", label: "Sign-in email change: confirm code", group: "accounts", typeKey: "account.security", audience: "Person changing their sign-in email (sent to the new address)",
+    trigger: "Someone changes the email they sign in with, from their profile.", security: true, whyLine: "", preferences: "none",
+    mustStay: ["Code", "Expiry", "Whole body fixed"], source: "lib/accounts/own-email-change.ts (fixed)",
+    variables: [CODE, v("expiryMinutes", "Minutes it works", "15", { required: true })],
+    defaults: doc("Confirm your new sign-in email", "Your code expires in {{expiryMinutes}} minutes.", [
+      heading("Confirm your new sign-in email", { lock: "fixed" }),
+      { type: "code", source: "code", lock: "fixed" },
+      paragraph("Enter this code in your profile to start signing in with this address. It expires in {{expiryMinutes}} minutes.", { lock: "fixed" }),
+      callout("action", "Never share this code. sNeek staff will never ask you for it.", { lock: "fixed" }),
+      note("Didn't ask for this? Ignore this email; nothing changes.", { lock: "fixed" }),
+    ]),
+  }),
+  design({
+    key: "ownEmailChangedNotice", label: "Sign-in email was changed", group: "accounts", typeKey: "account.security", audience: "Person whose sign-in email changed (sent to the old address)",
+    trigger: "Someone confirms a new sign-in email from their profile.", security: true, whyLine: "", preferences: "none",
+    mustStay: ["Whole body fixed"], source: "lib/accounts/own-email-change.ts (fixed)",
+    variables: [v("userName", "Person's name", "Jane", { fallback: "there" }), v("newEmail", "New address", "jane@example.com", { required: true })],
+    defaults: doc("Your sign-in email was changed", "Your account now signs in with {{newEmail}}.", [
+      heading("Your sign-in email was changed", { lock: "fixed" }),
+      paragraph("Hi {{userName}}, your sNeek account now signs in with {{newEmail}}. Emails will go there from now on.", { lock: "fixed" }),
+      callout("action", "If you didn't do this, contact your administrator straight away.", { lock: "fixed" }),
+    ]),
+  }),
+  design({
     key: "twoFactorRecovery", label: "Two-step verification: recovery link", group: "accounts", typeKey: "account.security", audience: "Person who cannot complete two-step sign-in",
     trigger: "Someone asks to recover access because they cannot complete two-step verification.", security: true, whyLine: "", preferences: "none",
     mustStay: ["Recovery link", "Expiry", "Whole body fixed"], source: "app/api/auth/2fa/recover (HTML in code, fixed)",

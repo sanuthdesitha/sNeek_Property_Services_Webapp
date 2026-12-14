@@ -309,7 +309,7 @@ describe.skipIf(!url)("property devices (explicit local DB)", () => {
       expect((await openChargeTasks(ringDevice.id))[0].title).toBe("Charge the Ring doorbell: Ring front door (21%)");
 
       const stored = await m.client.deviceProviderConnection.findUniqueOrThrow({ where: { provider: "RING" } });
-      expect(stored.refreshToken?.startsWith("enc:v1:")).toBe(true);
+      expect(stored.refreshToken?.startsWith("enc:v2:")).toBe(true);
       expect(decryptSecret(stored.refreshToken)).toBe(`REFRESH-ROTATED-${rotation}`);
       expect(stored.tokenVersion).toBe(2);
       expect((await readRingSecret())?.refreshToken).toBe(`REFRESH-ROTATED-${rotation}`);
@@ -319,7 +319,7 @@ describe.skipIf(!url)("property devices (explicit local DB)", () => {
       const audits = JSON.stringify(await m.client.auditLog.findMany({ where: { entity: "DeviceProviderConnection" } }));
       const views = JSON.stringify(await connectionViews(settings));
       for (const text of [runs, audits, views]) {
-        expect(text).not.toMatch(/REFRESH-|ACCESS-|enc:v1:/);
+        expect(text).not.toMatch(/REFRESH-|ACCESS-|enc:v[12]:/);
       }
     });
 

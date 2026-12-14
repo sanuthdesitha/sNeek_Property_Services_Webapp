@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { issueSignupOtp } from "@/lib/auth/registration-otp";
-import { readSignupCodeUse, SIGNUP_NOT_PENDING_MESSAGE } from "@/lib/auth/signup-pending";
+import { readSignupCodeUse } from "@/lib/auth/signup-pending";
 
 const resendOtpSchema = z.object({
   email: z.string().trim().email(),
@@ -17,16 +17,11 @@ export async function POST(req: NextRequest) {
       where: { email },
       select: { id: true, emailVerified: true, isActive: true },
     });
-    if (!user) {
-      return NextResponse.json({ error: "Account not found." }, { status: 404 });
-    }
-    if (user.emailVerified && user.isActive) {
-      return NextResponse.json({ error: "Account is already verified." }, { status: 400 });
-    }
+    // Same answer whether or not a pending registration exists (security
+    // review 2026-12-14): only a pending registration is actually sent a code.
+    if (!user || (user.emailVerified && user.isActive)) return NextResponse.json({ ok: true });
     // A disabled account that is not a fresh registration gets no code.
-    if ((await readSignupCodeUse(user)) === "REFUSE") {
-      return NextResponse.json({ error: SIGNUP_NOT_PENDING_MESSAGE }, { status: 403 });
-    }
+    if ((await readSignupCodeUse(user)) === "REFUSE") return NextResponse.json({ ok: true });
 
     const sent = await issueSignupOtp(email, { enforceCooldown: true });
     if (!sent.ok) {
@@ -34,7 +29,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });
   }
 }

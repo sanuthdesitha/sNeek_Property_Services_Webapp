@@ -35,7 +35,7 @@ describe("AI provider keys", () => {
   it("stores only ciphertext and shows only the last four characters", async () => {
     await saveAiCredential({ provider: "openai", apiKey: "sk-openai-secret-abcd" }, "admin-1");
     const stored = JSON.stringify(m.rows.get(AI_CREDENTIALS_KEY));
-    expect(stored).not.toContain("sk-openai-secret-abcd"); expect(stored).toContain("enc:v1:");
+    expect(stored).not.toContain("sk-openai-secret-abcd"); expect(stored).toContain("enc:v2:");
     const states = await getPublicCredentialStates();
     expect(states).toEqual(expect.arrayContaining([
       { provider: "openai", state: "saved", hint: "••••abcd" },

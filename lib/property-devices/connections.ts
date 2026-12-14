@@ -17,7 +17,7 @@ import "server-only";
  */
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { decryptSecret, encryptSecret } from "@/lib/security/encryption";
+import { decryptSecret, encryptSecret, isEncrypted } from "@/lib/security/encryption";
 import { defaultFetchDeps, ProviderHttpError, type ProviderFetchDeps } from "./providers/http";
 import { newRingHardwareId, ringSignIn } from "./providers/ring-client";
 import { minutCheck, type MinutCredentials } from "./providers/minut-client";
@@ -129,7 +129,7 @@ export async function readRingSecret(): Promise<{ refreshToken: string; hardware
   const row = await db.deviceProviderConnection.findUnique({ where: { provider: "RING" }, select: { refreshToken: true, hardwareId: true, tokenVersion: true, status: true } });
   if (!row?.refreshToken || !row.hardwareId || row.status !== "CONNECTED") return null;
   const refreshToken = decryptSecret(row.refreshToken);
-  if (!refreshToken || refreshToken.startsWith("enc:v1:")) return null;
+  if (!refreshToken || isEncrypted(refreshToken)) return null;
   return { refreshToken, hardwareId: row.hardwareId, tokenVersion: row.tokenVersion };
 }
 

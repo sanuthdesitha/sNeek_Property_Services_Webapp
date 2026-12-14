@@ -46,7 +46,7 @@ export const createUserByAdminSchema = z
     // recipient sets one via the invitation link. When `invite` is false,
     // an admin-chosen password is required.
     invite: z.boolean().optional().default(true),
-    password: z.string().min(8, "Password must be at least 8 characters").optional(),
+    password: z.string().min(10, "Password must be at least 10 characters").optional(),
     role: adminCreateRoleSchema,
     phone: optionalAustralianMobileSchema,
     clientId: z.string().trim().optional(),
@@ -94,7 +94,7 @@ export const registerSchema = z
   .object({
     name: requiredNameSchema,
     email: requiredEmailSchema,
-    password: z.string().min(8, "Password must be at least 8 characters"),
+    password: z.string().min(10, "Password must be at least 10 characters"),
     role: registerRoleSchema,
     phone: optionalAustralianMobileSchema,
     clientName: optionalBusinessNameSchema,
