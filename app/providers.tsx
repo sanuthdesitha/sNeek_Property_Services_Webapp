@@ -13,6 +13,7 @@ import { LiveNotifications } from "@/components/shared/live-notifications";
 import { NativeDevicePushRegistration } from "@/components/shared/native-device-push-registration";
 import { WebPushSubscriber } from "@/components/notifications/web-push-subscriber";
 import { AppInstallPrompt } from "@/components/shared/app-install-prompt";
+import { AccountCacheGuard } from "@/components/shared/account-cache-guard";
 import { useEffect, useState } from "react";
 import type { OpsNavigationSeed } from "@/lib/rbac/ops-navigation-seed-types";
 
@@ -75,7 +76,7 @@ export function Providers({ children, accountContext = null, opsSeed = null }: {
         <OpsAccessProvider seed={opsSeed}><div>{children}</div></OpsAccessProvider>
         <GlobalRequestProgress />
         <LiveNotifications />
-        {!accountContext ? <><NativeDevicePushRegistration /><WebPushSubscriber /></> : null}
+        {!accountContext ? <><NativeDevicePushRegistration /><WebPushSubscriber /><AccountCacheGuard /></> : null}
         <AppInstallPrompt />
         <TextHistorySuggestions />
         <Toaster />

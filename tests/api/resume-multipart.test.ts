@@ -4,17 +4,17 @@ import { NextRequest } from "next/server";
 const mocks = vi.hoisted(() => ({ session: vi.fn(), head: vi.fn(), list: vi.fn(), create: vi.fn(), sign: vi.fn(), compressed: vi.fn() }));
 vi.mock("@/lib/media/video-compression-queue", () => ({ wasCompressedFrom: mocks.compressed }));
 vi.mock("@/lib/auth/session", () => ({ requireSession: mocks.session }));
-vi.mock("@/lib/s3", () => ({ publicUrl: (key: string) => `https://cdn.test/${key}`, resolveS3: async () => ({ bucket: "bucket", client: {
+vi.mock("@/lib/s3", () => ({ publicUrl: (key: string) => `https://cdn.test/${key}`, presignUploadPartUrl: (_storage: unknown, input: unknown) => mocks.sign(input), resolveS3: async () => ({ bucket: "bucket", client: {
  headObject: (args: unknown) => ({ promise: () => mocks.head(args) }), listParts: (args: unknown) => ({ promise: () => mocks.list(args) }),
  createMultipartUpload: (args: unknown) => ({ promise: () => mocks.create(args) }), getSignedUrlPromise: mocks.sign,
 } }) }));
 import { POST } from "@/app/api/uploads/resume-multipart/route";
 const partSize = 5 * 1024 * 1024;
-const input = { key: "forms/job/capture/cleaner/video.mp4", uploadId: "upload", size: partSize + 3, partSize, contentType: "video/mp4" };
+const input = { key: "forms/job/capture/cleaner/0b6f9a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b.mp4", uploadId: "upload", size: partSize + 3, partSize, contentType: "video/mp4" };
 const send = (patch = {}) => POST(new NextRequest("http://localhost/api/uploads/resume-multipart", { method: "POST", body: JSON.stringify({ ...input, ...patch }) }));
 beforeEach(() => {
  vi.resetAllMocks();
- mocks.session.mockResolvedValue({ user: { id: "cleaner" } });
+ mocks.session.mockResolvedValue({ user: { id: "cleaner", role: "CLEANER" } });
  mocks.head.mockRejectedValue({ code: "NotFound", statusCode: 404 });
  mocks.list.mockResolvedValue({ Parts: [{ PartNumber: 1, ETag: '"first"', Size: partSize }] });
  mocks.create.mockResolvedValue({ UploadId: "replacement" });
@@ -37,7 +37,7 @@ it("restarts an old aborted upload only at its existing key", async () => {
  mocks.list.mockRejectedValue({ code: "NoSuchUpload" });
  expect(await (await send()).json()).toMatchObject({ key: input.key, uploadId: "replacement", uploadedParts: [] });
  expect(mocks.head).toHaveBeenCalledTimes(2);
- expect(mocks.create).toHaveBeenCalledWith({ Bucket: "bucket", Key: input.key, ContentType: "video/mp4" });
+ expect(mocks.create).toHaveBeenCalledWith({ Bucket: "bucket", Key: input.key, ContentType: "video/mp4", Metadata: { "declared-bytes": String(input.size) } });
 });
 it("handles completion racing with the parts lookup", async () => {
  mocks.list.mockRejectedValue({ code: "NoSuchUpload" });
@@ -56,7 +56,7 @@ it("does not trust an object with different bytes or part lengths (a refusal, no
  mocks.list.mockResolvedValueOnce({ Parts: [{ PartNumber: 1, ETag: "receipt", Size: 1 }] });
  expect((await send()).status).toBe(409); expect(mocks.create).not.toHaveBeenCalled();
 });
-it.each(["forms/job/capture/other/video.mp4", "../cleaner/video.mp4"])("denies unsafe ownership %s", async key => {
+it.each(["forms/job/capture/other/0b6f9a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b.mp4", "../cleaner/0b6f9a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b.mp4"])("denies unsafe ownership %s", async key => {
  expect((await send({ key })).status).toBe(403); expect(mocks.head).not.toHaveBeenCalled();
 });
 it("requires a live session", async () => {

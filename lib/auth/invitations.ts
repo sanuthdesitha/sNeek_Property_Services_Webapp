@@ -132,7 +132,7 @@ export async function sendInvitationEmail(params: {
     const sent = await sendEmailDetailed({ to: params.to, subject, html, transactional: true, critical: true });
     return { ok: sent.ok, error: sent.ok ? undefined : sent.error, acceptance: sent.acceptance ?? (sent.ok ? "ACCEPTED" : "NOT_ACCEPTED"), skipped: sent.skipped === true, externalId: sent.externalId ?? null };
   } catch (err: any) {
-    logger.error({ err, to: params.to }, "Failed to send invitation email");
+    logger.error({ err: { name: err?.name, message: err?.message } }, "Failed to send invitation email");
     return { ok: false, error: err?.message ?? "send_failed", acceptance: "UNKNOWN", skipped: false, externalId: null };
   }
 }

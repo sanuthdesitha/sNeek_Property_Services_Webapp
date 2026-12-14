@@ -11,7 +11,7 @@ import { requireSession } from "@/lib/auth/session";
 import { publicUrl, resolveS3 } from "@/lib/s3";
 import { enqueueVideoCompression } from "@/lib/media/video-compression-queue";
 import { sanitizeUploadFolder, isAllowedUploadContentType } from "@/lib/uploads/validate";
-import { videoCeilingMessage, videoUploadCeilingBytes } from "@/lib/uploads/video-limits";
+import { SINGLE_UPLOAD_MAX_PHOTO_OR_DOCUMENT_BYTES, videoCeilingMessage, videoUploadCeilingBytes } from "@/lib/uploads/video-limits";
 import { uploadRouteErrorResponse } from "@/lib/uploads/route-errors";
 
 export const runtime = "nodejs";
@@ -19,7 +19,7 @@ export const runtime = "nodejs";
 // worker (lib/media/video-compression-queue), never in this process's request.
 export const maxDuration = 300;
 
-const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // 20MB
+const MAX_IMAGE_BYTES = SINGLE_UPLOAD_MAX_PHOTO_OR_DOCUMENT_BYTES; // 20MB, shared with /api/uploads/presign
 /**
  * Transport bound for videos sent THROUGH this route. `req.formData()` holds
  * the whole body in server memory, so videos larger than this must use the

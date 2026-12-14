@@ -8,6 +8,7 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
+import { WORKER_NOT_YOURS_MESSAGE, workerAssignRefusal } from "@/lib/maintenance/client-workers";
 import {
   getMaintenanceItem,
   updateMaintenanceItem,
@@ -235,6 +236,15 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     // rule: "clients may assign directly to a maintenance worker OR to admin".
     if (wantsAssign) {
       const target = parseAssignTarget(body.assignWorkerId);
+      // A client picks only from their own maintenance people, and not one whose
+      // login waits for office approval (lib/maintenance/client-workers.ts).
+      if (target?.kind === "WORKER" && !canManage) {
+        const clientId = item.property?.clientId ?? null;
+        const refusal = clientId
+          ? await workerAssignRefusal(target.workerId, clientId)
+          : { status: 403 as const, message: WORKER_NOT_YOURS_MESSAGE };
+        if (refusal) return NextResponse.json({ error: refusal.message }, { status: refusal.status });
+      }
       if (target?.kind === "WORKER") {
         await assignMaintenanceItem({
           itemId: params.id,

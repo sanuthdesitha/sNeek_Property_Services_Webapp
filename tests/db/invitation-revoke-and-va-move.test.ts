@@ -23,7 +23,7 @@ vi.mock("@/lib/db", () => ({ db: new Proxy({}, { get(_t, key) { const value = (m
 // The auth-state store is a fixture-wide setting; it is not what these tests are about.
 vi.mock("@/lib/auth/account-state", () => ({ upsertAuthUserState: vi.fn(async () => ({})) }));
 
-import { createUserInvitation } from "@/lib/auth/invitations";
+import { createUserInvitation, invitationLinkToken } from "@/lib/auth/invitations";
 import { invitationLinkState } from "@/lib/auth/invitation-state";
 import { revokeInvitation, revokeInvitations } from "@/lib/accounts/invitation-revoke";
 import { AccountEmailError, type AccountEmailActor } from "@/lib/accounts/account-emails";
@@ -46,8 +46,10 @@ function permissions(keys: string[]): Prisma.InputJsonValue {
   return Object.fromEntries(VA_PERMISSION_KEYS.map((key) => [key, keys.includes(key)]));
 }
 
+/** The link token as emailed: the database keeps only `inv1:<id>`, the link carries `<id>.<signature>`. */
 async function tokenOf(userId: string): Promise<string> {
-  return (await m.client.userInvitation.findUniqueOrThrow({ where: { userId } })).token;
+  const stored = (await m.client.userInvitation.findUniqueOrThrow({ where: { userId } })).token;
+  return invitationLinkToken(stored);
 }
 
 const getInvite = (token: string) => acceptGet(new NextRequest(`http://local/api/auth/accept-invite/${token}`), { params: { token } });

@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-const m = vi.hoisted(() => ({ auth: vi.fn(), item: vi.fn(), access: vi.fn(), quote: vi.fn(), decision: vi.fn(), assign: vi.fn(), route: vi.fn(), attach: vi.fn(), status: vi.fn(), edit: vi.fn(), update: vi.fn() }));
+const m = vi.hoisted(() => ({ auth: vi.fn(), item: vi.fn(), access: vi.fn(), quote: vi.fn(), decision: vi.fn(), assign: vi.fn(), route: vi.fn(), attach: vi.fn(), status: vi.fn(), edit: vi.fn(), update: vi.fn(), refusal: vi.fn() }));
+vi.mock("@/lib/maintenance/client-workers", () => ({ workerAssignRefusal: m.refusal, WORKER_NOT_YOURS_MESSAGE: "not yours" }));
 vi.mock("@/lib/auth/session", () => ({ requireSession: m.auth }));
 vi.mock("@/lib/maintenance/service", () => ({ getMaintenanceItem: m.item, updateMaintenanceItem: m.edit, updateMaintenanceStatus: m.status, setMaintenanceQuote: m.quote, decideMaintenanceCost: m.decision }));
 vi.mock("@/lib/maintenance/access", () => ({ resolvePropertyAccess: m.access, resolvePhotoUrls: async () => [] }));
@@ -41,4 +42,25 @@ it("denied property scope prevents action planning and writes", async () => {
  m.access.mockResolvedValue({ allowed: false });
  expect((await run({ attachJobId: "job" })).status).toBe(403);
  mutations().forEach(fn => expect(fn).not.toHaveBeenCalled());
+});
+
+// Owner decision 2026-12-14: a client assigns only their own approved people.
+it("an owning client cannot assign a worker outside their directory or waiting for approval", async () => {
+ m.auth.mockResolvedValue({ user: { id: "client", role: "CLIENT" } });
+ m.item.mockResolvedValue({ id: "item", propertyId: "property", jobId: null, clientVisible: true, photoKeys: [], property: { clientId: "client-1" } });
+ m.refusal.mockResolvedValueOnce({ status: 403, message: "not yours" });
+ const foreign = await run({ assignWorkerId: "office-worker" });
+ expect(foreign.status).toBe(403);
+ expect(m.refusal).toHaveBeenCalledWith("office-worker", "client-1");
+ m.refusal.mockResolvedValueOnce({ status: 409, message: "waiting for office approval" });
+ expect((await run({ assignWorkerId: "pending" })).status).toBe(409);
+ expect(m.assign).not.toHaveBeenCalled();
+ m.refusal.mockResolvedValueOnce(null);
+ expect((await run({ assignWorkerId: "mine" })).status).toBe(200);
+ expect(m.assign).toHaveBeenCalledWith(expect.objectContaining({ itemId: "item", workerId: "mine" }));
+});
+it("the office assignment path does not apply the client directory", async () => {
+ m.item.mockResolvedValue({ id: "item", propertyId: "property", jobId: null, clientVisible: true, photoKeys: [], property: { clientId: "client-1" } });
+ expect((await run({ assignWorkerId: "office-worker" })).status).toBe(200);
+ expect(m.refusal).not.toHaveBeenCalled();
 });

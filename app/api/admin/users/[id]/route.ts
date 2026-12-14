@@ -16,8 +16,7 @@ import { assertAnotherActiveAdmin, leavesAdminSet } from "@/lib/accounts/account
 import { loadPersonProfile } from "@/lib/accounts/person-profile";
 import { toPersonProfile } from "@/lib/accounts/person-types";
 import { personCapabilities, resolveAccountsViewer } from "@/lib/accounts/viewer";
-import { clearAwaitingApproval } from "@/lib/auth/signup-approval";
-import { sendWelcomeEmailOnce } from "@/lib/auth/welcome-email";
+import { completeAccountApproval, type ApprovalFollowUp } from "@/lib/auth/approval-follow-up";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -184,17 +183,22 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       },
     });
 
-    // A self-registration waiting for approval (owner decision 2026-12-14):
-    // switching it on ends the wait and sends the welcome email once.
+    // An account waiting for approval (owner decisions 2026-12-14: a
+    // self-registration, or a maintenance worker a client added): switching it
+    // on ends the wait and sends its one follow-up — the welcome email, or the
+    // worker's set-password invitation (lib/auth/approval-follow-up.ts).
     let registrationApproved = false;
+    let approvalFollowUp: ApprovalFollowUp | null = null;
     if (body.isActive === true && updated.isActive) {
-      registrationApproved = await clearAwaitingApproval(updated.id).catch(() => false);
-      if (registrationApproved) {
-        await sendWelcomeEmailOnce({ id: updated.id, email: updated.email, name: updated.name ?? null, role: updated.role }, req).catch(() => false);
-      }
+      approvalFollowUp = await completeAccountApproval(
+        { id: updated.id, email: updated.email, name: updated.name ?? null, role: updated.role },
+        session.user.id,
+        req,
+      );
+      registrationApproved = approvalFollowUp.approved;
     }
 
-    return NextResponse.json({ ...updated, extendedProfile, registrationApproved });
+    return NextResponse.json({ ...updated, extendedProfile, registrationApproved, approvalFollowUp });
   } catch (err: any) {
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: getValidationErrorMessage(err, "Update failed.") }, { status });

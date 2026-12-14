@@ -16,7 +16,7 @@
  * runs, including the safeguards gate, whose decision this test controls.
  */
 import { randomUUID } from "node:crypto";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
@@ -90,11 +90,19 @@ function deepKeys(value: unknown, keys = new Set<string>()): Set<string> {
   return keys;
 }
 
+const OPS_POLICY_KEY = "ops_feature_permissions_v1";
+let savedOpsPolicy: unknown;
+
 describe.skipIf(!url)("client-handled maintenance (database)", () => {
   beforeAll(async () => {
     if (new URL(url!).hostname !== "127.0.0.1" || new URL(url!).port !== "55439") throw Error("Dedicated loopback fixture database required");
     process.env.RESEND_API_KEY = "re_test_stub";
     m.client = new PrismaClient({ datasources: { db: { url } } });
+    // An operations manager without a pack gets no office notices (owner rule of
+    // 2026-12-14: no assignment means no access), so this one holds maintenance.
+    savedOpsPolicy = (await m.client.appSetting.findUnique({ where: { key: OPS_POLICY_KEY } }))?.value;
+    const opsPolicy = { revision: 1, presets: [], assignments: { [id("ops")]: { presetId: "existing", overrides: { maintenance: "manage" } } } };
+    await m.client.appSetting.upsert({ where: { key: OPS_POLICY_KEY }, create: { key: OPS_POLICY_KEY, value: opsPolicy }, update: { value: opsPolicy } });
     await m.client.user.createMany({
       data: [
         { id: id("admin"), email: `${id("admin")}@test.local`, role: "ADMIN", name: "Ada Admin" },
@@ -151,6 +159,8 @@ describe.skipIf(!url)("client-handled maintenance (database)", () => {
 
   afterAll(async () => {
     if (!m.client) return;
+    if (savedOpsPolicy === undefined) await m.client.appSetting.deleteMany({ where: { key: OPS_POLICY_KEY } });
+    else await m.client.appSetting.update({ where: { key: OPS_POLICY_KEY }, data: { value: savedOpsPolicy as Prisma.InputJsonValue } });
     const itemIds = ["main", "hidden", "worker", "quote", "approved", "roster", "case", "race", "decline", "manly"].map(id);
     const userIds = ["admin", "ops", "cleaner", "ua", "ua2", "ub", "va1", "va2"].map(id);
     await m.client.notificationAttempt.deleteMany({ where: { intent: { recipientId: { in: userIds } } } });

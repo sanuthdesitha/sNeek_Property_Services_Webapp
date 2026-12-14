@@ -95,7 +95,23 @@ interface MaintenanceItemDetail {
   resolutionNote: string | null;
   finishPhotos?: Array<{ key: string; url: string }>;
 }
-type AssignableWorker = { id: string; name: string; trade: string | null; company: string | null };
+/** From GET /api/maintenance/workers: only this client's own people (lib/maintenance/client-workers.ts). */
+type AssignableWorker = {
+  id: string;
+  name: string;
+  trade: string | null;
+  company: string | null;
+  /** WAITING_FOR_OFFICE: their login waits for office approval and cannot be assigned yet. */
+  loginState?: "NO_LOGIN" | "ACTIVE" | "WAITING_FOR_OFFICE" | "SWITCHED_OFF";
+  assignable?: boolean;
+};
+
+function workerOptionLabel(w: AssignableWorker): string {
+  const base = `${w.name}${w.trade ? ` · ${w.trade}` : ""}${w.company ? ` (${w.company})` : ""}`;
+  if (w.loginState === "WAITING_FOR_OFFICE") return `${base} — waiting for office approval`;
+  if (w.loginState === "SWITCHED_OFF") return `${base} — login switched off`;
+  return base;
+}
 
 /* ── Photo upload helper (via /api/uploads/direct) ─────────────────────── */
 function usePhotoUpload() {
@@ -371,12 +387,14 @@ function AddWorkerModal() {
         return;
       }
       toast({
-        title: "Maintenance person added",
-        description: invite
-          ? b.invitationEmailSent
-            ? "A portal invite has been emailed to them."
-            : "Saved — invite email couldn't be sent; an admin can resend it."
-          : "You can now assign them to your items.",
+        title: b.awaitingApproval ? "Sent to the office for approval" : "Maintenance person added",
+        description: b.awaitingApproval
+          ? "Their login is waiting for office approval. Once the office approves it, they get the portal invite and you can assign them."
+          : invite
+            ? b.invitationEmailSent
+              ? "A portal invite has been emailed to them."
+              : "Saved — invite email couldn't be sent; an admin can resend it."
+            : "You can now assign them to your items.",
       });
       setOpen(false);
       setForm({ name: "", email: "", phone: "", trade: "", company: "" });
@@ -413,7 +431,7 @@ function AddWorkerModal() {
             </EField>
           </div>
           <ECheckTile checked={invite} onChange={setInvite}>
-            Invite them to the maintenance portal (emails a secure set-password link so they can manage assigned jobs).
+            Ask for a maintenance portal login. The office approves it first; then they get a secure set-password link and you can assign them.
           </ECheckTile>
           {error ? <EInlineNotice tone="danger">{error}</EInlineNotice> : null}
           <EButton className="w-full" onClick={() => void save()} disabled={saving}>
@@ -478,12 +496,10 @@ function ManageModal({ item, onSaved }: { item: MaintenanceListItem; onSaved: ()
           <div className="space-y-2">
             <EField label="Assign a maintenance person">
               <ESelect value={workerId} onChange={(e) => setWorkerId(e.target.value)}>
-                <option value="">Choose a worker…</option>
+                <option value="">{workers.length === 0 ? "No maintenance people of yours yet" : "Choose one of your people…"}</option>
                 {workers.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                    {w.trade ? ` · ${w.trade}` : ""}
-                    {w.company ? ` (${w.company})` : ""}
+                  <option key={w.id} value={w.id} disabled={w.assignable === false}>
+                    {workerOptionLabel(w)}
                   </option>
                 ))}
               </ESelect>

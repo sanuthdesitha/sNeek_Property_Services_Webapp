@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { reportHtmlHeaders } from "@/lib/security/report-html-headers";
 import { QuoteStatus, Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
 import { createQuoteSchema } from "@/lib/validations/quote";
@@ -43,10 +44,7 @@ export async function POST(req: NextRequest) {
       });
     } catch {
       return new NextResponse(html, {
-        headers: {
-          "Content-Type": "text/html",
-          "Content-Disposition": 'inline; filename="quote-preview.html"',
-        },
+        headers: reportHtmlHeaders({ "Content-Disposition": 'inline; filename="quote-preview.html"' }),
       });
     }
   } catch (err: any) {

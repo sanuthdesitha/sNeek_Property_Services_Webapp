@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { QaAssignmentStatus, Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
+import { qaAssignmentClaimableWhere, qaAssignmentOwnerWhere } from "@/lib/qa/ownership";
+import { QaJobAccessError, isQaOffice, qaJobAccessErrorBody, requireQaJobAccess } from "@/lib/qa/job-access";
 import { db } from "@/lib/db";
 import { haversineMeters } from "@/lib/jobs/gps";
 import { classifyCheckInLocation, resolveOnSiteRadius } from "@/lib/gps/distance";
@@ -29,6 +31,10 @@ function toNumber(value: unknown) {
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await requireRole([...QA_ROLES]);
+    // ASSIGNED JOBS ONLY (lib/qa/job-access.ts).
+    const viewer = { id: session.user.id, role: session.user.role, heldRoles: session.user.heldRoles };
+    const office = isQaOffice(viewer);
+    if (!office) await requireQaJobAccess(viewer, params.id, { rejectForeignActive: true });
     const body = (await req.json().catch(() => ({}))) as {
       lat?: unknown;
       lng?: unknown;
@@ -76,7 +82,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       where: {
         jobId: params.id,
         status: { in: [QaAssignmentStatus.OPEN, QaAssignmentStatus.ASSIGNED, QaAssignmentStatus.IN_PROGRESS] },
-        OR: [{ assignedToId: null }, { assignedToId: session.user.id }, { pickedUpById: session.user.id }],
+        ...(office ? qaAssignmentClaimableWhere(session.user.id) : qaAssignmentOwnerWhere(session.user.id)),
       },
       orderBy: { createdAt: "desc" },
     });
@@ -194,6 +200,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
             : "Checked in.",
     });
   } catch (err: any) {
+    if (err instanceof QaJobAccessError) return NextResponse.json(qaJobAccessErrorBody(err), { status: 403 });
     const status = err?.message === "UNAUTHORIZED" ? 401 : err?.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err?.message ?? "Could not record the QA check-in." }, { status });
   }

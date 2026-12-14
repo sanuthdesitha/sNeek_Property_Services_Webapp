@@ -9,12 +9,14 @@
  * the browser's push service (even when the site/PWA is closed) and showing a
  * device notification, plus focusing/opening the app when the user taps it.
  *
- * Workbox owns precaching/runtime caching — do NOT add caching here.
+ * Workbox owns precaching/runtime caching — do NOT add caching here. The
+ * imported clean-up modules only delete cached signed-in data.
  */
 
 export {};
 
 import "./retained-cache-upgrade";
+import "./account-cache-cleanup";
 
 declare const self: ServiceWorkerGlobalScope;
 

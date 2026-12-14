@@ -239,7 +239,7 @@ export function StockRunWorkspace({ apiBase }: { apiBase: string }) {
           : action === "DISCARDED"
           ? "Stock count discarded"
           : action === "SUBMITTED"
-          ? "Stock count submitted"
+          ? "Stock count sent for office approval"
           : "Stock run saved",
     });
     setRun(body);
@@ -311,7 +311,7 @@ export function StockRunWorkspace({ apiBase }: { apiBase: string }) {
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[0.875rem] font-[550]">{row.title}</span>
                     <EBadge tone={STATUS_TONE[row.status]} soft>
-                      {row.status.replace(/_/g, " ")}
+                      {row.status === "SUBMITTED" ? "Awaiting office approval" : row.status.replace(/_/g, " ")}
                     </EBadge>
                   </div>
                   <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">

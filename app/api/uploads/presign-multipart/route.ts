@@ -2,18 +2,29 @@ import { safeUploadExtension } from "@/lib/uploads/validate";
 import { NextRequest, NextResponse } from "next/server";
 import { uploadFolderAllowedForRole } from "@/lib/uploads/ownership";
 import { requireSession } from "@/lib/auth/session";
-import { resolveS3 } from "@/lib/s3";
+import { presignUploadPartUrl, resolveS3 } from "@/lib/s3";
 import { z } from "zod";
 import { randomUUID } from "crypto";
 import { sanitizeUploadFolder, isAllowedUploadContentType, allowedUploadKind } from "@/lib/uploads/validate";
-import { MULTIPART_MAX_FILE_BYTES, videoCeilingMessage, videoUploadCeilingBytes } from "@/lib/uploads/video-limits";
+import {
+  MULTIPART_MAX_FILE_BYTES,
+  chooseMultipartPartSize,
+  multipartPartBytes,
+  videoCeilingMessage,
+  videoUploadCeilingBytes,
+} from "@/lib/uploads/video-limits";
 import { uploadRouteErrorResponse } from "@/lib/uploads/route-errors";
+import { DECLARED_BYTES_METADATA } from "@/lib/uploads/multipart-scope";
 
 const schema = z.object({
   filename: z.string(),
   contentType: z.string(),
   partsCount: z.number().int().positive().max(10_000),
-  /** Whole file size; sent by current pages so the owner's video ceiling can refuse early. */
+  /**
+   * Whole file size. Required since 2026-12-14 (every page has sent it since
+   * 2026-12-03): each part URL is signed for its exact size, so the stored
+   * file cannot be larger than declared.
+   */
   size: z.number().int().positive().max(MULTIPART_MAX_FILE_BYTES).optional(),
   folder: z.string().optional().default("uploads"),
 });
@@ -37,33 +48,50 @@ export async function POST(req: NextRequest) {
     if (!isAllowedUploadContentType(parsed.contentType, parsed.filename)) {
       return NextResponse.json({ error: "Unsupported file type." }, { status: 415 });
     }
+    // A page from before 2026-12-03 did not declare the size; without it the
+    // parts cannot be signed for their sizes, so it is refused with a reload
+    // instruction rather than allocated without a bound.
+    if (parsed.size === undefined) {
+      return NextResponse.json({ error: "Reload the page and add the file again.", code: "UPLOAD_SIZE_REQUIRED" }, { status: 400 });
+    }
+    const size = parsed.size;
     // No application limit for videos unless the owner set VIDEO_MAX_UPLOAD_MB.
-    // Completion checks the stored size again, so an older page that does not
-    // declare a size cannot pass a ceiling either.
+    // Completion checks the stored size again.
     const ceiling = videoUploadCeilingBytes();
-    if (ceiling !== null && parsed.size !== undefined && parsed.size > ceiling && allowedUploadKind(parsed.contentType, parsed.filename) === "video") {
+    if (ceiling !== null && size > ceiling && allowedUploadKind(parsed.contentType, parsed.filename) === "video") {
       return NextResponse.json({ error: videoCeilingMessage(ceiling), code: "VIDEO_TOO_LARGE" }, { status: 413 });
+    }
+    // The parts must be the ones the shared part rule gives for this size
+    // (lib/uploads/multipart-client.ts uses the same rule).
+    const partSize = chooseMultipartPartSize(size);
+    if (parsed.partsCount !== Math.ceil(size / partSize)) {
+      return NextResponse.json({ error: "The upload parts do not match the file size. Reload the page and add the file again.", code: "UPLOAD_PARTS_MISMATCH" }, { status: 400 });
     }
 
     const ext = safeUploadExtension(parsed.filename);
     const key = `${folder}/${session.user.id}/${randomUUID()}.${ext}`;
-    const { client: s3, bucket: Bucket } = await resolveS3();
+    const storage = await resolveS3();
 
-    const created = await s3
-      .createMultipartUpload({ Bucket, Key: key, ContentType: parsed.contentType })
+    const created = await storage.client
+      .createMultipartUpload({
+        Bucket: storage.bucket,
+        Key: key,
+        ContentType: parsed.contentType,
+        // Completion compares the stored size with this, which also bounds
+        // parts streamed through /api/uploads/part.
+        Metadata: { [DECLARED_BYTES_METADATA]: String(size) },
+      })
       .promise();
     if (!created.UploadId) throw new Error("S3 did not return UploadId");
 
     const partUrls: string[] = [];
-    for (let i = 1; i <= parsed.partsCount; i++) {
-      const url = await s3.getSignedUrlPromise("uploadPart", {
-        Bucket,
-        Key: key,
-        UploadId: created.UploadId,
-        PartNumber: i,
-        Expires: 3600,
-      });
-      partUrls.push(url);
+    for (let partNumber = 1; partNumber <= parsed.partsCount; partNumber++) {
+      partUrls.push(await presignUploadPartUrl(storage, {
+        key,
+        uploadId: created.UploadId,
+        partNumber,
+        contentLength: multipartPartBytes(size, partSize, partNumber),
+      }));
     }
 
     return NextResponse.json({ uploadId: created.UploadId, key, partUrls });

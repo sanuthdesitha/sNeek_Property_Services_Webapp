@@ -3,6 +3,8 @@ import { JobStatus, QaAssignmentStatus, QaReworkSeverity, Role } from "@prisma/c
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/auth/session";
+import { qaAssignmentClaimableWhere, qaAssignmentOwnerWhere } from "@/lib/qa/ownership";
+import { QaJobAccessError, isQaOffice, qaJobAccessErrorBody, requireQaJobAccess } from "@/lib/qa/job-access";
 import { buildReworkFormSchema, normalizeReworkAreas } from "@/lib/qa/rework-jobs";
 import { createQaReworkTransfer } from "@/lib/qa/rework-transfers";
 import { assertSelfReworkMinutes, guardInvariant } from "@/lib/qa/rework-invariants";
@@ -22,7 +24,7 @@ const QA_ROLES = [Role.QA_INSPECTOR, Role.OPS_MANAGER, Role.ADMIN] as const;
  * GET  → { reworkJobId, areas, schema, onSiteMinutes, cleanerCandidates }
  * POST → { minutes, amount, reason, severity, data } ⇒ PENDING transfer
  */
-async function loadContext(jobId: string, userId: string) {
+async function loadContext(jobId: string, userId: string, office: boolean) {
   const reworkJob = await db.job.findFirst({
     where: { isRework: true, reworkOfJobId: jobId },
     orderBy: { createdAt: "desc" },
@@ -31,7 +33,9 @@ async function loadContext(jobId: string, userId: string) {
   const assignment = await db.qaAssignment.findFirst({
     where: {
       jobId,
-      OR: [{ assignedToId: userId }, { pickedUpById: userId }, { assignedToId: null }],
+      // The office may record against an unowned inspection; an inspector only
+      // against their own (lib/qa/job-access.ts).
+      ...(office ? qaAssignmentClaimableWhere(userId) : qaAssignmentOwnerWhere(userId)),
     },
     orderBy: { createdAt: "desc" },
     select: { id: true, onSiteMinutes: true, onSiteStartedAt: true, status: true },
@@ -42,7 +46,11 @@ async function loadContext(jobId: string, userId: string) {
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await requireRole([...QA_ROLES]);
-    const { reworkJob, assignment } = await loadContext(params.id, session.user.id);
+    // ASSIGNED JOBS ONLY (lib/qa/job-access.ts).
+    const viewer = { id: session.user.id, role: session.user.role, heldRoles: session.user.heldRoles };
+    const office = isQaOffice(viewer);
+    if (!office) await requireQaJobAccess(viewer, params.id);
+    const { reworkJob, assignment } = await loadContext(params.id, session.user.id, office);
     if (!reworkJob) {
       return NextResponse.json({ error: "No rework job exists for this inspection yet." }, { status: 404 });
     }
@@ -92,6 +100,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       cleanerCandidates: (job?.assignments ?? []).map((a) => a.user).filter(Boolean),
     });
   } catch (err: any) {
+    if (err instanceof QaJobAccessError) return NextResponse.json(qaJobAccessErrorBody(err), { status: 403 });
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message }, { status });
   }
@@ -111,6 +120,10 @@ const submitSchema = z.object({
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await requireRole([...QA_ROLES]);
+    // ASSIGNED JOBS ONLY (lib/qa/job-access.ts).
+    const viewer = { id: session.user.id, role: session.user.role, heldRoles: session.user.heldRoles };
+    const office = isQaOffice(viewer);
+    if (!office) await requireQaJobAccess(viewer, params.id);
     const body = submitSchema.parse(await req.json());
 
     // NOBODY INSPECTS THEIR OWN CLEAN — and this is where that chain would end
@@ -128,7 +141,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       return NextResponse.json({ error: guardErr.message }, { status: 409 });
     }
 
-    const { reworkJob, assignment } = await loadContext(params.id, session.user.id);
+    const { reworkJob, assignment } = await loadContext(params.id, session.user.id, office);
 
     const running =
       assignment?.onSiteStartedAt != null
@@ -203,6 +216,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     return NextResponse.json({ ok: true, transferId: transfer.id, status: transfer.status });
   } catch (err: any) {
+    if (err instanceof QaJobAccessError) return NextResponse.json(qaJobAccessErrorBody(err), { status: 403 });
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message }, { status });
   }

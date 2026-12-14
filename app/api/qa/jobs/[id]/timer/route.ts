@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { QaAssignmentStatus, Role } from "@prisma/client";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth/session";
+import { qaAssignmentClaimableWhere, qaAssignmentOwnerWhere } from "@/lib/qa/ownership";
+import { QA_NOT_ASSIGNED_MESSAGE, QaJobAccessError, isQaOffice, qaJobAccessErrorBody, requireQaJobAccess } from "@/lib/qa/job-access";
 import { db } from "@/lib/db";
 import { assertNotSelfInspection } from "@/lib/qa/self-review";
 
@@ -19,6 +21,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   try {
     const session = await requireRole([...QA_ROLES]);
     const { action } = bodySchema.parse(await req.json());
+    // ASSIGNED JOBS ONLY (lib/qa/job-access.ts). The office may still time an
+    // ad-hoc review; an inspector only an inspection assigned to them.
+    const viewer = { id: session.user.id, role: session.user.role, heldRoles: session.user.heldRoles };
+    const office = isQaOffice(viewer);
+    if (!office) await requireQaJobAccess(viewer, params.id, { rejectForeignActive: true });
 
     // NOBODY INSPECTS THEIR OWN CLEAN. Guarded here as well as on pickup:
     // starting the timer creates an assignment when none exists, so this is a
@@ -37,7 +44,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       where: {
         jobId: params.id,
         status: { in: [QaAssignmentStatus.OPEN, QaAssignmentStatus.ASSIGNED, QaAssignmentStatus.IN_PROGRESS] },
-        OR: [{ assignedToId: null }, { assignedToId: session.user.id }, { pickedUpById: session.user.id }],
+        ...(office ? qaAssignmentClaimableWhere(session.user.id) : qaAssignmentOwnerWhere(session.user.id)),
       },
       orderBy: { createdAt: "desc" },
     });
@@ -46,6 +53,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     // (mirrors pickup/route.ts). A pause with nothing to pause stays local.
     if (!assignment) {
       if (action !== "start") return NextResponse.json({ persisted: false });
+      // Only the office starts an inspection with no assignment (an inspector
+      // whose only assignment is completed has nothing live to time).
+      if (!office) throw new QaJobAccessError("QA_NOT_ASSIGNED", QA_NOT_ASSIGNED_MESSAGE);
       const job = await db.job.findUnique({ where: { id: params.id }, select: { id: true } });
       if (!job) return NextResponse.json({ error: "QA job not found." }, { status: 404 });
       assignment = await db.qaAssignment.create({
@@ -99,6 +109,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       onSiteMinutes: updated.onSiteMinutes ?? minutes,
     });
   } catch (err: any) {
+    if (err instanceof QaJobAccessError) return NextResponse.json(qaJobAccessErrorBody(err), { status: 403 });
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message }, { status });
   }

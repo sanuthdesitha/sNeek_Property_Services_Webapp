@@ -3,6 +3,7 @@ import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { QuickScanPanel } from "@/components/v2/inventory/quick-scan-panel";
+import { canApplyStockDirectly } from "@/lib/inventory/stock-scan-approval";
 
 /**
  * Scan-and-adjust for one property.
@@ -15,7 +16,9 @@ import { QuickScanPanel } from "@/components/v2/inventory/quick-scan-panel";
 export const dynamic = "force-dynamic";
 
 export default async function QuickScanPage({ params }: { params: { propertyId: string } }) {
-  await requireRole([Role.CLEANER, Role.LAUNDRY, Role.ADMIN, Role.OPS_MANAGER]);
+  const session = await requireRole([Role.CLEANER, Role.LAUNDRY, Role.ADMIN, Role.OPS_MANAGER]);
+  // Anyone but the office sends changes for approval (the API enforces it).
+  const needsApproval = !(await canApplyStockDirectly(session.user));
 
   const property = await db.property.findUnique({
     where: { id: params.propertyId },
@@ -41,7 +44,7 @@ export default async function QuickScanPage({ params }: { params: { propertyId: 
           {[property.name, property.suburb].filter(Boolean).join(" · ")}
         </p>
       </div>
-      <QuickScanPanel propertyId={property.id} properties={properties} />
+      <QuickScanPanel propertyId={property.id} properties={properties} needsApproval={needsApproval} />
     </div>
   );
 }

@@ -9,7 +9,7 @@
  * Run with SNEEK_TEST_DATABASE_URL pointing at a migrated disposable database.
  */
 import { randomUUID } from "node:crypto";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Prisma } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({ client: null as unknown as PrismaClient }));
@@ -61,12 +61,20 @@ async function intentsFor(entityId: string) {
   return rows.filter((row) => (row.envelope as { entity?: { id?: string } }).entity?.id === entityId);
 }
 
+const OPS_POLICY_KEY = "ops_feature_permissions_v1";
+let savedOpsPolicy: Prisma.JsonValue | undefined;
+
 describe.skipIf(!url)("Looks unused — ask the office (PostgreSQL)", () => {
   beforeAll(async () => {
     const parsed = new URL(url!);
     if (parsed.hostname !== "127.0.0.1" || parsed.port !== "55439") throw new Error("Dedicated loopback fixture database required");
     m.client = new PrismaClient({ datasources: { db: { url } } });
     await m.client.$connect();
+    // Since 2026-12-14 an operations manager with no pack assignment has no access, so the
+    // office notice (JOB_OFFICE, jobs feature) reaches the manager only through an explicit pack.
+    savedOpsPolicy = (await m.client.appSetting.findUnique({ where: { key: OPS_POLICY_KEY } }))?.value;
+    const opsPolicy = { revision: 1, presets: [], assignments: { [id("ops")]: { presetId: "existing", overrides: { jobs: "manage" } } } };
+    await m.client.appSetting.upsert({ where: { key: OPS_POLICY_KEY }, create: { key: OPS_POLICY_KEY, value: opsPolicy }, update: { value: opsPolicy } });
   });
 
   beforeEach(async () => {
@@ -96,7 +104,12 @@ describe.skipIf(!url)("Looks unused — ask the office (PostgreSQL)", () => {
     await m.client.user.deleteMany({ where: { id: { in: USERS } } });
   });
 
-  afterAll(async () => m.client?.$disconnect());
+  afterAll(async () => {
+    if (!m.client) return;
+    if (savedOpsPolicy === undefined) await m.client.appSetting.deleteMany({ where: { key: OPS_POLICY_KEY } });
+    else await m.client.appSetting.update({ where: { key: OPS_POLICY_KEY }, data: { value: savedOpsPolicy as Prisma.InputJsonValue } });
+    await m.client.$disconnect();
+  });
 
   it("asks once: the office is told in the inbox with the approvals push, never by email or SMS", async () => {
     await job("a");
