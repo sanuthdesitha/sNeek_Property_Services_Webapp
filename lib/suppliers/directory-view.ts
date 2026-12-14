@@ -7,6 +7,7 @@
  * contact reads "No contact on file", never zero or blank success.
  */
 import type { SupplierDirectoryResponse, SupplierDirectoryRow, TradeSupplierRecord } from "./directory-types";
+import { spreadsheetCell } from "@/lib/utils/csv-cell";
 
 export type DirectoryType = "LAUNDRY" | "STOCK" | "TRADES";
 export type DirectoryTab = "all" | "laundry" | "stock" | "trades" | "inactive";
@@ -197,8 +198,7 @@ export function readDirectoryTab(value: string | null | undefined): DirectoryTab
 }
 
 function csvCell(value: string | number | null): string {
-  const text = value === null ? "" : String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  return spreadsheetCell(value);
 }
 
 /** The rows on screen as CSV (Export). */

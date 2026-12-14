@@ -25,6 +25,7 @@ import { buildJobInvoiceLine, type JobInvoiceLine } from "./invoice-job-lines";
 import { invoiceTotalsMismatch } from "./invoice-totals-check";
 import { loadPendingPayRequestCharges, releasePayRequestClientCharges, writePayRequestCharges } from "./pay-request-client-billing";
 import { planPayRequestCharges } from "./pay-request-client-plan";
+import { quotedSpreadsheetCell } from "@/lib/utils/csv-cell";
 
 /**
  * Jobs eligible to be billed on a client invoice: any job that has actually
@@ -1071,6 +1072,6 @@ export async function buildClientInvoiceXeroCsv(invoice: NonNullable<Awaited<Ret
     ];
   });
   return [header, ...rows]
-    .map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(","))
+    .map((row) => row.map((value) => quotedSpreadsheetCell(String(value))).join(","))
     .join("\n");
 }

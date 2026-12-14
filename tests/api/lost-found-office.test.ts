@@ -20,7 +20,7 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/auth/session", () => ({ requireRole: m.requireRole }));
 // The live policy behind the shared capability evaluator (lib/rbac/can.ts): no per-person switches.
-vi.mock("@/lib/rbac/ops-access", () => ({ getOpsAccess: m.ops, getOpsPolicy: async () => ({ revision: 0, presets: [], assignments: {} }) }));
+vi.mock("@/lib/rbac/ops-access", () => ({ getOpsAccess: m.ops, getOpsPolicy: async () => (await import("../helpers/ops-policy-fixtures")).managersAtManagePolicy() }));
 // The guest message now carries the item's guest link (2026-11-20); no link is open here.
 vi.mock("@/lib/lost-found/guest-link", () => ({
   guestLinkForDraft: async () => ({ url: null, expiresAt: null, photoUrl: null, enabled: true }),

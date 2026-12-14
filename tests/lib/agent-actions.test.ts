@@ -39,6 +39,7 @@ import { handleMcpPost } from "@/lib/agents/mcp";
 import { toolsFor } from "@/lib/agents/tools";
 import { allOpsLevels } from "@/lib/rbac/ops-catalog";
 import { EMPTY_OPS_POLICY } from "@/lib/rbac/ops-policy";
+import { managersAtManagePolicy } from "../helpers/ops-policy-fixtures";
 import { AGENT_WRITE_SCOPE_KEYS, type AgentWriteScopeKey } from "@/lib/agents/write-scopes";
 import { AGENT_SCOPE_KEYS } from "@/lib/agents/scopes";
 import { canonicalJson } from "@/lib/agents/action-catalog";
@@ -75,6 +76,7 @@ describe("write packs are capped by the creator's live MANAGE access", () => {
 
   it("an operations manager only packs whose every area is at manage; read is not enough", async () => {
     m.user.mockResolvedValue(manager);
+    m.policy.mockResolvedValue(managersAtManagePolicy());
     levels({ jobs: "manage", calendar: "read", cases: "manage", inventory: "read" });
     expect(await manageableWriteScopesFor("ops-1")).toEqual(["cases_write"]);
     levels({ jobs: "manage", calendar: "manage", cases: "off", inventory: "manage" });

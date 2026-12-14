@@ -188,15 +188,15 @@ export function PayrollRunDialogs({ run, dialog, onClose, onDone }: Props) {
       <EConfirmDialog
         open
         onClose={close}
-        tier="ordinary"
+        tier="sensitive"
         title={`Mark ${firstName(payout)}'s ${aud(payout.amount)} as paid?`}
         description="Use this once the bank transfer has gone through. It records today as the paid date. You can set it back to Pending."
         confirmLabel="Mark paid"
         busy={attempt.busy}
         error={notRecorded(attempt.error)}
-        onConfirm={() =>
+        onConfirm={({ credentials }) =>
           attempt.run(
-            () => sendJson(url, "PATCH", { payoutId: payout.id, payoutStatus: "PAID", expectedPayoutStatus: payout.status }),
+            () => sendJson(url, "PATCH", { payoutId: payout.id, payoutStatus: "PAID", expectedPayoutStatus: payout.status, security: credentials ?? {} }),
             () => onDone(`${payout.cleanerName || payout.cleanerEmail} marked paid`),
           )
         }
@@ -209,7 +209,7 @@ export function PayrollRunDialogs({ run, dialog, onClose, onDone }: Props) {
     <EConfirmDialog
       open
       onClose={close}
-      tier="ordinary"
+      tier="sensitive"
       title={`Set ${firstName(payout)}'s payout to ${PAYOUT_STATUS_LABEL[payoutStatus]}?`}
       description={`For a payment made or corrected outside this page. Now ${PAYOUT_STATUS_LABEL[payout.status as PayoutStatusName] ?? payout.status}; the change is written to the run's history.`}
       lead={
@@ -225,9 +225,9 @@ export function PayrollRunDialogs({ run, dialog, onClose, onDone }: Props) {
       confirmLabel="Change payout status"
       busy={attempt.busy}
       error={notRecorded(attempt.error)}
-      onConfirm={() =>
+      onConfirm={({ credentials }) =>
         attempt.run(
-          () => sendJson(url, "PATCH", { payoutId: payout.id, payoutStatus, expectedPayoutStatus: payout.status }),
+          () => sendJson(url, "PATCH", { payoutId: payout.id, payoutStatus, expectedPayoutStatus: payout.status, security: credentials ?? {} }),
           () => onDone(`${payout.cleanerName || payout.cleanerEmail} set to ${PAYOUT_STATUS_LABEL[payoutStatus]}`),
         )
       }

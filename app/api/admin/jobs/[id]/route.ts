@@ -609,7 +609,9 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       await tx.report.deleteMany({ where: { jobId } });
       await tx.laundryConfirmation.deleteMany({ where: { laundryTask: { jobId } } });
       await tx.laundryTask.deleteMany({ where: { jobId } });
-      await tx.auditLog.deleteMany({ where: { jobId } });
+      // The job's history is kept (security review 2026-12-14): its rows are
+      // detached from the job; entity and entityId still name it.
+      await tx.auditLog.updateMany({ where: { jobId }, data: { jobId: null } });
       await tx.job.delete({ where: { id: jobId } });
       await tx.auditLog.create({
         data: {

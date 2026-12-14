@@ -125,8 +125,8 @@ type PolicyTransaction = Pick<typeof db, "$executeRaw" | "appSetting" | "auditLo
  * Starting permission packs for a NEW operations manager, written in the
  * transaction that creates the account (Invite person, owner default
  * 2026-11-16: nothing ticked by default). The person gets the "No access"
- * preset with Manage on exactly the ticked areas, so a new manager never
- * falls back to the unassigned compatibility default (every area at Manage).
+ * preset with Manage on exactly the ticked areas. (An unassigned manager has
+ * no access since 2026-12-14.)
  * Same lock, revision check and audit as Settings › Access › Roles.
  */
 export async function assignNewManagerPacks(

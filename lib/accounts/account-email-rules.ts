@@ -68,6 +68,17 @@ export function roleAboveRefusal(actorRoles: readonly string[], targetRoles: rea
   return roleRank(targetRoles) > roleRank(actorRoles) ? "You cannot send account emails to someone whose role is above yours." : null;
 }
 
+/**
+ * Copying a pending invitation link hands over the account itself, so it is
+ * stricter than sending an email (security review 2026-12-14): only someone
+ * whose role is above the person's may copy it. An operations manager cannot
+ * copy another manager's or an administrator's link; an administrator can.
+ */
+export function invitationLinkCopyRefusal(actorRoles: readonly string[], targetRoles: readonly string[]): string | null {
+  if (actorRoles.includes("ADMIN")) return null;
+  return roleRank(targetRoles) >= roleRank(actorRoles) ? "You cannot copy the invitation link of someone whose role is the same as or above yours." : null;
+}
+
 export type AccountEmailTargetFacts = {
   isActive: boolean;
   emailVerified: boolean;
