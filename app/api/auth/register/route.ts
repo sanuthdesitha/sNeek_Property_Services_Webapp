@@ -1,16 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/auth/password-policy";
 import { db } from "@/lib/db";
 import { registerSchema } from "@/lib/validations/user";
 import { issueSignupOtp } from "@/lib/auth/registration-otp";
 import { upsertAuthUserState } from "@/lib/auth/account-state";
 import { getValidationErrorMessage } from "@/lib/validations/errors";
-import { rateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { getClientIp } from "@/lib/security/rate-limit";
+import { sharedRateLimit } from "@/lib/security/shared-rate-limit";
+
+/**
+ * The same answer whether or not the email already has an account (security
+ * review 2026-12-14), so registration cannot be used to find out who is a
+ * customer or staff member. A verified account gets no new code; its owner
+ * signs in or uses Forgot password.
+ */
+const CODE_SENT_MESSAGE = "Check your email for the 6-digit code.";
+
+function codeSentReply(email: string) {
+  return NextResponse.json({ ok: true, requiresVerification: true, email, message: CODE_SENT_MESSAGE }, { status: 201 });
+}
 
 export async function POST(req: NextRequest) {
   try {
     const ip = getClientIp(req);
-    const { ok } = rateLimit(`register:${ip}`, { limit: 5, windowMs: 15 * 60 * 1000 });
+    const { ok } = await sharedRateLimit(`register:${ip}`, { limit: 5, windowMs: 15 * 60 * 1000 });
     if (!ok) {
       return NextResponse.json({ error: "Too many requests. Please try again shortly." }, { status: 429 });
     }
@@ -20,22 +33,10 @@ export async function POST(req: NextRequest) {
 
     const existing = await db.user.findUnique({ where: { email } });
     if (existing) {
-      if (existing.emailVerified) {
-        return NextResponse.json({ error: "Email is already registered." }, { status: 409 });
-      }
-      const otp = await issueSignupOtp(email, { enforceCooldown: true });
-      if (!otp.ok) {
-        return NextResponse.json({ error: otp.error }, { status: 429 });
-      }
-      return NextResponse.json(
-        {
-          ok: true,
-          requiresVerification: true,
-          email,
-          message: "Account exists but is not verified. A new OTP has been sent.",
-        },
-        { status: 202 }
-      );
+      if (existing.emailVerified) return codeSentReply(email);
+      // A pending registration gets a fresh code; a cooldown is not reported.
+      await issueSignupOtp(email, { enforceCooldown: true });
+      return codeSentReply(email);
     }
 
     let clientId: string | undefined;
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const passwordHash = await bcrypt.hash(payload.password, 10);
+    const passwordHash = await hashPassword(payload.password);
     const user = await db.user.create({
       data: {
         name: payload.name,
@@ -86,16 +87,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: otp.error }, { status: 502 });
     }
 
-    return NextResponse.json(
-      {
-        ok: true,
-        user,
-        requiresVerification: true,
-        email,
-        message: "Account created. Check your email for the OTP code.",
-      },
-      { status: 201 }
-    );
+    return codeSentReply(user.email);
   } catch (err: any) {
     return NextResponse.json({ error: getValidationErrorMessage(err, "Registration failed.") }, { status: 400 });
   }

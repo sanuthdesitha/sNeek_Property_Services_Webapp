@@ -79,6 +79,22 @@ interface ProfilePayload {
 export function ProfileSettings() {
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [emailPassword, setEmailPassword] = useState("");
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [emailCode, setEmailCode] = useState("");
+  const [confirmingEmail, setConfirmingEmail] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/me/email-change", { cache: "no-store", signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (controller.signal.aborted) return;
+        if (typeof body?.pendingEmail === "string") setPendingEmail(body.pendingEmail);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
   const [savingExtended, setSavingExtended] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [savingNotifications, setSavingNotifications] = useState(false);
@@ -315,10 +331,42 @@ export function ProfileSettings() {
       .finally(() => setLoadingPin(false));
   }, [data?.user?.role]);
 
+  async function confirmEmailChange() {
+    setConfirmingEmail(true);
+    try {
+      const res = await fetch("/api/me/email-change", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: emailCode.trim() }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast({ title: "Email not changed", description: body.error ?? "Try again.", variant: "destructive" });
+        if (res.status === 410 || res.status === 429) setPendingEmail(null);
+        return;
+      }
+      setPendingEmail(null);
+      setEmailCode("");
+      toast({ title: "Email changed", description: `You now sign in with ${body.email}.` });
+      await load();
+    } catch {
+      toast({ title: "Email not changed", description: "The connection failed. Try again.", variant: "destructive" });
+    } finally {
+      setConfirmingEmail(false);
+    }
+  }
+
+  async function cancelEmailChange() {
+    await fetch("/api/me/email-change", { method: "DELETE" }).catch(() => undefined);
+    setPendingEmail(null);
+    setEmailCode("");
+  }
+
   async function saveProfile() {
     if (!data) return;
     setSavingProfile(true);
-    const payload: { name?: string; email?: string; phone?: string; image?: string | null } = {
+    const emailChanging = data.editPolicy.canEditEmail && profileForm.email.trim().toLowerCase() !== (data.user.email ?? "").trim().toLowerCase();
+    const payload: { name?: string; email?: string; phone?: string; image?: string | null; currentPassword?: string } = {
       image: profileForm.image || null,
     };
     if (data.editPolicy.canEditName) {
@@ -330,6 +378,7 @@ export function ProfileSettings() {
     if (data.editPolicy.canEditPhone) {
       payload.phone = profileForm.phone;
     }
+    if (emailChanging) payload.currentPassword = emailPassword;
     const res = await fetch("/api/me/profile", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -341,7 +390,14 @@ export function ProfileSettings() {
       toast({ title: "Profile update failed", description: body.error ?? "Try again.", variant: "destructive" });
       return;
     }
-    toast({ title: "Profile updated" });
+    setEmailPassword("");
+    if (body.emailChange?.pendingEmail) {
+      // The account keeps the old address until the code is confirmed.
+      setPendingEmail(String(body.emailChange.pendingEmail));
+      toast({ title: "Check your new email", description: body.emailChange.sent ? `We sent a code to ${body.emailChange.pendingEmail}.` : "The code email could not be sent. Try again." });
+    } else {
+      toast({ title: "Profile updated" });
+    }
     await load();
   }
 
@@ -396,8 +452,8 @@ export function ProfileSettings() {
   }
 
   async function changePassword() {
-    if (passwordForm.newPassword.length < 8) {
-      toast({ title: "New password must be at least 8 characters.", variant: "destructive" });
+    if (passwordForm.newPassword.length < 10) {
+      toast({ title: "New password must be at least 10 characters.", variant: "destructive" });
       return;
     }
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
@@ -655,8 +711,39 @@ export function ProfileSettings() {
                 onChange={(e) => setProfileForm((prev) => ({ ...prev, email: e.target.value }))}
                 disabled={!policy.canEditEmail}
               />
+              {policy.canEditEmail && profileForm.email.trim().toLowerCase() !== (data.user.email ?? "").trim().toLowerCase() ? (
+                <div className="space-y-1.5 pt-1">
+                  <Label htmlFor="profile-email-password">Your password</Label>
+                  <Input
+                    id="profile-email-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={emailPassword}
+                    onChange={(e) => setEmailPassword(e.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">A new sign-in email needs your password and a code we send to it.</p>
+                </div>
+              ) : null}
             </div>
           </div>
+          {pendingEmail ? (
+            <div className="space-y-2 rounded-md border p-3">
+              <p className="text-sm">Enter the code we sent to <span className="font-medium [overflow-wrap:anywhere]">{pendingEmail}</span>. Until then you sign in with your current email.</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  aria-label="Code from the email"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  className="w-32"
+                  value={emailCode}
+                  onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  disabled={confirmingEmail}
+                />
+                <Button size="sm" onClick={confirmEmailChange} disabled={confirmingEmail || emailCode.length !== 6}>{confirmingEmail ? "Checking…" : "Confirm email"}</Button>
+                <Button size="sm" variant="ghost" onClick={cancelEmailChange} disabled={confirmingEmail}>Cancel change</Button>
+              </div>
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <Label>Phone</Label>
             <Input

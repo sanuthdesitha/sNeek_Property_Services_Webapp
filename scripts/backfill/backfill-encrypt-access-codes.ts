@@ -20,7 +20,7 @@
  * script repairs the rows already written.
  *
  * What it does, per property:
- *   - accessCode / alarmCode: if already `enc:v1:…`, left untouched. If
+ *   - accessCode / alarmCode: if already encrypted (`enc:v1:…` or `enc:v2:…`), left untouched. If
  *     plaintext, re-written encrypted. If the flat column is empty but the
  *     legacy accessInfo.codes holds a code, that code is promoted into the
  *     encrypted column so it is not lost by the scrub.

@@ -39,7 +39,56 @@ export function DetailsCard({ initial, readOnlyReason }: { initial: ProfileDetai
   const [form, setForm] = React.useState<ProfileDetails>(initial);
   const [saving, setSaving] = React.useState(false);
   const [message, setMessage] = React.useState<Message>(null);
+  const [emailPassword, setEmailPassword] = React.useState("");
+  const [pendingEmail, setPendingEmail] = React.useState<string | null>(null);
+  const [emailCode, setEmailCode] = React.useState("");
+  const [confirming, setConfirming] = React.useState(false);
   const dirty = (Object.keys(form) as Array<keyof ProfileDetails>).some((key) => form[key] !== initial[key]);
+  const emailChanging = form.email.trim().toLowerCase() !== initial.email.trim().toLowerCase();
+
+  // A change started earlier (or in another tab) still waits for its code.
+  React.useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch("/api/me/email-change", { cache: "no-store", signal: controller.signal });
+        const body = (await res.json().catch(() => null)) as { pendingEmail?: unknown } | null;
+        if (controller.signal.aborted) return;
+        if (res.ok && typeof body?.pendingEmail === "string") setPendingEmail(body.pendingEmail);
+      } catch {
+        /* no pending change shown */
+      }
+    })();
+    return () => controller.abort();
+  }, []);
+
+  async function confirmEmail(event: React.FormEvent) {
+    event.preventDefault();
+    setConfirming(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/me/email-change", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: emailCode.trim() }) });
+      if (!res.ok) {
+        if (res.status === 410 || res.status === 429) setPendingEmail(null);
+        setMessage({ tone: "error", text: `Email not changed: ${await readError(res, "try again.")}` });
+        return;
+      }
+      setPendingEmail(null);
+      setEmailCode("");
+      setMessage({ tone: "ok", text: "Email changed. Sign in with the new address from now on." });
+      router.refresh();
+    } catch {
+      setMessage({ tone: "error", text: "Email not changed: the connection failed. Try again." });
+    } finally {
+      setConfirming(false);
+    }
+  }
+
+  async function cancelEmailChange() {
+    await fetch("/api/me/email-change", { method: "DELETE" }).catch(() => undefined);
+    setPendingEmail(null);
+    setEmailCode("");
+  }
 
   function field(key: keyof ProfileDetails) {
     return {
@@ -56,6 +105,10 @@ export function DetailsCard({ initial, readOnlyReason }: { initial: ProfileDetai
       setMessage({ tone: "error", text: "Your name and email are needed." });
       return;
     }
+    if (emailChanging && !emailPassword) {
+      setMessage({ tone: "error", text: "Enter your password to change your email." });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
@@ -70,13 +123,26 @@ export function DetailsCard({ initial, readOnlyReason }: { initial: ProfileDetai
           suburb: form.suburb.trim(),
           state: form.state.trim(),
           postcode: form.postcode.trim(),
+          ...(emailChanging ? { currentPassword: emailPassword } : {}),
         }),
       });
       if (!res.ok) {
         setMessage({ tone: "error", text: `Your details were not saved: ${await readError(res, "try again.")}` });
         return;
       }
-      setMessage({ tone: "ok", text: "Details saved." });
+      const saved = (await res.json().catch(() => null)) as { emailChange?: { pendingEmail?: unknown; sent?: unknown } | null } | null;
+      setEmailPassword("");
+      const pending = typeof saved?.emailChange?.pendingEmail === "string" ? saved.emailChange.pendingEmail : null;
+      if (pending) {
+        // The account keeps the current address until the code is confirmed.
+        setPendingEmail(pending);
+        setForm((current) => ({ ...current, email: initial.email }));
+        setMessage(saved?.emailChange?.sent === true
+          ? { tone: "ok", text: `Details saved. Enter the code we sent to ${pending}.` }
+          : { tone: "error", text: `Details saved, but the code email to ${pending} could not be sent. Save again to retry.` });
+      } else {
+        setMessage({ tone: "ok", text: "Details saved." });
+      }
       router.refresh();
     } catch {
       setMessage({ tone: "error", text: "Your details were not saved: the connection failed. Try again." });
@@ -104,6 +170,13 @@ export function DetailsCard({ initial, readOnlyReason }: { initial: ProfileDetai
             <input {...field("email")} type="email" autoComplete="email" aria-describedby={`${id}-email-hint`} />
             <p id={`${id}-email-hint`} className={PROFILE_HINT}>Also the address you sign in with and where your email notices go.</p>
           </div>
+          {emailChanging ? (
+            <div className="min-w-0">
+              <label htmlFor={`${id}-email-password`} className={PROFILE_LABEL}>Your password</label>
+              <input id={`${id}-email-password`} type="password" autoComplete="current-password" className={PROFILE_INPUT} value={emailPassword} onChange={(event) => setEmailPassword(event.target.value)} aria-describedby={`${id}-email-password-hint`} />
+              <p id={`${id}-email-password-hint`} className={PROFILE_HINT}>A new sign-in email needs your password and a code we send to it.</p>
+            </div>
+          ) : null}
           <div className="min-w-0">
             <label htmlFor={`${id}-address`} className={PROFILE_LABEL}>Address</label>
             <input {...field("address")} autoComplete="street-address" />
@@ -129,6 +202,19 @@ export function DetailsCard({ initial, readOnlyReason }: { initial: ProfileDetai
           <ProfileMessage message={message} />
         </fieldset>
       </form>
+      {pendingEmail ? (
+        <form onSubmit={confirmEmail} className="mt-3 border-t border-[hsl(var(--e-border))] pt-3">
+          <fieldset disabled={confirming} className="space-y-2">
+            <p className="text-[0.8125rem] [overflow-wrap:anywhere]">Enter the code we sent to <span className="font-[600]">{pendingEmail}</span>. Until then you sign in with your current email.</p>
+            <label htmlFor={`${id}-email-code`} className={PROFILE_LABEL}>Code</label>
+            <input id={`${id}-email-code`} inputMode="numeric" autoComplete="one-time-code" className={PROFILE_INPUT} value={emailCode} onChange={(event) => setEmailCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+            <div className="flex flex-wrap gap-2">
+              <EButton type="submit" size="sm" disabled={emailCode.length !== 6}>{confirming ? "Checking…" : "Confirm email"}</EButton>
+              <EButton type="button" variant="ghost" size="sm" onClick={() => void cancelEmailChange()}>Cancel change</EButton>
+            </div>
+          </fieldset>
+        </form>
+      ) : null}
     </ProfileCard>
   );
 }
@@ -263,7 +349,7 @@ export function PasswordCard({ changedLabel, readOnlyReason }: { changedLabel: s
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (form.next.length < 8) return setMessage({ tone: "error", text: "Use at least 8 characters." });
+    if (form.next.length < 10) return setMessage({ tone: "error", text: "Use at least 10 characters." });
     if (form.next !== form.confirm) return setMessage({ tone: "error", text: "The new passwords do not match." });
     setSaving(true);
     setMessage(null);
@@ -298,7 +384,7 @@ export function PasswordCard({ changedLabel, readOnlyReason }: { changedLabel: s
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="min-w-0">
               <label htmlFor={`${id}-next`} className={PROFILE_LABEL}>New password</label>
-              <input id={`${id}-next`} type="password" autoComplete="new-password" placeholder="At least 8 characters" className={PROFILE_INPUT} value={form.next} onChange={(event) => setForm((current) => ({ ...current, next: event.target.value }))} />
+              <input id={`${id}-next`} type="password" autoComplete="new-password" placeholder="At least 10 characters" className={PROFILE_INPUT} value={form.next} onChange={(event) => setForm((current) => ({ ...current, next: event.target.value }))} />
             </div>
             <div className="min-w-0">
               <label htmlFor={`${id}-confirm`} className={PROFILE_LABEL}>Confirm</label>

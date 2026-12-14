@@ -161,7 +161,7 @@ export function InvitePersonPage({
   if (!draft.name.trim()) issues.push("Add their name.");
   if (!EMAIL_PATTERN.test(draft.email.trim())) issues.push("Add a valid email.");
   if (emailCheck.status === "inUse") issues.push("The email is already used.");
-  if (draft.signIn === "PASSWORD" && draft.password.length < 8) issues.push("The password needs at least 8 characters.");
+  if (draft.signIn === "PASSWORD" && draft.password.length < 10) issues.push("The password needs at least 10 characters.");
   if (draft.kind === "CLIENT" && !draft.clientId) issues.push("A client login must be linked to a client.");
   if (fromHiring && prefill?.refusal) issues.push(prefill.refusal);
 
@@ -385,7 +385,7 @@ export function InvitePersonPage({
                 />
               </div>
               {draft.signIn === "PASSWORD" ? (
-                <EField label="Password" hint="At least 8 characters. The account is active at once." className="mt-3 sm:max-w-sm">
+                <EField label="Password" hint="At least 10 characters. The account is active at once." className="mt-3 sm:max-w-sm">
                   <EInput type="password" autoComplete="new-password" value={draft.password} onChange={(e) => patch({ password: e.target.value })} className="max-sm:text-[16px]" />
                 </EField>
               ) : null}

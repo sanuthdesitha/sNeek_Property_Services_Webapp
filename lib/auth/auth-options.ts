@@ -22,12 +22,10 @@ import {
   readCookieFromHeader,
   verifyTwoFaOk,
 } from "@/lib/auth/twofactor";
-import {
-  loginKey,
-  ensureNotLockedOut,
-  recordFailedAttempt,
-  clearFailedAttempts,
-} from "@/lib/auth/login-lockout";
+import { loginKey, claimAttempt, clearFailedAttempts } from "@/lib/auth/login-lockout";
+import { claimTwoStepProof } from "@/lib/auth/two-step-proof";
+import { hashPassword, passwordNeedsRehash } from "@/lib/auth/password-policy";
+import { clientIpFromHeaders } from "@/lib/security/rate-limit";
 import { recordSignIn, sessionTokenRefusal, type SignInMethod } from "@/lib/auth/sign-in-records";
 
 /** The browser's user agent at sign-in, for the signed-in sessions list. */
@@ -35,6 +33,15 @@ function signInUserAgent(req: unknown): string | null {
   const headers = (req as { headers?: Record<string, unknown> } | undefined)?.headers ?? {};
   const value = headers["user-agent"] ?? headers["User-Agent"];
   return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+/** The caller's address at sign-in, from the trusted end of X-Forwarded-For. */
+function signInClientIp(req: unknown): string {
+  const headers = (req as { headers?: Record<string, unknown> } | undefined)?.headers ?? {};
+  return clientIpFromHeaders((name) => {
+    const value = headers[name] ?? headers[name.toLowerCase()];
+    return typeof value === "string" ? value : Array.isArray(value) ? String(value[value.length - 1] ?? "") : null;
+  });
 }
 
 function getConfiguredAuthBaseUrl() {
@@ -153,8 +160,11 @@ export function createAuthOptions(baseUrl?: string): NextAuthOptions {
         async authorize(credentials, req) {
           if (!credentials?.email || !credentials?.password) return null;
           const email = credentials.email.toLowerCase();
-          // Brute-force lockout (survives serverless restarts via appSetting).
-          const lock = await ensureNotLockedOut(loginKey(email));
+          // Brute-force limit (security review 2026-12-14): the attempt is
+          // counted before the password is checked, per account and address
+          // and per account overall, in shared database counters.
+          const ip = signInClientIp(req);
+          const lock = await claimAttempt(loginKey(email), ip);
           if (!lock.ok) throw new Error(lock.message);
           // Bootstrap credentials provision accounts only through the explicit
           // bootstrap script. Login must never promote/reactivate a user, reset
@@ -163,19 +173,20 @@ export function createAuthOptions(baseUrl?: string): NextAuthOptions {
             where: { email },
           });
 
-          if (!user || !user.passwordHash || !user.isActive) {
-            await recordFailedAttempt(loginKey(email));
-            return null;
-          }
+          if (!user || !user.passwordHash || !user.isActive) return null;
 
           const valid = await bcrypt.compare(credentials.password, user.passwordHash);
-          if (!valid) {
-            await recordFailedAttempt(loginKey(email));
-            return null;
-          }
-          // Password correct — clear the counter. (A subsequent 2FA failure is
+          if (!valid) return null;
+          // Password correct — clear the counters. (A subsequent 2FA failure is
           // tracked separately under the 2FA lockout namespace.)
-          await clearFailedAttempts(loginKey(email));
+          await clearFailedAttempts(loginKey(email), ip);
+          // Older cost-10 hashes are replaced with cost 12 now that the password is known.
+          if (passwordNeedsRehash(user.passwordHash)) {
+            const upgraded = await hashPassword(credentials.password);
+            await db.user
+              .updateMany({ where: { id: user.id, passwordHash: user.passwordHash }, data: { passwordHash: upgraded } })
+              .catch(() => undefined);
+          }
 
           // Optional 2FA gate. The login UI runs the second-factor check first
           // (via /api/auth/2fa/*) and sets a short-lived proof cookie, or the
@@ -188,11 +199,12 @@ export function createAuthOptions(baseUrl?: string): NextAuthOptions {
               user.id,
               readCookieFromHeader(cookieHeader, TRUSTED_DEVICE_COOKIE),
             );
-            const passed = verifyTwoFaOk(
-              readCookieFromHeader(cookieHeader, TWO_FA_OK_COOKIE),
-              user.email,
-            );
-            if (!trusted && !passed) return null;
+            if (!trusted) {
+              const proof = readCookieFromHeader(cookieHeader, TWO_FA_OK_COOKIE);
+              // Signed for this person, and not used for an earlier sign-in.
+              const passed = verifyTwoFaOk(proof, user.email) && !!proof && (await claimTwoStepProof(proof));
+              if (!passed) return null;
+            }
           }
 
           const settings = await getAppSettings();
@@ -241,7 +253,7 @@ export function createAuthOptions(baseUrl?: string): NextAuthOptions {
           }
 
           const headers = (req?.headers ?? {}) as Record<string, unknown>;
-          const { rpID, origin } = getRelyingParty(headers as Record<string, string>);
+          const { rpID, allowedOrigins } = getRelyingParty(headers as Record<string, string>);
 
           const cookieHeader =
             (typeof headers.cookie === "string" && headers.cookie) ||
@@ -254,7 +266,7 @@ export function createAuthOptions(baseUrl?: string): NextAuthOptions {
           const verifiedUser = await verifyAssertionAndGetUser({
             response: assertion,
             expectedChallenge,
-            expectedOrigin: origin,
+            expectedOrigin: allowedOrigins,
             expectedRPID: rpID,
           });
           if (!verifiedUser) return null;

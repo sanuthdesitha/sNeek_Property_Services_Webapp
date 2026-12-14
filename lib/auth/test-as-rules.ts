@@ -124,6 +124,9 @@ export const TEST_AS_RULES: readonly TestAsRule[] = [
       route("me/send-transports"),
       route("me/sessions"),
       route("me/password"),
+      route("me/email-change"),
+      // Profile edits work while testing; only a change of the sign-in email is refused.
+      route("me/profile", "ACTUAL_ACTOR_REQUIRED"),
       route("me/admin-pin", "ACTUAL_ACTOR_REQUIRED"),
       route("me/tours"),
       route("me/tours/preference"),

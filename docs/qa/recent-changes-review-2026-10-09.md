@@ -3058,3 +3058,19 @@ Migration `20261203120000_video_compression` (additive). SYSTEM.md › A6 "Video
   - API: payout change without a credential 423; with the right password 200, payout Paid, audit rows written. Rate-card price change by an administrator 200 with `UPDATE_RATE_CARD_PRICE`.
   - An operations manager with no assignment: `/v2/admin/jobs` goes to the access-denied page ("You can't open Jobs yet"); `GET /api/admin/users` 403.
 - **Not checked:** database test suites; the older `/admin/payroll/[id]` screen in a browser; the phase 4 pay run route against a real store; production. **Deploy note:** any operations manager without a pack assignment loses access on deploy until an administrator assigns packs.
+
+## Security fixes batch 2: sign-in (2026-12-14)
+
+- **Request:** batch 2 of the approved security fixes (password minimum 10 decided by the owner; the rest fixes the open sign-in findings).
+- **Changes:** see "Security fixes batch 2: sign-in" in `docs/SYSTEM.md`. No schema change.
+- **Tests:**
+  - New: `tests/lib/security-review-batch2.test.ts` (17), `tests/api/security-review-batch2-routes.test.ts` (11), `tests/lib/session-password-reset.test.ts` (4), and a profile test for keeping the open phone section through the refresh after saving.
+  - Changed: encryption, AI provider credentials, social routes and three DB suites (new `enc:v2:` prefix); two-step backup codes, sign-in audit and profile self-service (count-first lockout, candidate secret, single-use proof); account emails (link token); two-step enforcement and two job route tests (account-state mock for the forced-password check); public auth pages (token format, 10 characters).
+- **Full runs:** `tsc --noEmit` clean; non-DB vitest 1233 files passed, 1 skipped (12,991 tests), plus the profile suite after the last change (7 passed); production build passed.
+- **Checked on the built app (local, disposable database), Chromium:**
+  - Profile Details at 390px and 1280px, light and dark: changing the email shows "Your password"; saving without it says "Enter your password to change your email."; at 390 light a wrong password gives "Incorrect password.", the right one shows the code box for the new address while the account keeps the old email; a wrong code says "That code is not right"; Cancel change clears it. No sideways overflow.
+  - Found and fixed while checking: on a phone the refresh after a save remounted the profile and closed the section, hiding the code box. The section is now kept for 10 seconds across the remount.
+  - `/v2/login` at 390 light and dark: a wrong password shows the general message with the invitation hint.
+  - Sign-out requested from another site: 200 "Sign out?" page, still signed in.
+  - Test-only noise, not product faults: the localhost-only service-worker reset in `app/providers.tsx` reloads a fresh browser once, and blocking the service worker in the test browser raises a `waiting` error from the worker registration script.
+- **Not checked:** database test suites; passkeys with a real authenticator; email delivery of codes (no `RESEND_API_KEY` locally, so the code email was skipped and the page said so); production. **Deploy notes:** set `TRUSTED_PROXY_HOPS` if more than one proxy sits in front of the app (default 1); `ENCRYPTION_KEY` is needed for authenticator secrets to be stored encrypted; changing `NEXTAUTH_SECRET` invalidates outstanding invitation links; the account-wide lockout (40 tries in 15 minutes) can be triggered by someone guessing, so office staff may need to wait it out.

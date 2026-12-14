@@ -43,8 +43,8 @@ export function AcceptInviteForm({ token, user, expiresAt }: AcceptInviteFormPro
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+    if (password.length < 10) {
+      setError("Password must be at least 10 characters.");
       return;
     }
     if (password !== confirm) {
@@ -113,14 +113,14 @@ export function AcceptInviteForm({ token, user, expiresAt }: AcceptInviteFormPro
             id="password"
             type="password"
             autoComplete="new-password"
-            minLength={8}
+            minLength={10}
             required
             aria-describedby="password-help"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             className={AUTH_INPUT_CLASS}
           />
-          <p id="password-help" className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">At least 8 characters.</p>
+          <p id="password-help" className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">At least 10 characters.</p>
         </div>
         <div className="space-y-1.5">
           <label htmlFor="confirm" className={AUTH_LABEL_CLASS}>Confirm password</label>
@@ -128,7 +128,7 @@ export function AcceptInviteForm({ token, user, expiresAt }: AcceptInviteFormPro
             id="confirm"
             type="password"
             autoComplete="new-password"
-            minLength={8}
+            minLength={10}
             required
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}

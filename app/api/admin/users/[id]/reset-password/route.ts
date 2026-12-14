@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/auth/password-policy";
 import { randomBytes } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { Role } from "@prisma/client";
@@ -52,7 +52,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
 
     // The old password stops working at once; only the link (or the fallback below) can set a new one.
-    const unusableHash = await bcrypt.hash(randomBytes(32).toString("hex"), 10);
+    const unusableHash = await hashPassword(randomBytes(32).toString("hex"));
     await db.$transaction(async (tx) => {
       await tx.user.update({ where: { id: user.id }, data: { passwordHash: unusableHash } });
       await tx.session.deleteMany({ where: { userId: user.id } });
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     let tempPassword: string | undefined;
     if (!emailResult.ok) {
       tempPassword = generateTempPassword();
-      await db.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(tempPassword, 10) } });
+      await db.user.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(tempPassword) } });
     }
 
     await db.auditLog.create({

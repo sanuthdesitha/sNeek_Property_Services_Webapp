@@ -126,7 +126,7 @@ export const PEOPLE_NOTIFICATION_TYPES: NotificationTypeEntry[] = [
     switches: [{ kind: "NONE" }],
     template: { kind: "EMAIL_TEMPLATE", key: "resetPassword" },
     preferences: "IGNORES",
-    producers: ["app/api/auth/2fa/begin/route.ts", "app/api/auth/2fa/recover/route.ts", "app/api/auth/2fa/settings/route.ts", "app/api/auth/forgot-password/route.ts", "app/api/admin/users/[id]/disable-2fa/route.ts", "app/api/admin/users/[id]/reset-password/route.ts", "lib/auth/registration-otp.ts", "lib/accounts/account-email-record.ts"],
+    producers: ["app/api/auth/2fa/begin/route.ts", "app/api/auth/2fa/recover/route.ts", "app/api/auth/2fa/settings/route.ts", "app/api/auth/forgot-password/route.ts", "app/api/admin/users/[id]/disable-2fa/route.ts", "app/api/admin/users/[id]/reset-password/route.ts", "lib/auth/registration-otp.ts", "lib/accounts/account-email-record.ts", "lib/accounts/own-email-change.ts"],
     notes: "Critical: never gated by audience or automation switches. Not offered as a test send. Password reset links (forgot password, and Accounts › Account emails \"Send password reset link\" to the person's own address) and office resends are recorded with the provider's answer (audit ACCOUNT_EMAIL_SENT, lib/accounts/account-email-record.ts); forgot password is limited to 3 per address per 15 minutes.",
   },
   {

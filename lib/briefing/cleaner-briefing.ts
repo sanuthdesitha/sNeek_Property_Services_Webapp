@@ -144,7 +144,7 @@ function buildAccessItems(p: LoadedJob["property"]): string[] {
   const lockbox = nonEmpty(info?.lockbox);
   if (lockbox) items.push(`Lockbox: ${lockbox}`);
   if (nonEmpty(p.keyLocation)) items.push(`Key: ${p.keyLocation!.trim()}`);
-  // Both codes live encrypted in their columns (enc:v1:…). Printing them raw
+  // Both codes live encrypted in their columns (enc:v1:… or enc:v2:…). Printing them raw
   // hands the cleaner ciphertext instead of a door code. decryptSecret passes
   // legacy plaintext straight through, so rows not yet re-encrypted still read
   // correctly, and the accessInfo fallback covers rows whose code only ever

@@ -61,11 +61,20 @@ vi.mock("@/lib/security/admin-verification", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/security/admin-verification")>();
   return { ...actual, verifySensitiveAction: m.verify };
 });
+// Every attempt is counted when it is claimed (security review 2026-12-14),
+// so the claim is the lockout counter.
 vi.mock("@/lib/auth/login-lockout", () => ({
   twoFaKey: (email: string) => `2fa:${email}`,
-  ensureNotLockedOut: m.lockout,
-  recordFailedAttempt: m.recordFailed,
+  claimAttempt: m.lockout,
   clearFailedAttempts: m.clearFailed,
+}));
+vi.mock("@/lib/auth/totp-secrets", () => ({
+  openTotpSecret: (stored: string | null) => stored ?? null,
+  claimTotpCode: async (_userId: string, code: string, secret: string) => m.verifyTotp(code, secret),
+  saveTotpCandidate: vi.fn(),
+  readTotpCandidate: vi.fn(async () => null),
+  clearTotpCandidate: vi.fn(),
+  sealTotpSecret: (secret: string) => secret,
 }));
 vi.mock("@/lib/auth/twofactor", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth/twofactor")>();
@@ -221,7 +230,7 @@ describe("sign-in with a backup code", () => {
     expect(JSON.parse(text).backupCode).toEqual({ remaining: 3, makeNewSuggested: true, newCodesPath: "/v2/admin/profile?setup=two-step", settingsPath: "/v2/admin/profile?setup=two-step" });
     expect(m.codeUpdateMany).toHaveBeenCalledWith({ where: { id: "code-1", userId: "u1", usedAt: null }, data: { usedAt: expect.any(Date) } });
     expect(m.verifyTotp).not.toHaveBeenCalled();
-    expect(m.clearFailed).toHaveBeenCalledWith("2fa:a@x.invalid");
+    expect(m.clearFailed).toHaveBeenCalledWith("2fa:a@x.invalid", expect.any(String));
     expect(m.notice).toHaveBeenCalledTimes(1);
     expect(m.notice.mock.calls[0][0]).toMatchObject({ codeId: "code-1", remaining: 3, user: { id: "u1" } });
     expect(JSON.stringify(m.notice.mock.calls)).not.toMatch(/ABCDE|abcde/);
@@ -235,7 +244,8 @@ describe("sign-in with a backup code", () => {
     m.codeUpdateMany.mockResolvedValue({ count: 0 });
     const response = await attempt("ABCDE-FGHJK", "backup");
     expect(response.status).toBe(401);
-    expect(m.recordFailed).toHaveBeenCalledWith("2fa:a@x.invalid");
+    expect(m.lockout).toHaveBeenCalledWith("2fa:a@x.invalid", expect.any(String));
+    expect(m.clearFailed).not.toHaveBeenCalled();
     expect(m.notice).not.toHaveBeenCalled();
     const failed = m.audit.mock.calls.find((call) => call[0].data.action === "TWO_FACTOR_BACKUP_CODE_FAILED")![0].data;
     expect(JSON.stringify(failed)).not.toMatch(/ABCDE|abcde/);
@@ -246,7 +256,8 @@ describe("sign-in with a backup code", () => {
     m.codeFindFirst.mockResolvedValue(null);
     await attempt("123456");
     await attempt("zzzzz-zzzzz", "backup");
-    expect(m.recordFailed.mock.calls).toEqual([["2fa:a@x.invalid"], ["2fa:a@x.invalid"]]);
+    expect(m.lockout.mock.calls.map((call) => call[0])).toEqual(["2fa:a@x.invalid", "2fa:a@x.invalid"]);
+    expect(m.clearFailed).not.toHaveBeenCalled();
   });
 
   it("a locked account is refused before any code is looked at", async () => {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { hashPassword } from "@/lib/auth/password-policy";
 import { Role } from "@prisma/client";
-import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -26,7 +26,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     const existing = await db.user.findUnique({ where: { email } });
     if (existing) return NextResponse.json({ error: "That email is already registered." }, { status: 409 });
 
-    const passwordHash = await bcrypt.hash(randomBytes(32).toString("hex"), 10);
+    const passwordHash = await hashPassword(randomBytes(32).toString("hex"));
     const created = await db.user.create({
       data: {
         name: worker.name,

@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: NextRequest) {
   try {
-    const { rpID, origin } = getRelyingParty(req.headers);
+    const { rpID, allowedOrigins } = getRelyingParty(req.headers);
     const expectedChallenge = decodeChallengeCookie(
       req.cookies.get(AUTHENTICATE_CHALLENGE_COOKIE)?.value
     );
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     const user = await verifyAssertionAndGetUser({
       response: body,
       expectedChallenge,
-      expectedOrigin: origin,
+      expectedOrigin: allowedOrigins,
       expectedRPID: rpID,
     });
 
@@ -61,9 +61,9 @@ export async function POST(req: NextRequest) {
     });
     res.cookies.delete(AUTHENTICATE_CHALLENGE_COOKIE);
     return res;
-  } catch (err: any) {
+  } catch {
     const res = NextResponse.json(
-      { error: err?.message ?? "Could not verify this passkey." },
+      { error: "Could not verify this passkey." },
       { status: 400 }
     );
     res.cookies.delete(AUTHENTICATE_CHALLENGE_COOKIE);

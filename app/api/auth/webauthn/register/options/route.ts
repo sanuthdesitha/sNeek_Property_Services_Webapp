@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       })),
       authenticatorSelection: {
         residentKey: "preferred",
-        userVerification: "preferred",
+        userVerification: "required",
         // Platform authenticator => Face ID / Touch ID / fingerprint / Windows Hello.
         authenticatorAttachment: "platform",
       },
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     const status = err?.message === "UNAUTHORIZED" ? 401 : err?.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json(
-      { error: err?.message ?? "Could not start device registration." },
+      { error: status === 401 ? "Sign in again." : status === 403 ? "Not allowed." : "Could not start device registration." },
       { status }
     );
   }

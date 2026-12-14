@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/auth/password-policy";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { consumeRecoveryToken } from "@/lib/auth/recovery";
@@ -9,7 +9,7 @@ import { endSessionsAfterPasswordChange } from "@/lib/auth/sign-in-records";
 const schema = z.object({
   email: z.string().email(),
   token: z.string().min(10),
-  password: z.string().min(8),
+  password: z.string().min(10),
 });
 
 export async function POST(req: NextRequest) {
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Account not found." }, { status: 400 });
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await hashPassword(password);
     // A reset is often used after an account was taken over, so every
     // browser that was signed in is signed out with it.
     await db.$transaction(async (tx) => {
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true });
   } catch (err: any) {
-    if (err?.issues) return NextResponse.json({ error: "Password must be at least 8 characters." }, { status: 400 });
+    if (err?.issues) return NextResponse.json({ error: "Password must be at least 10 characters." }, { status: 400 });
     return NextResponse.json({ error: "Could not reset password." }, { status: 400 });
   }
 }
