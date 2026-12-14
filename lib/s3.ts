@@ -19,7 +19,7 @@ const BUCKET = process.env.S3_BUCKET_NAME!;
  * to environment variables when a field is empty. Cached briefly to avoid a DB
  * hit on every presign. A pure no-op when storage is configured via env only.
  */
-type ResolvedS3 = { client: S3; bucket: string };
+export type ResolvedS3 = { client: S3; bucket: string };
 let s3Cache: { value: ResolvedS3; at: number } | null = null;
 const S3_CACHE_TTL_MS = 60_000;
 
@@ -52,19 +52,93 @@ export async function resolveS3(): Promise<ResolvedS3> {
   return value;
 }
 
-/** Generate a presigned PUT URL for direct-upload from browser. */
+type SignerClass = ReturnType<SignerHost["getSignerClass"]>;
+// A mixin base must take `any[]` constructor arguments (TypeScript rule).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type SignerConstructor = new (...args: any[]) => { isSignableHeader(key: string): boolean };
+type SignerHost = { getSignerClass: () => SignerConstructor };
+
+/**
+ * A presigned URL whose signature covers the `Content-Length` header, so the
+ * storage service refuses a body of any other size (security review
+ * 2026-12-14: presigned uploads had no size bound).
+ *
+ * aws-sdk v2 never signs Content-Length and refuses `ContentLength` in a
+ * presigned request. A dedicated client is used for this one request: its
+ * default signer still passes the presign builder's check, and only after
+ * the request is built does it switch to a signer that also signs the
+ * Content-Length header. Nothing shared with other requests is changed.
+ */
+export function presignWithContentLength(
+  client: S3,
+  operation: "putObject" | "uploadPart",
+  params: Record<string, unknown>,
+  contentLength: number,
+  expiresSeconds: number,
+): Promise<string> {
+  if (!Number.isSafeInteger(contentLength) || contentLength < 0) {
+    return Promise.reject(new Error("A signed upload needs a whole, non-negative size."));
+  }
+  const signingClient = new S3(client.config);
+  const host = signingClient as unknown as SignerHost;
+  const DefaultSigner: SignerClass = host.getSignerClass();
+  class ContentLengthSigner extends DefaultSigner {
+    isSignableHeader(key: string): boolean {
+      if (key.toLowerCase() === "content-length") return true;
+      return super.isSignableHeader(key);
+    }
+  }
+  const request = signingClient.makeRequest(operation, params);
+  request.on("afterBuild", (built) => {
+    built.httpRequest.headers["Content-Length"] = String(contentLength);
+    host.getSignerClass = () => ContentLengthSigner;
+  });
+  return new Promise((resolve, reject) => {
+    request.presign(expiresSeconds, (error: Error | null, url: string) => {
+      if (error) reject(error);
+      else resolve(url);
+    });
+  });
+}
+
+/**
+ * Presigned PUT URL for a browser upload of exactly `contentLength` bytes.
+ * The caller checks the size against its limit; storage enforces the size.
+ */
 export async function getPresignedUploadUrl(
   key: string,
   contentType: string,
+  contentLength: number,
   expiresIn = 300
 ): Promise<string> {
   const { client, bucket } = await resolveS3();
-  return client.getSignedUrlPromise("putObject", {
-    Bucket: bucket,
-    Key: key,
-    ContentType: contentType,
-    Expires: expiresIn,
-  });
+  return presignWithContentLength(
+    client,
+    "putObject",
+    { Bucket: bucket, Key: key, ContentType: contentType },
+    contentLength,
+    expiresIn,
+  );
+}
+
+export type UploadPartUrlInput = {
+  key: string;
+  uploadId: string;
+  partNumber: number;
+  /** Exact bytes of this part; storage refuses any other body size. */
+  contentLength: number;
+  expiresSeconds?: number;
+};
+
+/** Presigned URL for one multipart part of exactly `contentLength` bytes. */
+export function presignUploadPartUrl(storage: ResolvedS3, input: UploadPartUrlInput): Promise<string> {
+  return presignWithContentLength(
+    storage.client,
+    "uploadPart",
+    { Bucket: storage.bucket, Key: input.key, UploadId: input.uploadId, PartNumber: input.partNumber },
+    input.contentLength,
+    input.expiresSeconds ?? 3600,
+  );
 }
 
 /** Generate a presigned GET URL for temporary access. */
