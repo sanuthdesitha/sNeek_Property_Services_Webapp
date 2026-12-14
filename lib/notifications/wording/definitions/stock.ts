@@ -10,6 +10,7 @@ export const URGENT_NEED_WORDING = editable("stock.urgent_need", [
   line("deadline-line", "Next clean deadline", "INBOX", "Next clean planning deadline: {{deadline}}. ", "Added to the reminder only when a next clean is planned."),
   line("unknown", "Unknown value word", "INBOX", "unknown", "Shown for {{observedCount}} or {{purchaseQuantity}} when no number was recorded."),
   inbox("form-review", "Form need not raised yet", "Urgent stock from a form needs review", "A job form counted stock below its urgent level, but the urgent need could not be raised yet. The submission is saved and this will be retried; check the property's stock."),
+  inbox("scan-submitted", "Scanned count waits for approval", "Stock count waiting for approval: {{propertyName}}", "{{submittedBy}} sent {{count}} stock {{itemWord}} at {{propertyName}} for approval. Stock levels have not changed. Approve or discard it in Stock → Stock counts.", { required: ["propertyName", "count"], note: "Sent once when a cleaner's scanned count or quick-scan changes open a submission (inbox only). {{itemWord}} is \"item\" or \"items\"." }),
   inbox("count-review", "Form counts not matched", "Stock count from a form needs review", "{{count}} stock count {{answersWord}} on a job form could not be matched to this property's stock, so on-hand was not changed. Review them in Stock → Stock counts → Counts from job forms.", { required: ["count"], note: "{{answersWord}} is \"answer\" or \"answers\"." }),
 ]);
 

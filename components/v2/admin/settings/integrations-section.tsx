@@ -7,6 +7,8 @@ import { EField, EInput, EToggle, ESaveStatus, ESectionHeading, useSaveStatus } 
 
 type Creds = Record<string, string | boolean>;
 type Locked = { databaseUrl?: boolean; nextAuthSecret?: boolean };
+/** Whether each secret is stored. The API never returns a secret's value. */
+type SecretStates = Record<string, boolean>;
 
 /** Secret fields that require the admin's password to change (mirrors server). */
 const SENSITIVE_KEYS = new Set([
@@ -147,8 +149,9 @@ const GROUPS: GroupDef[] = [
 
 /**
  * Integrations & API credentials — GET/PATCH /api/admin/integrations/credentials.
- * The API returns masked values only; edited keys are sent on save, and any
- * sensitive change is confirmed with the admin's account password (`_password`).
+ * The API returns masked non-secret values and, for secrets, only whether each
+ * is set. A secret left blank keeps the stored value; Clear sends `_clear`.
+ * Any sensitive change is confirmed with the admin's account password (`_password`).
  */
 export function IntegrationsSection() {
   const [credentials, setCredentials] = useState<Creds>({});
@@ -158,9 +161,15 @@ export function IntegrationsSection() {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState<Set<string>>(new Set());
   const [adminPassword, setAdminPassword] = useState("");
+  const [secrets, setSecrets] = useState<SecretStates>({});
+  const [clearing, setClearing] = useState<Set<string>>(new Set());
+  const [encryptionAvailable, setEncryptionAvailable] = useState(true);
   const { status, flash } = useSaveStatus();
 
-  const sensitiveDirty = Array.from(dirty).some((k) => SENSITIVE_KEYS.has(k));
+  // A secret typed but left empty keeps the stored value, so it is not a change.
+  const changedKeys = Array.from(dirty).filter((k) => !SENSITIVE_KEYS.has(k) || String(credentials[k] ?? "").trim() !== "");
+  const changeCount = changedKeys.length + clearing.size;
+  const sensitiveDirty = changedKeys.some((k) => SENSITIVE_KEYS.has(k)) || clearing.size > 0;
 
   useEffect(() => {
     void load();
@@ -174,8 +183,11 @@ export function IntegrationsSection() {
       const data = await res.json();
       setCredentials(data.masked || {});
       setMasked(data.masked || {});
+      setSecrets(data.secrets || {});
+      setEncryptionAvailable(data.encryptionAvailable !== false);
       setLocked(data.locked || {});
       setDirty(new Set());
+      setClearing(new Set());
     } catch {
       /* ignore */
     } finally {
@@ -186,6 +198,22 @@ export function IntegrationsSection() {
   function change(key: string, value: string | boolean) {
     setCredentials((prev) => ({ ...prev, [key]: value }));
     setDirty((prev) => new Set(prev).add(key));
+    setClearing((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+  }
+
+  function toggleClear(key: string) {
+    setClearing((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+    setCredentials((prev) => ({ ...prev, [key]: "" }));
   }
 
   async function save() {
@@ -195,10 +223,11 @@ export function IntegrationsSection() {
     }
     setSaving(true);
     try {
-      const payload: Record<string, string | boolean> = {};
-      dirty.forEach((key) => {
+      const payload: Record<string, string | boolean | string[]> = {};
+      changedKeys.forEach((key) => {
         payload[key] = credentials[key] ?? "";
       });
+      if (clearing.size > 0) payload._clear = Array.from(clearing);
       if (sensitiveDirty) payload._password = adminPassword;
       const res = await fetch("/api/admin/integrations/credentials", {
         method: "PATCH",
@@ -221,6 +250,10 @@ export function IntegrationsSection() {
   }
 
   function isConfigured(key: string): boolean {
+    if (SENSITIVE_KEYS.has(key)) {
+      if (clearing.has(key)) return false;
+      return Boolean(secrets[key]) || String(credentials[key] ?? "").trim() !== "";
+    }
     const val = credentials[key];
     if (typeof val === "boolean") return val;
     return typeof val === "string" && val.length > 0;
@@ -246,15 +279,21 @@ export function IntegrationsSection() {
       <ESectionHeading
         eyebrow="Connected services"
         title="Integrations"
-        description="Credentials for every external service. Secrets are masked once saved and never leave the server."
+        description="Credentials for every external service. Secrets are stored encrypted and never shown again; leave a secret blank to keep it."
         actions={
-          dirty.size > 0 ? (
+          changeCount > 0 ? (
             <EButton onClick={save} disabled={saving || (sensitiveDirty && !adminPassword)}>
-              {saving ? "Saving…" : `Save ${dirty.size} change${dirty.size > 1 ? "s" : ""}`}
+              {saving ? "Saving…" : `Save ${changeCount} change${changeCount > 1 ? "s" : ""}`}
             </EButton>
           ) : undefined
         }
       />
+
+      {!encryptionAvailable ? (
+        <p role="status" className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border-strong))] bg-[hsl(var(--e-muted))] px-4 py-3 text-[0.8125rem]">
+          The server has no ENCRYPTION_KEY, so secrets saved here are stored without encryption. Ask whoever runs the server to set it, then save each secret again.
+        </p>
+      ) : null}
 
       {GROUPS.map((group) => {
         const st = groupStatus(group);
@@ -297,6 +336,43 @@ export function IntegrationsSection() {
                       label={field.label}
                       description={value ? "Sandbox mode enabled" : "Live mode"}
                     />
+                  );
+                }
+                if (SENSITIVE_KEYS.has(field.key)) {
+                  const stored = Boolean(secrets[field.key]);
+                  const isClearing = clearing.has(field.key);
+                  return (
+                    <EField
+                      key={field.key}
+                      label={
+                        <span className="flex flex-wrap items-center gap-2">
+                          {field.label}
+                          <Lock className="h-3 w-3 text-[hsl(var(--e-gold-ink))]" aria-label="Sensitive" />
+                          <EBadge tone={isClearing ? "warning" : stored ? "success" : "neutral"} soft>
+                            {isClearing ? "Will be removed" : stored ? "Set" : "Not set"}
+                          </EBadge>
+                        </span>
+                      }
+                      htmlFor={`cred-${field.key}`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <EInput
+                          id={`cred-${field.key}`}
+                          type="password"
+                          autoComplete="off"
+                          placeholder={stored ? "Saved. Type a new value to replace it." : field.placeholder}
+                          value={isDirty ? String(value) : ""}
+                          disabled={isClearing}
+                          onChange={(e) => change(field.key, e.target.value)}
+                          className={isDirty ? "border-[hsl(var(--e-gold))]" : undefined}
+                        />
+                        {stored ? (
+                          <EButton type="button" variant="ghost" size="sm" onClick={() => toggleClear(field.key)}>
+                            {isClearing ? "Keep" : "Clear"}
+                          </EButton>
+                        ) : null}
+                      </div>
+                    </EField>
                   );
                 }
                 return (
@@ -357,7 +433,7 @@ export function IntegrationsSection() {
         </div>
       </ECard>
 
-      {dirty.size > 0 ? (
+      {changeCount > 0 ? (
         <div className="sticky bottom-4 rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border-strong))] bg-[hsl(var(--e-surface)/0.96)] p-5 shadow-[var(--e-elevation-2)] backdrop-blur">
           {sensitiveDirty ? (
             <div className="mb-4 max-w-sm">
@@ -379,7 +455,7 @@ export function IntegrationsSection() {
           ) : null}
           <div className="flex items-center justify-between gap-3">
             <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">
-              {dirty.size} unsaved change{dirty.size > 1 ? "s" : ""}
+              {changeCount} unsaved change{changeCount > 1 ? "s" : ""}
             </p>
             <div className="flex items-center gap-3">
               <ESaveStatus status={status} />

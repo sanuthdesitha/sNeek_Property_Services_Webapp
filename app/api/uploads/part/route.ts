@@ -3,13 +3,15 @@ import { Readable, Transform } from "node:stream";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
 import { resolveS3 } from "@/lib/s3";
+import { multipartKeyRefusal } from "@/lib/uploads/multipart-scope";
+import { MULTIPART_MAX_PART_BYTES } from "@/lib/uploads/video-limits";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
 const schema = z.object({
   key: z.string().min(1), uploadId: z.string().min(1),
   partNumber: z.coerce.number().int().min(1).max(10_000),
-  size: z.coerce.number().int().min(1).max(5 * 1024 ** 3),
+  size: z.coerce.number().int().min(1).max(MULTIPART_MAX_PART_BYTES),
 });
 
 /** Bounded streaming fallback for buckets that cannot accept browser CORS PUTs. */
@@ -22,9 +24,11 @@ export async function PUT(req: NextRequest) {
       partNumber: req.nextUrl.searchParams.get("partNumber"),
       size: req.headers.get("x-upload-size"),
     });
-    if (data.key.split("/").at(-2) !== session.user.id) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    // The whole key must be one the allocation step made for this caller,
+    // in a folder their current role may write to (not just the uploader
+    // segment). Storage ties the upload id to the key.
+    const refusal = multipartKeyRefusal(data.key, session.user);
+    if (refusal) return refusal;
     if (!req.body) return NextResponse.json({ error: "Missing upload part" }, { status: 400 });
     const { client, bucket } = await resolveS3();
     let received = 0;

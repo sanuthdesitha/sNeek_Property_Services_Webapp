@@ -637,7 +637,10 @@ export async function generateJobReport(jobId: string, themeId?: string | null):
           Bucket: process.env.S3_BUCKET_NAME!,
           Key: htmlKey,
           Body: html,
-          ContentType: "text/html",
+          ContentType: "text/html; charset=utf-8",
+          // Stored copy only: if its address is ever opened it downloads
+          // rather than rendering on the storage host (security review 2026-12-14).
+          ContentDisposition: 'attachment; filename="report.html"',
         })
         .promise();
       storedHtmlKey = htmlKey;

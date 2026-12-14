@@ -17,10 +17,15 @@
  * Every scan appends to a visible history with an UNDO, because the fastest way
  * to fix a mis-scan is to reverse that one action — not to abandon the session
  * and recount the cupboard.
+ *
+ * A cleaner's changes are SENT FOR OFFICE APPROVAL, not saved to stock (owner
+ * decision, security review 2026-12-14). The server says so per reply
+ * (`pending`), and the screen shows the submitted figure as waiting, next to
+ * the figure the stock record still holds.
  */
 
 import * as React from "react";
-import { Check, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
+import { Check, Clock, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { EBadge, EButton, ECard, ECardBody } from "@/components/v2/ui/primitives";
 import { EField, EInput, ESelect } from "@/components/v2/admin/estate-kit";
@@ -36,7 +41,11 @@ import {
 interface ScanReply {
   itemName: string;
   unit?: string | null;
+  /** The figure the stock record holds. */
   onHand: number;
+  /** Present when the change waits for office approval: the figure submitted. */
+  pendingOnHand?: number;
+  pending?: boolean;
   previousOnHand?: number;
   parLevel?: number;
   delta?: number;
@@ -53,19 +62,33 @@ interface HistoryEntry {
   to: number;
   mode: QuickScanMode;
   code: string;
+  /** Sent for office approval rather than written to stock. */
+  pending: boolean;
   undone?: boolean;
 }
 
 /** Modes that take stock away get the danger tint. */
 const DESTRUCTIVE: QuickScanMode[] = ["DECREMENT", "TRANSFER"];
 
+/** The figure this reply is about: the submitted one when it waits for approval. */
+function replyFigure(reply: ScanReply): number {
+  return reply.pending && typeof reply.pendingOnHand === "number" ? reply.pendingOnHand : reply.onHand;
+}
+
 export function QuickScanPanel({
   propertyId,
   properties = [],
+  needsApproval = false,
 }: {
   propertyId: string;
   /** For Move mode. Empty hides the destination picker entirely. */
   properties?: Array<{ id: string; name: string }>;
+  /**
+   * Known up front (from the server page) that this person's changes go to the
+   * office for approval. Each reply also says so, which is what the history
+   * and result rely on.
+   */
+  needsApproval?: boolean;
 }) {
   const [mode, setMode] = React.useState<QuickScanMode>("INCREMENT");
   const [quantity, setQuantity] = React.useState("");
@@ -133,9 +156,10 @@ export function QuickScanPanel({
               id: `${code}-${Date.now()}`,
               itemName: body.itemName,
               from: body.previousOnHand as number,
-              to: body.onHand,
+              to: replyFigure(body),
               mode: activeMode,
               code,
+              pending: body.pending === true,
             },
             ...prev,
           ]);
@@ -152,7 +176,10 @@ export function QuickScanPanel({
     [propertyId]
   );
 
-  /** Undo puts the shelf back exactly where it was, by SETTING the old value. */
+  /**
+   * Undo puts the shelf back exactly where it was, by SETTING the old value.
+   * For a change waiting for approval it sets the submitted figure back.
+   */
   async function undo(entry: HistoryEntry) {
     await send(entry.code, { mode: "SET", quantity: entry.from });
     setHistory((prev) => prev.map((h) => (h.id === entry.id ? { ...h, undone: true } : h)));
@@ -200,6 +227,13 @@ export function QuickScanPanel({
         {activeLabel.hint}
       </p>
 
+      {needsApproval ? (
+        <p className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] px-3 py-2 text-[0.8125rem] text-[hsl(var(--e-text-secondary))]">
+          Changes are sent to the office for approval. Stock levels change only when the office
+          approves them.
+        </p>
+      ) : null}
+
       {modeNeedsQuantity(mode) ? (
         <div className="flex flex-wrap gap-2">
           <EField label={mode === "SET" ? "Count on the shelf" : "How many to move"}>
@@ -242,18 +276,32 @@ export function QuickScanPanel({
       {last ? (
         <ECard>
           <ECardBody className="flex flex-wrap items-center gap-2 py-3">
-            <Check className="h-4 w-4 text-[hsl(var(--e-success))]" />
+            {last.pending ? (
+              <Clock className="h-4 w-4 text-[hsl(var(--e-warning))]" />
+            ) : (
+              <Check className="h-4 w-4 text-[hsl(var(--e-success))]" />
+            )}
             <span className="min-w-0 flex-1 truncate text-[0.875rem] font-[550]">
               {last.itemName}
             </span>
             <span className="e-tnum text-[1rem] font-[700]">
-              {last.onHand}
+              {replyFigure(last)}
               {last.unit ? ` ${last.unit}` : ""}
             </span>
-            {typeof last.parLevel === "number" && last.onHand < last.parLevel ? (
+            {last.pending ? (
+              <EBadge tone="warning" soft>
+                Waiting for office approval
+              </EBadge>
+            ) : typeof last.parLevel === "number" && last.onHand < last.parLevel ? (
               <EBadge tone="warning" soft>
                 below par
               </EBadge>
+            ) : null}
+            {last.pending ? (
+              <p className="basis-full text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
+                Sent to the office. Stock record still shows {last.onHand}
+                {last.unit ? ` ${last.unit}` : ""} until approved.
+              </p>
             ) : null}
           </ECardBody>
         </ECard>
@@ -271,6 +319,7 @@ export function QuickScanPanel({
                   <p className="truncate text-[0.8125rem]">{entry.itemName}</p>
                   <p className="text-[0.6875rem] text-[hsl(var(--e-muted-foreground))]">
                     {QUICK_SCAN_LABELS[entry.mode].label} · {entry.from} → {entry.to}
+                    {entry.pending ? " · sent for approval" : ""}
                   </p>
                 </div>
                 {entry.undone ? (
@@ -291,7 +340,9 @@ export function QuickScanPanel({
       {destructive ? (
         <p className="flex items-start gap-1.5 text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
           <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(var(--e-danger))]" />
-          Every scan takes stock away while this mode is selected.
+          {needsApproval
+            ? "Every scan sends a removal for approval while this mode is selected."
+            : "Every scan takes stock away while this mode is selected."}
         </p>
       ) : null}
     </div>

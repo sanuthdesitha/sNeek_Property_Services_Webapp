@@ -1158,6 +1158,8 @@ export function QaInspectionWorkspace({
 
   const [payload, setPayload] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  // A refusal (not assigned to this inspector) is not "not found": say why.
+  const [loadRefusal, setLoadRefusal] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [rememberedStep, setStep] = useRestorableState(`qa:${jobId}:step`, 0);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -1258,9 +1260,11 @@ export function QaInspectionWorkspace({
     const body = await res.json().catch(() => ({}));
     setLoading(false);
     if (!res.ok) {
+      setLoadRefusal(res.status === 403 && typeof body.error === "string" ? body.error : null);
       pushToast({ title: "Could not load QA job", description: body.error ?? "Please retry.", tone: "danger" });
       return;
     }
+    setLoadRefusal(null);
     setPayload(body);
   }, [jobId, pushToast]);
 
@@ -2305,7 +2309,7 @@ export function QaInspectionWorkspace({
     return (
       <ECard>
         <ECardBody className="pt-6 text-center text-[0.875rem] text-[hsl(var(--e-muted-foreground))]">
-          QA job not found.
+          {loadRefusal ?? "QA job not found."}
         </ECardBody>
       </ECard>
     );

@@ -7,6 +7,7 @@ vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: 
 vi.mock("@/lib/media/video-compression-queue", () => ({ enqueueVideoCompression: mocks.enqueue }));
 vi.mock("@/lib/s3", () => ({
   publicUrl: (key: string) => `https://cdn.test/${key}`,
+  presignUploadPartUrl: (_storage: unknown, input: unknown) => mocks.sign(input),
   // Settings-first storage: the direct route must use this, not an env-only client.
   resolveS3: async () => ({ bucket: "settings-bucket", client: {
     putObject: (args: unknown) => ({ promise: () => mocks.put(args) }),
@@ -63,7 +64,7 @@ it("answers 401 without a session", async () => {
   expect((await upload(new File(["photo"], "a.jpg", { type: "image/jpeg" }))).status).toBe(401);
 });
 
-const completeBody = { uploadId: "u", key: "forms/job/capture/cleaner/a.jpg", parts: [{ PartNumber: 1, ETag: "e" }] };
+const completeBody = { uploadId: "u", key: "forms/job/capture/cleaner/0b6f9a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b.jpg", parts: [{ PartNumber: 1, ETag: "e" }] };
 const completeRequest = () => complete(new NextRequest("http://localhost/api/uploads/complete-multipart", { method: "POST", body: JSON.stringify(completeBody) }));
 
 it("completion: a passing storage error is 503, a gone allocation is a 409 refusal", async () => {
@@ -80,7 +81,7 @@ it("allocation: invalid input is 400, an unaccepted type 415, a storage outage 5
   expect((await send({ filename: "a.jpg" })).status).toBe(400);
   expect((await send({ filename: "a.svg", contentType: "image/svg+xml", partsCount: 1, folder: "evidence" })).status).toBe(415);
   mocks.create.mockRejectedValueOnce(new Error("ECONNRESET"));
-  expect((await send({ filename: "a.jpg", contentType: "image/jpeg", partsCount: 1, folder: "evidence" })).status).toBe(503);
+  expect((await send({ filename: "a.jpg", contentType: "image/jpeg", partsCount: 1, size: 10, folder: "evidence" })).status).toBe(503);
 });
 
 const GB = 1_000_000_000;
@@ -101,21 +102,22 @@ it("allocation: the owner's ceiling refuses a larger video with a plain 413, bef
   expect((await response.json()).error).toMatch(/larger than the 1000 MB limit/);
   expect(mocks.create).not.toHaveBeenCalled();
   // Photos are not videos: the video ceiling does not apply to them.
-  expect((await presignRequest({ filename: "a.jpg", contentType: "image/jpeg", partsCount: 1, size: 2 * GB, folder: "evidence" })).status).toBe(200);
+  expect((await presignRequest({ filename: "a.jpg", contentType: "image/jpeg", partsCount: 382, size: 2 * GB, folder: "evidence" })).status).toBe(200);
 });
 
-const videoComplete = () => complete(new NextRequest("http://localhost/api/uploads/complete-multipart", { method: "POST", body: JSON.stringify({ ...completeBody, key: "forms/job/capture/cleaner/walk.mov" }) }));
+const videoComplete = () => complete(new NextRequest("http://localhost/api/uploads/complete-multipart", { method: "POST", body: JSON.stringify({ ...completeBody, key: "forms/job/capture/cleaner/0b6f9a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b.mov" }) }));
 
 it("completion queues a finished video for background compression with its stored size", async () => {
   mocks.complete.mockResolvedValueOnce({});
   mocks.head.mockResolvedValueOnce({ ContentLength: 6 * GB, ContentType: "video/quicktime" });
   expect((await videoComplete()).status).toBe(200);
-  expect(mocks.enqueue).toHaveBeenCalledWith({ key: "forms/job/capture/cleaner/walk.mov", bytes: 6 * GB, contentType: "video/quicktime", uploadedById: "cleaner" });
-  // A photo is not queued and needs no extra storage request.
+  expect(mocks.enqueue).toHaveBeenCalledWith({ key: "forms/job/capture/cleaner/0b6f9a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b.mov", bytes: 6 * GB, contentType: "video/quicktime", uploadedById: "cleaner" });
+  // A photo is not queued; its stored size is still compared with the declaration.
   mocks.enqueue.mockClear(); mocks.head.mockClear(); mocks.complete.mockResolvedValueOnce({});
+  mocks.head.mockResolvedValueOnce({ ContentLength: 10, ContentType: "image/jpeg" });
   expect((await completeRequest()).status).toBe(200);
   expect(mocks.enqueue).not.toHaveBeenCalled();
-  expect(mocks.head).not.toHaveBeenCalled();
+  expect(mocks.head).toHaveBeenCalledTimes(1);
 });
 
 it("completion refuses a stored video above the ceiling with 413 and removes it", async () => {
@@ -123,7 +125,7 @@ it("completion refuses a stored video above the ceiling with 413 and removes it"
   mocks.complete.mockResolvedValueOnce({});
   mocks.head.mockResolvedValueOnce({ ContentLength: 200 * 1024 * 1024, ContentType: "video/mp4" });
   expect((await videoComplete()).status).toBe(413);
-  expect(mocks.remove).toHaveBeenCalledWith({ Bucket: "settings-bucket", Key: "forms/job/capture/cleaner/walk.mov" });
+  expect(mocks.remove).toHaveBeenCalledWith({ Bucket: "settings-bucket", Key: "forms/job/capture/cleaner/0b6f9a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b.mov" });
   expect(mocks.enqueue).not.toHaveBeenCalled();
 });
 
@@ -131,7 +133,7 @@ it("completion still succeeds when the size check cannot reach storage", async (
   mocks.complete.mockResolvedValueOnce({});
   mocks.head.mockRejectedValueOnce(new Error("ECONNRESET"));
   expect((await videoComplete()).status).toBe(200);
-  expect(mocks.enqueue).toHaveBeenCalledWith(expect.objectContaining({ key: "forms/job/capture/cleaner/walk.mov", bytes: 0 }));
+  expect(mocks.enqueue).toHaveBeenCalledWith(expect.objectContaining({ key: "forms/job/capture/cleaner/0b6f9a52-3c1d-4e8f-9a7b-1c2d3e4f5a6b.mov", bytes: 0 }));
 });
 
 it("direct: a small video is stored and queued (no transcoding in the request); the ceiling answers 413", async () => {

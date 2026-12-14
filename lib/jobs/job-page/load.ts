@@ -17,6 +17,9 @@ import { listContinuationRequests } from "@/lib/jobs/continuation-requests";
 import type { OpsLevels } from "@/lib/rbac/ops-catalog";
 import { readUnplannedLaundry, UNPLANNED_LAUNDRY_TEXT } from "@/lib/scheduling-rules/unplanned-laundry";
 
+/** Who may be given a QA inspection: holds QA_INSPECTOR or OPS_MANAGER, primary or extra (as /api/admin/qa/assignments). */
+const QA_ROSTER_ROLES: Role[] = [Role.QA_INSPECTOR, Role.OPS_MANAGER];
+
 const JOB_SELECT = {
   id: true, jobNumber: true, updatedAt: true, jobType: true, status: true,
   cancelReason: true, cancelledAt: true, cancelledFromStatus: true,
@@ -176,10 +179,13 @@ export async function loadJobPageRelated(job: JobPageJob, access: JobPageAccess)
           select: { id: true, status: true, assignedToId: true, earlyStartReason: true, assignedTo: { select: { name: true, email: true } } },
         })
         .catch(() => null),
-      // Same roster rule as /api/admin/qa/assignments.
+      // Same roster rule as /api/admin/qa/assignments: holds the role, primary or extra.
       db.user
         .findMany({
-          where: { role: { in: [Role.QA_INSPECTOR, Role.OPS_MANAGER] }, isActive: true },
+          where: {
+            OR: [{ role: { in: QA_ROSTER_ROLES } }, { extraRoles: { some: { role: { in: QA_ROSTER_ROLES } } } }],
+            isActive: true,
+          },
           select: { id: true, name: true, email: true, role: true },
           orderBy: [{ role: "asc" }, { name: "asc" }, { email: "asc" }],
         })

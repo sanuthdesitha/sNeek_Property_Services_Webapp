@@ -1,4 +1,5 @@
 import { resolveRouteRole } from "@/lib/auth/route-role";
+import { reportHtmlHeaders } from "@/lib/security/report-html-headers";
 import { NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
@@ -56,9 +57,7 @@ export async function GET(req: Request, { params }: { params: { reportId: string
 
     const wantsHtml = new URL(req.url).searchParams.get("format") === "html";
     if (wantsHtml) {
-      return new NextResponse(built.html, {
-        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
-      });
+      return new NextResponse(built.html, { headers: reportHtmlHeaders() });
     }
 
     const pdf = await renderPdfFromHtml(built.html, `damage report ${params.reportId}`);

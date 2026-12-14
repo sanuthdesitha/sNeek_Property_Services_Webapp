@@ -1,6 +1,7 @@
 import { PayAdjustmentStatus, QaAssignmentStatus, Role } from "@prisma/client";
 import { sydneyDayStart, sydneyDayEndInclusive } from "@/lib/time/sydney-range";
 import { db } from "@/lib/db";
+import { escapeHtml } from "@/lib/utils/escape-html";
 import { getAppSettings } from "@/lib/settings";
 import { parseJobInternalNotes } from "@/lib/jobs/meta";
 import { computeCleanerPay } from "@/lib/finance/job-money";
@@ -410,6 +411,14 @@ export async function getPayrollSummary(input: {
   });
 }
 
+/** A logo address the payslip may load: https, http or an inline image only. */
+function safePayslipImageUrl(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed) || /^data:image\/(png|jpe?g|gif|webp);/i.test(trimmed)) return trimmed;
+  return null;
+}
+
 export function buildPayslipHtml(input: {
   companyName: string;
   logoUrl?: string | null;
@@ -420,23 +429,27 @@ export function buildPayslipHtml(input: {
   startDate: string;
   endDate: string;
 }) {
+  // Every interpolated value is escaped: names, property names, adjustment
+  // labels and settings are typed by people (security review 2026-12-14).
+  const e = escapeHtml;
   const cleanerName = input.cleaner.name?.trim() || input.cleaner.email;
+  const logoUrl = safePayslipImageUrl(input.logoUrl);
   const jobRows = input.rows.map((row) => `
     <tr>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${row.jobNumber || row.propertyName}</td>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${row.propertyName}</td>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${row.jobType.replace(/_/g, " ")}</td>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${row.scheduledDate.toISOString().slice(0, 10)}</td>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:right;">${row.hours.toFixed(2)}</td>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:right;">$${row.rate.toFixed(2)}</td>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:right;">$${row.gross.toFixed(2)}</td>
+      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${e(row.jobNumber || row.propertyName)}</td>
+      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${e(row.propertyName)}</td>
+      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${e(row.jobType.replace(/_/g, " "))}</td>
+      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${e(row.scheduledDate.toISOString().slice(0, 10))}</td>
+      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:right;">${e(row.hours.toFixed(2))}</td>
+      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:right;">$${e(row.rate.toFixed(2))}</td>
+      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:right;">$${e(row.gross.toFixed(2))}</td>
     </tr>
   `).join("");
   const adjustmentRows = input.adjustments.map((row) => `
     <tr>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${row.label}</td>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${row.reviewedAt ? row.reviewedAt.toISOString().slice(0, 10) : "—"}</td>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:right;">$${row.amount.toFixed(2)}</td>
+      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${e(row.label)}</td>
+      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${e(row.reviewedAt ? row.reviewedAt.toISOString().slice(0, 10) : "—")}</td>
+      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:right;">$${e(row.amount.toFixed(2))}</td>
     </tr>
   `).join("");
 
@@ -447,17 +460,17 @@ export function buildPayslipHtml(input: {
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:24px;">
             <div>
               <div style="font-size:12px;letter-spacing:0.18em;text-transform:uppercase;color:#0f766e;font-weight:700;">Payslip</div>
-              <h1 style="margin:10px 0 0;font-size:32px;">${input.companyName}</h1>
-              <p style="margin:12px 0 0;">${cleanerName}<br/>${input.cleaner.email}</p>
-              <p style="margin:12px 0 0;color:#64748b;">Period ${input.startDate} to ${input.endDate}</p>
+              <h1 style="margin:10px 0 0;font-size:32px;">${e(input.companyName)}</h1>
+              <p style="margin:12px 0 0;">${e(cleanerName)}<br/>${e(input.cleaner.email)}</p>
+              <p style="margin:12px 0 0;color:#64748b;">Period ${e(input.startDate)} to ${e(input.endDate)}</p>
             </div>
-            ${input.logoUrl ? `<img src="${input.logoUrl}" alt="${input.companyName}" style="max-height:72px;max-width:180px;object-fit:contain;" />` : ""}
+            ${logoUrl ? `<img src="${e(logoUrl)}" alt="${e(input.companyName)}" style="max-height:72px;max-width:180px;object-fit:contain;" />` : ""}
           </div>
           <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:24px;">
-            <div style="border:1px solid #e5e7eb;border-radius:18px;padding:14px;"><div style="font-size:12px;color:#64748b;">Paid hours</div><div style="font-size:24px;font-weight:700;">${input.totals.paidHours.toFixed(2)}</div></div>
-            <div style="border:1px solid #e5e7eb;border-radius:18px;padding:14px;"><div style="font-size:12px;color:#64748b;">Job gross</div><div style="font-size:24px;font-weight:700;">$${input.totals.jobGross.toFixed(2)}</div></div>
-            <div style="border:1px solid #e5e7eb;border-radius:18px;padding:14px;"><div style="font-size:12px;color:#64748b;">Adjustments</div><div style="font-size:24px;font-weight:700;">$${input.totals.adjustments.toFixed(2)}</div></div>
-            <div style="border:1px solid #e5e7eb;border-radius:18px;padding:14px;"><div style="font-size:12px;color:#64748b;">Gross pay</div><div style="font-size:24px;font-weight:700;">$${input.totals.grossPay.toFixed(2)}</div></div>
+            <div style="border:1px solid #e5e7eb;border-radius:18px;padding:14px;"><div style="font-size:12px;color:#64748b;">Paid hours</div><div style="font-size:24px;font-weight:700;">${e(input.totals.paidHours.toFixed(2))}</div></div>
+            <div style="border:1px solid #e5e7eb;border-radius:18px;padding:14px;"><div style="font-size:12px;color:#64748b;">Job gross</div><div style="font-size:24px;font-weight:700;">$${e(input.totals.jobGross.toFixed(2))}</div></div>
+            <div style="border:1px solid #e5e7eb;border-radius:18px;padding:14px;"><div style="font-size:12px;color:#64748b;">Adjustments</div><div style="font-size:24px;font-weight:700;">$${e(input.totals.adjustments.toFixed(2))}</div></div>
+            <div style="border:1px solid #e5e7eb;border-radius:18px;padding:14px;"><div style="font-size:12px;color:#64748b;">Gross pay</div><div style="font-size:24px;font-weight:700;">$${e(input.totals.grossPay.toFixed(2))}</div></div>
           </div>
           <h2 style="margin-top:32px;font-size:20px;">Job lines</h2>
           <table style="width:100%;border-collapse:collapse;font-size:13px;">

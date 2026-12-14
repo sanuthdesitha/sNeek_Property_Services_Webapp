@@ -16,6 +16,7 @@ import {
 } from "@prisma/client";
 import { db } from "@/lib/db";
 import { assertNotWithClient } from "@/lib/maintenance/client-handling-guard";
+import { assertWorkerNotWaitingForApproval } from "@/lib/maintenance/client-workers";
 import { logger } from "@/lib/logger";
 import {
   buildJobTaskDraftFromMaintenance,
@@ -131,6 +132,8 @@ export async function assignMaintenanceItem(input: {
       && (input.shareAccess === undefined || input.shareAccess === item.shareAccess)
       && (input.contactPersonUserId === undefined || input.contactPersonUserId === item.contactPersonUserId);
     if (unchanged) return { ...await tx.propertyMaintenanceItem.findUniqueOrThrow({ where: { id: input.itemId } }), unchanged: true };
+    // A login a client asked for waits for office approval before any work.
+    if (item.assignedWorkerId !== input.workerId) await assertWorkerNotWaitingForApproval(tx, input.workerId);
     const nextStatus =
       item.status === MaintenanceStatus.OPEN ? MaintenanceStatus.ACKNOWLEDGED : item.status;
     const updated = await tx.propertyMaintenanceItem.update({

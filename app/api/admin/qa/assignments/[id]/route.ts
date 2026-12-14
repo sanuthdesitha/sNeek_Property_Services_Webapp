@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { heldRolesOf } from "@/lib/auth/role-query";
 import { QaAssignmentStatus, Role } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -42,6 +43,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         // way to know whose clean this inspection is of.
         jobId: true,
         assignedToId: true,
+        pickedUpById: true,
         scheduledFor: true,
         sequence: true,
         dueAt: true,
@@ -86,9 +88,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (body.assignedToId) {
       const user = await db.user.findUnique({
         where: { id: body.assignedToId },
-        select: { role: true, isActive: true },
+        select: { role: true, isActive: true, extraRoles: { select: { role: true } } },
       });
-      if (!user?.isActive || (user.role !== Role.QA_INSPECTOR && user.role !== Role.OPS_MANAGER)) {
+      // Held roles, not only the primary (same rule as POST /api/admin/qa/assignments).
+      if (!user?.isActive || !heldRolesOf(user).some((role) => role === Role.QA_INSPECTOR || role === Role.OPS_MANAGER)) {
         return NextResponse.json({ error: "Assign QA to an active QA inspector or OPS manager." }, { status: 400 });
       }
     }
@@ -115,6 +118,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       }
       data.assignedToId = body.assignedToId;
       data.status = body.assignedToId ? QaAssignmentStatus.ASSIGNED : QaAssignmentStatus.OPEN;
+      // A handover: inspectors open only jobs nobody else holds, so the previous
+      // inspector's pick-up must not keep the new one out (2026-12-14).
+      if (existing.pickedUpById && existing.pickedUpById !== body.assignedToId) {
+        data.pickedUpById = null;
+        data.pickedUpAt = null;
+      }
     }
     // Pay overrides. "DEFAULT" is stored as NULL — one representation of
     // "inherit", so nothing downstream has to know about two spellings.

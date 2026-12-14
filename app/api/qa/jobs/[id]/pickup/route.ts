@@ -7,6 +7,7 @@ import { decideInspectionStart } from "@/lib/qa/inspection-gate";
 import { sendWebPushToUser } from "@/lib/notifications/web-push";
 import { logger } from "@/lib/logger";
 import { pickUpQaAssignment } from "@/lib/qa/pickup";
+import { QaJobAccessError, isQaOffice, qaJobAccessErrorBody, requireQaJobAccess } from "@/lib/qa/job-access";
 import { assertNotSelfInspection } from "@/lib/qa/self-review";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
 
@@ -16,6 +17,12 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   try {
     const session = await requireRole([...QA_ROLES]);
     const body = await req.json().catch(() => ({}));
+    // ASSIGNED JOBS ONLY: an inspector starts only an inspection assigned to
+    // them; the office may still claim unowned work or start an ad-hoc review.
+    const mayClaimUnowned = isQaOffice({ id: session.user.id, role: session.user.role, heldRoles: session.user.heldRoles });
+    if (!mayClaimUnowned) {
+      await requireQaJobAccess({ id: session.user.id, role: session.user.role, heldRoles: session.user.heldRoles }, params.id);
+    }
 
     // Starting an inspection before the cleaner has filed their form used to be
     // silently possible. It stays possible — but only with a stated reason, and
@@ -65,7 +72,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       return NextResponse.json({ error: guardErr.message }, { status: 409 });
     }
 
-    const { assignment, unchanged } = await pickUpQaAssignment({ jobId: params.id, userId: session.user.id, earlyStartReason: decision.earlyStartReason });
+    const { assignment, unchanged } = await pickUpQaAssignment({ jobId: params.id, userId: session.user.id, earlyStartReason: decision.earlyStartReason, mayClaimUnowned });
     if (unchanged) return NextResponse.json(assignment);
 
     // Push the cleaner to finish their form. Best-effort: a failed nudge must
@@ -119,6 +126,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     });
     return NextResponse.json(assignment);
   } catch (err: any) {
+    if (err instanceof QaJobAccessError) return NextResponse.json(qaJobAccessErrorBody(err), { status: 403 });
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message }, { status });
   }

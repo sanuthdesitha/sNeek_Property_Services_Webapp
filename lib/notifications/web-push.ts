@@ -1,6 +1,7 @@
 import webpush, { type PushSubscription as WebPushSubscription } from "web-push";
 import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
+import { readIntegrationStrings } from "@/lib/integrations/credentials-store";
 import { guardOutbound, recordOutboundOutcome, type SafeguardMeta } from "@/lib/notifications/safeguards/gate";
 import { checkPersonalSend } from "@/lib/notifications/personal/enforce";
 
@@ -43,8 +44,7 @@ let missingKeysWarned = false;
  */
 export async function getServerVapidPublicKey(): Promise<string> {
   try {
-    const row = await db.appSetting.findUnique({ where: { key: "integrationCredentials" } });
-    const creds = (row?.value as Record<string, string> | null) ?? {};
+    const creds = await readIntegrationStrings();
     return (
       creds.vapidPublicKey ||
       process.env.VAPID_PUBLIC_KEY ||
@@ -65,8 +65,7 @@ async function configureWebPush(): Promise<boolean> {
   let privateKey = "";
   let subjectRaw = "";
   try {
-    const row = await db.appSetting.findUnique({ where: { key: "integrationCredentials" } });
-    const creds = (row?.value as Record<string, string> | null) ?? {};
+    const creds = await readIntegrationStrings();
     publicKey = (creds.vapidPublicKey || process.env.VAPID_PUBLIC_KEY || "").trim();
     privateKey = (creds.vapidPrivateKey || process.env.VAPID_PRIVATE_KEY || "").trim();
     subjectRaw = (creds.vapidSubject || process.env.VAPID_SUBJECT || "").trim();

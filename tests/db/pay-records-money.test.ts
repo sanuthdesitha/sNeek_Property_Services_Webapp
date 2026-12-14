@@ -175,10 +175,17 @@ describe.skipIf(!url)("pay records: exactly once and the new server rules (datab
 
   it("records a payout marked paid twice at once only once, for an operations manager", async () => {
     as(ids.ops, Role.OPS_MANAGER);
-    const body = { payoutId: ids.payMaria, payoutStatus: "PAID", expectedPayoutStatus: "PENDING" };
+    // Since 2026-12-14 a payout status changed by hand needs the person's own PIN; without it nothing changes.
+    const withoutPin = await runPatch(req("PATCH", { payoutId: ids.payMaria, payoutStatus: "PAID", expectedPayoutStatus: "PENDING" }) as never, runContext(ids.run));
+    expect(withoutPin.status).toBe(423);
+    expect((await m.client.payout.findUniqueOrThrow({ where: { id: ids.payMaria } })).status).toBe("PENDING");
+    m.verifyCalls.length = 0;
+    const body = { payoutId: ids.payMaria, payoutStatus: "PAID", expectedPayoutStatus: "PENDING", security: { pin: "2468" } };
     const responses = await Promise.all([runPatch(req("PATCH", body) as never, runContext(ids.run)), runPatch(req("PATCH", body) as never, runContext(ids.run))]);
     expect(responses.every((response) => response.status === 200 || response.status === 409)).toBe(true);
     expect(responses.some((response) => response.status === 200)).toBe(true);
+    expect(m.verifyCalls.length).toBeGreaterThan(0);
+    expect(m.verifyCalls.every((call) => call.userId === ids.ops)).toBe(true);
     const payout = await m.client.payout.findUniqueOrThrow({ where: { id: ids.payMaria } });
     expect(payout.status).toBe("PAID");
     const audits = await m.client.auditLog.findMany({ where: { entityId: ids.run, action: "PAYROLL_STATUS_MANUAL_UPDATE" } });

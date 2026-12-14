@@ -13,11 +13,13 @@ import "server-only";
  * Minut uses the official API's client id and secret, kept in the existing
  * integrations credentials (AppSetting `integrationCredentials`, keys
  * `minutClientId` / `minutClientSecret`, env MINUT_CLIENT_ID /
- * MINUT_CLIENT_SECRET as fallback), like Xero's.
+ * MINUT_CLIENT_SECRET as fallback), like Xero's. The secret is stored
+ * encrypted (lib/integrations/credentials-store.ts).
  */
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { decryptSecret, encryptSecret, isEncrypted } from "@/lib/security/encryption";
+import { openIntegrationSecret, sealIntegrationSecret } from "@/lib/integrations/credentials-store";
 import { defaultFetchDeps, ProviderHttpError, type ProviderFetchDeps } from "./providers/http";
 import { newRingHardwareId, ringSignIn } from "./providers/ring-client";
 import { minutCheck, type MinutCredentials } from "./providers/minut-client";
@@ -30,7 +32,8 @@ export async function getMinutCredentials(): Promise<MinutCredentials> {
   const creds = (row?.value as Record<string, unknown> | null) ?? {};
   return {
     clientId: (typeof creds.minutClientId === "string" ? creds.minutClientId : "") || process.env.MINUT_CLIENT_ID || "",
-    clientSecret: (typeof creds.minutClientSecret === "string" ? creds.minutClientSecret : "") || process.env.MINUT_CLIENT_SECRET || "",
+    // Stored encrypted (security review 2026-12-14); older plaintext still reads.
+    clientSecret: openIntegrationSecret("minutClientSecret", creds.minutClientSecret) || process.env.MINUT_CLIENT_SECRET || "",
   };
 }
 
@@ -40,7 +43,7 @@ export async function saveMinutCredentials(actorId: string, input: MinutCredenti
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${CREDENTIAL_KEY}))`;
     const row = await tx.appSetting.findUnique({ where: { key: CREDENTIAL_KEY } });
     const current = (row?.value as Record<string, unknown> | null) ?? {};
-    const value = { ...current, minutClientId: input.clientId.trim(), minutClientSecret: input.clientSecret.trim() } as Prisma.InputJsonValue;
+    const value = { ...current, minutClientId: input.clientId.trim(), minutClientSecret: sealIntegrationSecret(input.clientSecret) } as Prisma.InputJsonValue;
     await tx.appSetting.upsert({ where: { key: CREDENTIAL_KEY }, create: { key: CREDENTIAL_KEY, value }, update: { value } });
     await tx.auditLog.create({ data: { userId: actorId, action: "DEVICE_PROVIDER_CREDENTIALS_SAVED", entity: "AppSetting", entityId: CREDENTIAL_KEY, after: { provider: "MINUT", minutClientId: "set", minutClientSecret: "set" } } });
   });

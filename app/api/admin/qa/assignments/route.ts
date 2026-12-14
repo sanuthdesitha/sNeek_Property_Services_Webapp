@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/auth/session";
 import { assertNotSelfInspection } from "@/lib/qa/self-review";
+import { heldRolesOf } from "@/lib/auth/role-query";
 
 const bodySchema = z.object({
   jobIds: z.array(z.string().trim().min(1)).min(1).max(100),
@@ -12,6 +13,53 @@ const bodySchema = z.object({
   notes: z.string().trim().max(2000).optional(),
 });
 
+/** Who may be given an inspection: holds QA_INSPECTOR or OPS_MANAGER. */
+const QA_ASSIGNEE_ROLES: readonly Role[] = [Role.QA_INSPECTOR, Role.OPS_MANAGER];
+
+type AssignInput = z.infer<typeof bodySchema> & { createdById: string };
+
+/**
+ * One job's inspection. A submitted clean already carries an unowned OPEN row
+ * (lib/qa/auto-assignment.ts); assigning it fills THAT row in rather than adding
+ * a second one beside it. Two active rows left the inspector's pickup claiming
+ * the older unowned row while the assigned one stayed ASSIGNED for ever.
+ */
+async function assignJobInspection(jobId: string, input: AssignInput) {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${jobId}))`;
+    const unowned = await tx.qaAssignment.findFirst({
+      where: { jobId, status: QaAssignmentStatus.OPEN, assignedToId: null, pickedUpById: null },
+      orderBy: { createdAt: "asc" },
+    });
+    // Asked for an unassigned inspection and the job already has one: keep it.
+    if (unowned && !input.assignedToId) return unowned;
+    const details = {
+      dueAt: input.dueAt ? new Date(input.dueAt) : null,
+      notes: input.notes || null,
+    };
+    if (unowned) {
+      return tx.qaAssignment.update({
+        where: { id: unowned.id },
+        data: {
+          assignedToId: input.assignedToId ?? null,
+          status: QaAssignmentStatus.ASSIGNED,
+          ...(input.dueAt !== undefined ? { dueAt: details.dueAt } : {}),
+          ...(input.notes ? { notes: details.notes } : {}),
+        },
+      });
+    }
+    return tx.qaAssignment.create({
+      data: {
+        jobId,
+        assignedToId: input.assignedToId ?? null,
+        createdById: input.createdById,
+        status: input.assignedToId ? QaAssignmentStatus.ASSIGNED : QaAssignmentStatus.OPEN,
+        ...details,
+      },
+    });
+  });
+}
+
 export async function POST(req: NextRequest) {
   try {
     const session = await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
@@ -19,9 +67,11 @@ export async function POST(req: NextRequest) {
     if (body.assignedToId) {
       const user = await db.user.findUnique({
         where: { id: body.assignedToId },
-        select: { role: true, isActive: true },
+        select: { role: true, isActive: true, extraRoles: { select: { role: true } } },
       });
-      if (!user?.isActive || (user.role !== Role.QA_INSPECTOR && user.role !== Role.OPS_MANAGER)) {
+      // Held roles, not only the primary: someone who inspects as a second
+      // role is assignable (inspectors reach jobs only by assignment now).
+      if (!user?.isActive || !heldRolesOf(user).some((role) => QA_ASSIGNEE_ROLES.includes(role))) {
         return NextResponse.json({ error: "Assign QA to an active QA inspector or OPS manager." }, { status: 400 });
       }
     }
@@ -44,18 +94,7 @@ export async function POST(req: NextRequest) {
 
     const rows = [];
     for (const jobId of body.jobIds) {
-      rows.push(
-        await db.qaAssignment.create({
-          data: {
-            jobId,
-            assignedToId: body.assignedToId ?? null,
-            createdById: session.user.id,
-            status: body.assignedToId ? QaAssignmentStatus.ASSIGNED : QaAssignmentStatus.OPEN,
-            dueAt: body.dueAt ? new Date(body.dueAt) : null,
-            notes: body.notes || null,
-          },
-        })
-      );
+      rows.push(await assignJobInspection(jobId, { ...body, createdById: session.user.id }));
     }
 
     await db.auditLog.create({

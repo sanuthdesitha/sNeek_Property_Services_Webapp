@@ -663,7 +663,7 @@ export function TemplateEditor({ settings, onSettingsChange, readOnly = false }:
                   title={`Email preview ${emailKey}`}
                   srcDoc={emailPreview.html}
                   className="h-[560px] w-full"
-                  sandbox="allow-same-origin"
+                  sandbox=""
                 />
               </div>
             </div>

@@ -12,6 +12,15 @@ import {
 import { getAppSettings } from "@/lib/settings";
 import { sendEmailDetailed } from "@/lib/notifications/email";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
+import { loadAttachmentBytes, type AttachmentLimits } from "@/lib/uploads/stored-attachment";
+import { SINGLE_UPLOAD_MAX_PHOTO_OR_DOCUMENT_BYTES } from "@/lib/uploads/video-limits";
+
+/** One receipt photo or PDF: the upload limit for photos and documents. */
+const RECEIPT_LIMITS: AttachmentLimits = {
+  maxBytes: SINGLE_UPLOAD_MAX_PHOTO_OR_DOCUMENT_BYTES,
+  timeoutMs: 15_000,
+  acceptKinds: ["image", "file"],
+};
 
 const schema = z.object({
   to: z.union([z.string().trim().email(), z.array(z.string().trim().email()).min(1)]),
@@ -55,17 +64,16 @@ export async function POST(
       );
     }
 
-    const receiptAttachments = [];
+    // Receipts are read from storage by their upload key; the saved URL is
+    // never requested (security review 2026-12-14). A receipt that cannot be
+    // attached is reported back, not silently dropped.
+    const receiptAttachments: Array<{ filename: string; content: Buffer }> = [];
+    const skippedReceipts: Array<{ filename: string; reason: string }> = [];
     for (const receipt of run.payment.receipts) {
-      try {
-        const response = await fetch(receipt.url);
-        if (!response.ok) continue;
-        const arrayBuffer = await response.arrayBuffer();
-        receiptAttachments.push({
-          filename: receipt.name || receipt.key.split("/").pop() || "receipt",
-          content: Buffer.from(arrayBuffer),
-        });
-      } catch {}
+      const filename = receipt.name || receipt.key.split("/").pop() || "receipt";
+      const loaded = await loadAttachmentBytes(receipt, RECEIPT_LIMITS);
+      if (loaded.ok) receiptAttachments.push({ filename, content: loaded.bytes });
+      else skippedReceipts.push({ filename, reason: loaded.reason });
     }
 
     const to = Array.isArray(body.to) ? body.to : [body.to];
@@ -113,7 +121,7 @@ export async function POST(
       clientChargeSentAt: new Date().toISOString(),
     });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, receiptsAttached: receiptAttachments.length, skippedReceipts });
   } catch (err: any) {
     const status =
       err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;

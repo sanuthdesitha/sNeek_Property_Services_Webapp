@@ -1,8 +1,10 @@
 import { resolveRouteRole } from "@/lib/auth/route-role";
+import { reportHtmlHeaders } from "@/lib/security/report-html-headers";
 import { NextRequest, NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { resolveQaJobAccess } from "@/lib/qa/job-access";
 import { buildQaReportHtml } from "@/lib/reports/qa-report";
 import { renderPdfFromHtml } from "@/lib/reports/pdf";
 
@@ -47,13 +49,23 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       }
     }
 
+    // ASSIGNED JOBS ONLY: the internal report is for the office and for the
+    // inspector who owns an inspection on this job (lib/qa/job-access.ts).
+    if (role === Role.QA_INSPECTOR) {
+      const access = await resolveQaJobAccess(
+        { id: session.user.id, role, heldRoles: session.user.heldRoles },
+        params.id,
+      );
+      if (!access.allowed) return NextResponse.json({ error: access.message, code: access.code }, { status: 403 });
+    }
+
     const built = await buildQaReportHtml(params.id, { mode });
     if (!built) {
       return NextResponse.json({ error: "QA report not available for this job." }, { status: 404 });
     }
 
     if (wantHtml) {
-      return new NextResponse(built.html, { headers: { "Content-Type": "text/html" } });
+      return new NextResponse(built.html, { headers: reportHtmlHeaders() });
     }
 
     const safeNumber = built.jobNumber.replace(/[^a-zA-Z0-9_-]/g, "");
