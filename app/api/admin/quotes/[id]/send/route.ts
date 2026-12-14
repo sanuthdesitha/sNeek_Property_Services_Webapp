@@ -15,6 +15,15 @@ import { recordQuoteEvent } from "@/lib/quotes/events";
 import { buildChecklistHtml, type ChecklistPdfExtra } from "@/lib/checklists/checklist-pdf";
 import type { ServiceChecklist } from "@/lib/checklists/types";
 import { z } from "zod";
+import { loadAttachmentBytes, type AttachmentLimits } from "@/lib/uploads/stored-attachment";
+import { SINGLE_UPLOAD_MAX_PHOTO_OR_DOCUMENT_BYTES } from "@/lib/uploads/video-limits";
+
+/** One reference photo: the photo upload limit, 15 s (as before). */
+const REFERENCE_IMAGE_LIMITS: AttachmentLimits = {
+  maxBytes: SINGLE_UPLOAD_MAX_PHOTO_OR_DOCUMENT_BYTES,
+  timeoutMs: 15_000,
+  acceptKinds: ["image"],
+};
 
 const schema = z.object({
   to: z.union([z.string().trim().email(), z.array(z.string().trim().email()).min(1)]).optional(),
@@ -269,19 +278,17 @@ export async function POST(
       // add-on list PDF is non-critical
     }
 
-    // Reference images — fetched server-side, best-effort; failures are skipped.
+    // Reference images — read from storage by their upload key (the saved URL
+    // is never requested; security review 2026-12-14), best-effort. A skipped
+    // image is listed in `skippedAttachments` with its reason.
     const referenceImages = parseReferenceImages(quote.referenceImages);
+    const skippedAttachments: Array<{ filename: string; reason: string }> = [];
     for (let i = 0; i < referenceImages.length; i++) {
       const image = referenceImages[i];
-      try {
-        const res = await fetch(image.url, { signal: AbortSignal.timeout(15000) });
-        if (!res.ok) continue;
-        const buffer = Buffer.from(await res.arrayBuffer());
-        if (!buffer.length) continue;
-        attachments.push({ filename: referenceImageFilename(image, i), content: buffer });
-      } catch {
-        // skip unreachable reference images
-      }
+      const filename = referenceImageFilename(image, i);
+      const loaded = await loadAttachmentBytes(image, REFERENCE_IMAGE_LIMITS);
+      if (loaded.ok) attachments.push({ filename, content: loaded.bytes });
+      else skippedAttachments.push({ filename, reason: loaded.reason });
     }
 
     const attachmentManifest = attachments.map((a) => ({
@@ -296,6 +303,7 @@ export async function POST(
         subject,
         html,
         attachments: attachmentManifest,
+        skippedAttachments,
         publicUrl,
         recipients,
       });
@@ -347,6 +355,7 @@ export async function POST(
       ok: true,
       publicUrl,
       attachments: attachmentManifest,
+      skippedAttachments,
       recipients,
     });
   } catch (err: any) {

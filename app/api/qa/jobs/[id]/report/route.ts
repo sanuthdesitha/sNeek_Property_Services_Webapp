@@ -1,4 +1,5 @@
 import { resolveRouteRole } from "@/lib/auth/route-role";
+import { reportHtmlHeaders } from "@/lib/security/report-html-headers";
 import { NextRequest, NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
@@ -64,7 +65,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     }
 
     if (wantHtml) {
-      return new NextResponse(built.html, { headers: { "Content-Type": "text/html" } });
+      return new NextResponse(built.html, { headers: reportHtmlHeaders() });
     }
 
     const safeNumber = built.jobNumber.replace(/[^a-zA-Z0-9_-]/g, "");

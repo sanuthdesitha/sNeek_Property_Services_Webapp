@@ -203,7 +203,7 @@ async function applyPersonalSwitches(payload: EmailPayload, recipients: string[]
   }
   if (allowed.length > 0) return { kind: "send", to: allowed };
   const text = firstText ?? "Not sent: the recipient switched these notifications off.";
-  logger.info({ subject: payload.subject, kind: payload.kind }, "Email not sent: every recipient switched these notifications off");
+  logger.info(emailLogSummary(payload), "Email not sent: every recipient switched these notifications off");
   return { kind: "skipped", result: { ok: false, skipped: true, error: text, acceptance: "NOT_ACCEPTED", retryable: false, personalSkip: { text } } };
 }
 
@@ -219,6 +219,19 @@ async function recordEmailOutcome(eventIds: Array<string | null>, acceptance: "A
   await Promise.all(eventIds.map((eventId) => recordOutboundOutcome(eventId, outcome)));
 }
 
+/**
+ * What an email log line may carry: how many recipients, the kind and the
+ * subject. Never addresses, bodies, links, codes, temporary passwords or
+ * attachments (security review 2026-12-14).
+ */
+export function emailLogSummary(payload: Pick<EmailPayload, "to" | "subject" | "kind">): { recipients: number; kind: string | null; subject: string } {
+  return {
+    recipients: Array.isArray(payload.to) ? payload.to.length : payload.to ? 1 : 0,
+    kind: payload.kind ?? null,
+    subject: payload.subject,
+  };
+}
+
 export async function sendEmailDetailed(
   payload: EmailPayload
 ): Promise<EmailSendResult> {
@@ -227,7 +240,7 @@ export async function sendEmailDetailed(
   try {
     const resend = getResendClient();
     if (!resend) {
-      logger.warn({ to: payload.to, subject: payload.subject }, "Email skipped because RESEND_API_KEY is not configured");
+      logger.warn(emailLogSummary(payload), "Email skipped because RESEND_API_KEY is not configured");
       return { ok: false, error: "RESEND_API_KEY is not configured", acceptance: "NOT_ACCEPTED", retryable: false };
     }
 
@@ -237,7 +250,7 @@ export async function sendEmailDetailed(
       const settings = await getAppSettings();
       if (!isAutoEmailAllowed(settings.emailAutomation, payload.kind)) {
         logger.info(
-          { to: payload.to, subject: payload.subject, kind: payload.kind },
+          emailLogSummary(payload),
           "Auto email skipped — disabled in email-automation settings"
         );
         return { ok: false, skipped: true, error: "auto-email-disabled" };
@@ -300,14 +313,14 @@ export async function sendEmailDetailed(
       if (allowed.length === 0) {
         // Every recipient is in a silenced audience — skip entirely.
         logger.info(
-          { to: payload.to, subject: payload.subject, blocked },
+          { ...emailLogSummary(payload), blocked: blocked.length },
           "Email skipped — all recipients in an audience with email disabled"
         );
         return { ok: false, skipped: true, error: "audience_disabled" };
       }
       if (blocked.length > 0) {
         logger.info(
-          { blocked, subject: payload.subject },
+          { ...emailLogSummary(payload), blocked: blocked.length },
           "Some recipients in a silenced audience; sending to remainder"
         );
         payload = { ...payload, to: allowed };
@@ -329,7 +342,7 @@ export async function sendEmailDetailed(
       if (blocked.length === recipients.length) {
         // All recipients suppressed — skip entirely.
         logger.warn(
-          { to: payload.to, subject: payload.subject, blocked },
+          { ...emailLogSummary(payload), blocked: blocked.length },
           "Email skipped because all recipients are on the suppression list"
         );
         return { ok: false, skipped: true, error: "suppressed" };
@@ -337,7 +350,7 @@ export async function sendEmailDetailed(
       if (blocked.length > 0) {
         // Some suppressed — log and continue with only the allowed ones.
         logger.warn(
-          { blocked, subject: payload.subject },
+          { ...emailLogSummary(payload), blocked: blocked.length },
           "Some recipients on suppression list; sending to remainder"
         );
         payload = {
@@ -406,7 +419,8 @@ export async function sendEmailDetailed(
     return { ok: true, externalId: response.data.id, acceptance: "ACCEPTED" };
   } catch (err: any) {
     if (dispatchStarted) await recordEmailOutcome(eventIds, "UNKNOWN");
-    logger.error({ err, payload }, "Failed to send email");
+    // Never the payload: it carries the body, links, codes and temporary passwords.
+    logger.error({ err: { name: err?.name, message: err?.message }, ...emailLogSummary(payload) }, "Failed to send email");
     return { ok: false, error: err?.message ?? "Unknown email provider error", acceptance: dispatchStarted ? "UNKNOWN" : "NOT_ACCEPTED", retryable: !dispatchStarted };
   }
 }

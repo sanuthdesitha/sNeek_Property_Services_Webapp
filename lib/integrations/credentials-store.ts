@@ -116,7 +116,7 @@ export function integrationSecretIsSet(stored: unknown): boolean {
 /** Seal any legacy plaintext secrets so the next save leaves nothing in the clear (when a key exists). */
 export function sealStoredIntegrationSecrets(stored: StoredIntegrationCredentials): StoredIntegrationCredentials {
   const out: StoredIntegrationCredentials = { ...stored };
-  for (const key of INTEGRATION_SECRET_KEYS) {
+  for (const key of Array.from(INTEGRATION_SECRET_KEYS)) {
     const value = out[key];
     if (typeof value === "string" && value && !isEncrypted(value)) out[key] = sealIntegrationSecret(value);
   }

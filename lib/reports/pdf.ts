@@ -1,6 +1,7 @@
 import type { Page, BrowserContext } from "playwright";
 import { s3 } from "@/lib/s3";
 import { logger } from "@/lib/logger";
+import { decidePdfRequest, pdfOwnAssetHosts, useChromiumSandbox } from "@/lib/reports/pdf-request-policy";
 
 type PdfOptions = Parameters<Page["pdf"]>[0];
 
@@ -93,13 +94,16 @@ async function renderPdfFromHtmlImpl(
   let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
   let launchError: unknown = null;
 
+  // Chromium's sandbox stays on unless the process runs as root (the current
+  // Docker image) or PDF_CHROMIUM_SANDBOX=off (lib/reports/pdf-request-policy.ts).
+  const chromiumSandbox = useChromiumSandbox();
   try {
-    browser = await chromium.launch();
+    browser = await chromium.launch({ chromiumSandbox });
   } catch (err) {
     launchError = err;
     browser = await chromium
-      .launch({ channel: "msedge" })
-      .catch(async () => chromium.launch({ channel: "chrome" }));
+      .launch({ channel: "msedge", chromiumSandbox })
+      .catch(async () => chromium.launch({ channel: "chrome", chromiumSandbox }));
   }
 
   if (!browser) {
@@ -111,61 +115,68 @@ async function renderPdfFromHtmlImpl(
   let page: Page | null = null;
 
   try {
-    context = await browser.newContext();
+    // The templates need no scripts (the image wait below runs through
+    // Playwright, which works with page scripts off). Service workers and
+    // downloads are off too.
+    context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: "block", acceptDownloads: false });
+    const ownHosts = pdfOwnAssetHosts();
 
-    if (sharp) {
+    // Every request passes the policy first: no file:, no navigation, no
+    // fetch/XHR, and http(s) only for images, fonts, styles and media on a
+    // public address or this deployment's own asset hosts.
+    await context.route("**/*", async (route) => {
+      const request = route.request();
+      const url = request.url();
+      const decision = await decidePdfRequest(url, request.resourceType(), { isNavigation: request.isNavigationRequest() && url !== "about:blank", ownHosts });
+      if (!decision.allow) {
+        logger.warn({ reason: decision.reason, resourceType: request.resourceType(), context: errorContext }, "PDF render blocked a request");
+        return route.abort("blockedbyclient");
+      }
+      if (!sharp || request.resourceType() !== "image" || url.startsWith("data:") || url.startsWith("blob:")) {
+        return route.continue();
+      }
       // Resize images on the wire before they're embedded in the PDF.
       // Without this, full-resolution cleaner photos (5-10 MB each) are
       // rasterised into the PDF at original dimensions, producing 1+ GB files.
-      await context.route("**/*", async (route) => {
-        const request = route.request();
-        if (request.resourceType() !== "image") {
-          return route.continue();
-        }
-        const url = request.url();
-        if (url.startsWith("data:")) {
-          return route.continue();
-        }
-        try {
-          const response = await fetchWithTimeout(url, PDF_FETCH_TIMEOUT_MS);
-          if (!response.ok) return route.continue();
-          const original = Buffer.from(await response.arrayBuffer());
-          const pipeline = sharp(original, { failOn: "none" })
-            .rotate()
-            .resize(PDF_IMAGE_MAX_DIMENSION, PDF_IMAGE_MAX_DIMENSION, {
-              fit: "inside",
-              withoutEnlargement: true,
-            });
-
-          // JPEG HAS NO ALPHA CHANNEL. Encoding a transparent PNG to JPEG makes
-          // sharp flatten it onto its default background — black. That is what
-          // put the QA inspector's signature (transparent PNG, near-black ink)
-          // on a black rectangle, and what turned every annotation overlay into
-          // a solid black tile covering the photo it was meant to mark up.
-          //
-          // So: keep transparency as PNG, and only take the JPEG size win on
-          // images that were opaque to begin with (the photos this interceptor
-          // exists for). Compositing at save time means overlays rarely reach
-          // here any more, but a stray transparent image must never be able to
-          // silently black out a report again.
-          const meta = await sharp(original, { failOn: "none" }).metadata().catch(() => null);
-          if (meta?.hasAlpha) {
-            const png = await pipeline.png({ compressionLevel: 9 }).toBuffer();
-            return route.fulfill({ status: 200, contentType: "image/png", body: png });
-          }
-
-          const resized = await pipeline.jpeg({ quality: PDF_IMAGE_QUALITY }).toBuffer();
-          return route.fulfill({
-            status: 200,
-            contentType: "image/jpeg",
-            body: resized,
+      try {
+        const response = await fetchWithTimeout(url, PDF_FETCH_TIMEOUT_MS);
+        if (!response.ok) return route.continue();
+        const original = Buffer.from(await response.arrayBuffer());
+        const pipeline = sharp(original, { failOn: "none" })
+          .rotate()
+          .resize(PDF_IMAGE_MAX_DIMENSION, PDF_IMAGE_MAX_DIMENSION, {
+            fit: "inside",
+            withoutEnlargement: true,
           });
-        } catch (err) {
-          logger.warn({ err, url }, "PDF image resize failed; embedding original");
-          return route.continue();
+
+        // JPEG HAS NO ALPHA CHANNEL. Encoding a transparent PNG to JPEG makes
+        // sharp flatten it onto its default background — black. That is what
+        // put the QA inspector's signature (transparent PNG, near-black ink)
+        // on a black rectangle, and what turned every annotation overlay into
+        // a solid black tile covering the photo it was meant to mark up.
+        //
+        // So: keep transparency as PNG, and only take the JPEG size win on
+        // images that were opaque to begin with (the photos this interceptor
+        // exists for). Compositing at save time means overlays rarely reach
+        // here any more, but a stray transparent image must never be able to
+        // silently black out a report again.
+        const meta = await sharp(original, { failOn: "none" }).metadata().catch(() => null);
+        if (meta?.hasAlpha) {
+          const png = await pipeline.png({ compressionLevel: 9 }).toBuffer();
+          return route.fulfill({ status: 200, contentType: "image/png", body: png });
         }
-      });
-    }
+
+        const resized = await pipeline.jpeg({ quality: PDF_IMAGE_QUALITY }).toBuffer();
+        return route.fulfill({
+          status: 200,
+          contentType: "image/jpeg",
+          body: resized,
+        });
+      } catch (err) {
+        logger.warn({ err }, "PDF image resize failed; embedding original");
+        return route.continue();
+      }
+    });
 
     page = await context.newPage();
     await page.setContent(html, {
