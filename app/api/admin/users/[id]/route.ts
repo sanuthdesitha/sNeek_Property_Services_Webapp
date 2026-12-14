@@ -16,6 +16,8 @@ import { assertAnotherActiveAdmin, leavesAdminSet } from "@/lib/accounts/account
 import { loadPersonProfile } from "@/lib/accounts/person-profile";
 import { toPersonProfile } from "@/lib/accounts/person-types";
 import { personCapabilities, resolveAccountsViewer } from "@/lib/accounts/viewer";
+import { clearAwaitingApproval } from "@/lib/auth/signup-approval";
+import { sendWelcomeEmailOnce } from "@/lib/auth/welcome-email";
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -182,7 +184,17 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       },
     });
 
-    return NextResponse.json({ ...updated, extendedProfile });
+    // A self-registration waiting for approval (owner decision 2026-12-14):
+    // switching it on ends the wait and sends the welcome email once.
+    let registrationApproved = false;
+    if (body.isActive === true && updated.isActive) {
+      registrationApproved = await clearAwaitingApproval(updated.id).catch(() => false);
+      if (registrationApproved) {
+        await sendWelcomeEmailOnce({ id: updated.id, email: updated.email, name: updated.name ?? null, role: updated.role }, req).catch(() => false);
+      }
+    }
+
+    return NextResponse.json({ ...updated, extendedProfile, registrationApproved });
   } catch (err: any) {
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: getValidationErrorMessage(err, "Update failed.") }, { status });

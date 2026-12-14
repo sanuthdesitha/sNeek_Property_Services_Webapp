@@ -1,8 +1,10 @@
 /**
  * Which accounts a signup code may switch on.
  *
- * Self-registration creates the account disabled and the emailed code enables
- * it. Disabling an account later also only clears `isActive`, so without this
+ * Self-registration creates the account disabled. The emailed code confirms
+ * the address; since 2026-12-14 (owner decision) the account then waits for an
+ * administrator to switch it on ("ENABLE_ACCOUNT" now means "confirm a fresh
+ * registration", see lib/auth/signup-approval.ts). Disabling an account later also only clears `isActive`, so without this
  * rule a person the office had disabled could request a new signup code and
  * enable themselves again (security review 2026-12-14).
  *

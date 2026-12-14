@@ -45,5 +45,6 @@ export const NEW_PROFILE_PARTS: readonly WordingPartDefinition[] = [
   ...notificationTemplateParts("office", "Office", "newProfileCreated"),
   emailTemplatePart("office", "Office", "newProfileCreated"),
   line("via-registration", "Created via: sign-up", "INBOX", "self registration", "Used as {{createdVia}} after a self sign-up."),
+  line("via-registration-awaiting", "Created via: sign-up, waiting for approval", "INBOX", "self registration, waiting for your approval: switch the account on in People to let them sign in", "Used as {{createdVia}} after a self sign-up that waits for office approval."),
   line("via-onboarding", "Created via: onboarding", "INBOX", "invited account onboarding", "Used as {{createdVia}} after an invited person finishes onboarding."),
 ];

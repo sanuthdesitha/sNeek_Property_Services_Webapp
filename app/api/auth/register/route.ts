@@ -7,6 +7,7 @@ import { upsertAuthUserState } from "@/lib/auth/account-state";
 import { getValidationErrorMessage } from "@/lib/validations/errors";
 import { getClientIp } from "@/lib/security/rate-limit";
 import { sharedRateLimit } from "@/lib/security/shared-rate-limit";
+import { logger } from "@/lib/logger";
 
 /**
  * The same answer whether or not the email already has an account (security
@@ -84,7 +85,9 @@ export async function POST(req: NextRequest) {
     const otp = await issueSignupOtp(email);
     if (!otp.ok) {
       await db.user.delete({ where: { id: user.id } });
-      return NextResponse.json({ error: otp.error }, { status: 502 });
+      // The provider's reason stays in the log; the public page gets a fixed sentence (security review 2026-12-14).
+      logger.warn({ reason: otp.error }, "registration: the confirmation code could not be sent");
+      return NextResponse.json({ error: "We could not send the confirmation email. Please try again later." }, { status: 502 });
     }
 
     return codeSentReply(user.email);

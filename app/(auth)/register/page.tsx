@@ -22,7 +22,7 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [branding, setBranding] = useState({ companyName: "sNeek Property Services", logoUrl: "" });
   const [siteStatus, setSiteStatus] = useState({ maintenanceEnabled: false, allowLogin: true, message: "", supportMessage: "" });
-  const [step, setStep] = useState<"register" | "verify">("register");
+  const [step, setStep] = useState<"register" | "verify" | "awaiting">("register");
   const [registeredEmail, setRegisteredEmail] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [form, setForm] = useState({
@@ -123,6 +123,11 @@ export default function RegisterPage() {
       if (!verifyRes.ok) {
         throw new Error(verifyBody.error ?? "OTP verification failed.");
       }
+      if (verifyBody.awaitingApproval) {
+        // New registrations wait for the office (owner decision 2026-12-14).
+        setStep("awaiting");
+        return;
+      }
 
       const signin = await signIn("credentials", {
         email: registeredEmail,
@@ -188,12 +193,14 @@ export default function RegisterPage() {
             </div>
           )}
           <CardTitle className="text-2xl">
-            {step === "register" ? "Create Account" : "Verify Email"}
+            {step === "register" ? "Create Account" : step === "verify" ? "Verify Email" : "Waiting for approval"}
           </CardTitle>
           <CardDescription>
             {step === "register"
               ? `Register to ${branding.companyName}`
-              : `Enter the 6-digit OTP sent to ${registeredEmail}`}
+              : step === "verify"
+                ? `Enter the 6-digit OTP sent to ${registeredEmail}`
+                : `Your email ${registeredEmail} is confirmed.`}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -317,6 +324,11 @@ export default function RegisterPage() {
                 {loading ? "Creating account..." : "Create account"}
               </Button>
             </form>
+          ) : step === "awaiting" ? (
+            <div role="status" className="space-y-2 rounded-lg border bg-muted/40 p-4 text-sm">
+              <p className="font-medium">Your registration is with the office.</p>
+              <p className="text-muted-foreground">They check every new account before it can sign in. We will email you when your account is switched on.</p>
+            </div>
           ) : (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <div className="space-y-1">

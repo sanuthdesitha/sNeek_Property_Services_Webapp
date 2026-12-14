@@ -34,6 +34,7 @@ import { Webhook } from "svix";
 import { NotificationStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
+import { sharedRateLimit } from "@/lib/security/shared-rate-limit";
 import { suppress } from "@/lib/email/suppression";
 import type { CampaignEventType } from "@/lib/marketing/campaign-analytics";
 
@@ -121,6 +122,12 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Invalid Resend signature." }, { status: 401 });
       }
       payload = JSON.parse(rawBody) as ResendPayload;
+      // The legacy signature has no timestamp, so a copied request could be
+      // sent again later. The same signed body is accepted once in 7 days
+      // (security review 2026-12-14).
+      const replayKey = `resend-legacy:${crypto.createHash("sha256").update(signature).digest("hex")}`;
+      const first = await sharedRateLimit(replayKey, { limit: 1, windowMs: 7 * 86_400_000 });
+      if (!first.ok) return NextResponse.json({ received: true, skipped: true, reason: "replayed" });
     }
 
     if (!payload) return NextResponse.json({ received: true, skipped: true });

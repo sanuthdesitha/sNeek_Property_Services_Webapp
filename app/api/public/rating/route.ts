@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { ratingTokenMatches } from "@/lib/client/ratings";
+import { limitPublicRequest } from "@/lib/security/public-rate-limit";
+import { ratingTokenStatus } from "@/lib/client/ratings";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
+    const limited = await limitPublicRequest(req, "rating");
+    if (limited) return limited;
     const body = (await req.json()) as {
       jobId?: string;
       token?: string;
@@ -22,7 +25,7 @@ export async function POST(req: NextRequest) {
 
     const job = await db.job.findUnique({
       where: { id: jobId },
-      select: { id: true, property: { select: { clientId: true } } },
+      select: { id: true, scheduledDate: true, property: { select: { clientId: true } } },
     });
     if (!job?.id) {
       return NextResponse.json({ error: "Job not found." }, { status: 404 });
@@ -31,7 +34,11 @@ export async function POST(req: NextRequest) {
     if (!clientId) {
       return NextResponse.json({ error: "Job not found." }, { status: 404 });
     }
-    if (!ratingTokenMatches(job.id, clientId, token)) {
+    const tokenStatus = ratingTokenStatus(job.id, clientId, token, { jobDate: job.scheduledDate });
+    if (tokenStatus === "expired") {
+      return NextResponse.json({ error: "This rating link has expired." }, { status: 410 });
+    }
+    if (tokenStatus !== "valid") {
       return NextResponse.json({ error: "Invalid rating token." }, { status: 403 });
     }
 
@@ -41,8 +48,8 @@ export async function POST(req: NextRequest) {
       update: { score: Math.round(score), comment: comment || null },
     });
 
-    return NextResponse.json({ ok: true, rating });
+    return NextResponse.json({ ok: true, rating: { score: rating.score, comment: rating.comment } });
   } catch (error: any) {
-    return NextResponse.json({ error: error?.message ?? "Could not save rating." }, { status: 400 });
+    return NextResponse.json({ error: "Could not save rating." }, { status: 400 });
   }
 }
