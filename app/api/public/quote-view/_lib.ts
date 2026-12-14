@@ -35,6 +35,8 @@ export type PublicQuotePayload = {
   createdAt: string;
   validUntil: string | null;
   expired: boolean;
+  /** Whether the add-on request form is offered (see canRequestAddOns). */
+  canRequestAddOns: boolean;
   acceptedAt: string | null;
   declinedAt: string | null;
   lineItems: PublicLineItem[];
@@ -166,6 +168,16 @@ export function isQuoteExpired(quote: { validUntil: Date | null }): boolean {
   return Boolean(quote.validUntil && quote.validUntil.getTime() < Date.now());
 }
 
+/**
+ * Add-on requests are taken while the quote is open (sent and not past its
+ * date) or after the client accepted it; never once it was declined, expired
+ * or converted to a booking (security review 2026-12-14).
+ */
+export function canRequestAddOns(quote: { status: string; validUntil: Date | null }): boolean {
+  if (quote.status === "SENT") return !isQuoteExpired(quote);
+  return quote.status === "ACCEPTED";
+}
+
 export async function buildPublicQuotePayload(
   quote: NonNullable<Awaited<ReturnType<typeof findQuoteByToken>>>
 ): Promise<PublicQuotePayload> {
@@ -237,6 +249,7 @@ export async function buildPublicQuotePayload(
     createdAt: quote.createdAt.toISOString(),
     validUntil: quote.validUntil ? quote.validUntil.toISOString() : null,
     expired: isQuoteExpired(quote),
+    canRequestAddOns: canRequestAddOns(quote),
     acceptedAt: quote.acceptedAt ? quote.acceptedAt.toISOString() : null,
     declinedAt: quote.declinedAt ? quote.declinedAt.toISOString() : null,
     lineItems,

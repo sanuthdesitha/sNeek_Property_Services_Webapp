@@ -4337,8 +4337,33 @@ Owner decisions of 2026-12-14 on the security review. No schema change (new rows
 
 **Own sign-in email.** Changing it from the profile needs the current password, then a code sent to the new address (`lib/accounts/own-email-change.ts`, `/api/me/email-change`, 15 minutes, 5 tries). The account keeps the old address until the code is confirmed; the old address is then told (fixed emails "ownEmailChangeCode" and "ownEmailChangedNotice"). Refused while testing as someone else. On a phone the profile keeps the open section through the refresh after a save (remembered for 10 seconds in session storage), so the code box stays in view.
 
+## Security fixes batch 3: public pages (2026-12-14)
+
+Owner decisions of 2026-12-14 on the security review. No schema change (new rows only in `RateLimitWindow` and `AppSetting`).
+
+**New registrations wait for the office.** The emailed sign-up code now only confirms the address. The account stays switched off and is marked waiting (`AppSetting signup-awaiting-approval:<userId>`, `lib/auth/signup-approval.ts`). The office's "new profile" notice says it waits for approval. An administrator approves by switching the account on in People (`PATCH /api/admin/users/[id]`, `isActive: true`), which ends the wait and sends the welcome email once (`lib/auth/welcome-email.ts`). The register page ends on "Waiting for approval"; signing in with the right password before approval says the registration is waiting (`/api/auth/login-help` reason `awaiting-approval`). A code never switches an account on.
+
+**Shared limits on public routes.** `lib/security/public-rate-limit.ts` counts per caller address in `RateLimitWindow` (every container shares the count) and falls back to the per-process limiter if the database cannot count. Per 10 minutes unless stated: contact 5, lead 8, uploads 10, quote price 120 (the home page re-prices as the form changes), campaign codes 20, hiring page 120, hiring application 5 an hour, feedback 10, rating 10, quiz page 60, quiz submission 5 an hour per link, quote add-on request 5 an hour per link, quote accept or decline 10 an hour per link, agent MCP 120 a minute. Over the limit: 429 with `Retry-After`.
+
+**Quote add-ons.** Requests are taken only while the quote is open (sent and not past its date) or accepted (`canRequestAddOns` in `app/api/public/quote-view/_lib.ts`); the public quote page hides the add-on form otherwise.
+
+**Feedback links.** New links carry 32 random bytes (`fb_…`, `lib/public-site/feedback-token.ts`). Existing cuid links and re-sent `tk_…` links still work: before this change a re-sent link could never be submitted, because the submit route accepted cuid tokens only. The submit answer no longer returns the whole feedback row.
+
+**Rating links expire.** New links are `r2.<issued>.<signature>` and work for 30 days from issue (`lib/client/ratings.ts`). Older links carry no date and work until 33 days after the clean (the email goes out three days after it). An expired link shows "This rating link is invalid or has expired." and the API answers 410.
+
+**Hiring résumé.** An application keeps a résumé only when its key is one our public upload route made (`public/hiring/<uuid>.<pdf|doc|docx|jpg|jpeg|png>`); the address is rebuilt from that key, and any answer holding the address the browser sent is replaced (`lib/workforce/hiring-resume.ts`).
+
+**Lost and found guest link.** The automatic acknowledgement goes only to an email or phone the item already holds: its guest email, numbers or addresses in the office's guest note, or the linked booking's guest email and phone (`lib/lost-found/known-guest-contacts.ts`). Otherwise nothing is sent and the timeline says the contact does not match, so the office checks who asked before replying.
+
+**Webhooks.** Stripe signatures older or newer than five minutes are refused, and either of two `v1` signatures is accepted while a secret is rolled (`lib/webhooks/stripe-signature.ts`; Stripe re-signs retries). The legacy Resend signature has no timestamp, so the same signed body is accepted once in 7 days. Svix-signed Resend events already carried a five-minute window.
+
+**Maps key.** A key sent to browsers can always be read. `/api/public/maps-config` now serves `GOOGLE_MAPS_BROWSER_KEY` when set (restrict it to the site's address in Google Cloud), otherwise the existing key as before.
+
+**Error text.** The hiring, rating, feedback and Stripe routes no longer send internal error messages back. When the sign-up code email cannot be sent, registration and code resend show a fixed sentence and log the provider's reason (they used to show it, for example that the email key is missing).
+
 ## Change Log
 
+- **2026-12-14 (Security fixes batch 3: public pages):** no schema change. New registrations wait for office approval (switch on in People sends the welcome); shared limits on every public form, quote, hiring, feedback, rating, quiz and agent route; add-on requests only on open or accepted quotes; long feedback links (and re-sent links fixed); rating links expire after 30 days; hiring résumé only from our own uploads; lost-and-found acknowledgement only to contacts the item holds; Stripe five-minute window and single-use legacy Resend signatures; optional browser-only Maps key. See "Security fixes batch 3".
 - **2026-12-14 (Security fixes batch 2: sign-in):** no schema change. Shared, count-first lockouts (8 per account and address, 40 per account, 15 minutes); trusted-end client address (`TRUSTED_PROXY_HOPS`); recovery limits; authenticator setup held as a candidate, password to change two-step, secrets encrypted, codes and proof cookie single use; passwords 10 characters, cost 12 with re-hash; forced password change enforced on APIs; login help, registration and resend no longer reveal accounts; passkeys from the configured site with user verification and single-use challenges; signed invitation links; AES-GCM for new encrypted values; sign-out from other sites needs a click; revocation check fails closed; own email change needs password and a code to the new address. See "Security fixes batch 2".
 - **2026-12-14 (Security fixes batch 1: money and staff data):** no schema change. Owner decisions: an unassigned operations manager has no access (was every area at Manage); payslips and pay rates under Payroll, lead to client under Clients; payout status by hand needs the own PIN; older pay-run status change admin + PIN + audit; bank account numbers masked except for administrators; job deletion keeps audit rows, accounts with history cannot be deleted; manager invitation links admin only; rate-card price admin only and audited; formula-safe CSV exports. See "Security fixes batch 1".
 

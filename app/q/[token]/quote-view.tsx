@@ -229,7 +229,7 @@ export function QuoteView({ token, quote }: { token: string; quote: PublicQuoteP
         )}
 
         {/* ── Add-on catalog / request ── */}
-        <AddOnRequest token={token} quote={quote} />
+        {quote.canRequestAddOns ? <AddOnRequest token={token} quote={quote} /> : null}
 
         {/* ── Notes / terms ── */}
         {quote.notes && (

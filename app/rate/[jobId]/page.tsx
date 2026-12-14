@@ -1,7 +1,7 @@
 ﻿import { format } from "date-fns";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
-import { ratingTokenMatches } from "@/lib/client/ratings";
+import { ratingTokenStatus } from "@/lib/client/ratings";
 import { RatingPage } from "@/components/public/rating-page";
 
 export default async function PublicRatingPage({
@@ -27,7 +27,7 @@ export default async function PublicRatingPage({
   }
 
   const token = typeof searchParams?.token === "string" ? searchParams.token.trim() : "";
-  const valid = token.length > 0 && ratingTokenMatches(job.id, job.property.clientId, token);
+  const valid = token.length > 0 && ratingTokenStatus(job.id, job.property.clientId, token, { jobDate: job.scheduledDate }) === "valid";
 
   return (
     <RatingPage

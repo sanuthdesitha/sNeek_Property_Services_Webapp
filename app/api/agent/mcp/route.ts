@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { handleMcpPost } from "@/lib/agents/mcp";
+import { getClientIp } from "@/lib/security/rate-limit";
+import { publicRateLimited } from "@/lib/security/public-rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -14,6 +16,11 @@ const MAX_BODY = 64 * 1024;
  * other route.
  */
 export async function POST(request: Request) {
+  // Limited per address before the token is checked, so tokens cannot be guessed at speed.
+  const limit = await publicRateLimited("agent", getClientIp(request));
+  if (limit.limited) {
+    return NextResponse.json({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "Too many requests. Slow down and try again." } }, { status: 429, headers: { ...HEADERS, "Retry-After": String(limit.retryAfterSec) } });
+  }
   const text = await request.text().catch(() => "");
   if (text.length > MAX_BODY) return NextResponse.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large." } }, { status: 413, headers: HEADERS });
   let body: unknown = null;

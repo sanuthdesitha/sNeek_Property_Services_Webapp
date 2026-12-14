@@ -152,7 +152,7 @@ describe.skipIf(!url)("lost and found return requests (explicit local DB)", () =
     const photos = [{ key: "lost-found/u/phone.jpg", url: "https://files.example.test/lost-found/u/phone.jpg" }];
     await m.client.lostFoundItem.createMany({
       data: [
-        { id: id("item"), propertyId: id("pa"), reservationId: id("stay"), jobId: id("job1"), reportedByUserId: id("cleaner"), itemName: "Black phone charger", description: "SECRET-DESCRIPTION cleaner note", foundLocation: "Bedside drawer", photos, status: "IN_STORAGE", guestName: "Gina Guest", guestContact: "0499 000 111", estimatedValue: 9876.5, storageLocation: "SHELF-B2" },
+        { id: id("item"), propertyId: id("pa"), reservationId: id("stay"), jobId: id("job1"), reportedByUserId: id("cleaner"), itemName: "Black phone charger", description: "SECRET-DESCRIPTION cleaner note", foundLocation: "Bedside drawer", photos, status: "IN_STORAGE", guestName: "Gina Guest", guestEmail: "gina@example.test", guestContact: "0499 000 111", estimatedValue: 9876.5, storageLocation: "SHELF-B2" },
         { id: id("other"), propertyId: id("pb"), itemName: "Blue hat", photos: [{ key: "lost-found/u/hat.jpg", url: "https://files.example.test/hat.jpg" }], status: "IN_STORAGE" },
         { id: id("item3"), propertyId: id("pa"), itemName: "Sunglasses", photos: [], status: "IN_STORAGE", storageLocation: "Office" },
       ],
@@ -270,6 +270,20 @@ describe.skipIf(!url)("lost and found return requests (explicit local DB)", () =
     expect(await m.client.lostFoundEvent.count({ where: { itemId: id("item"), action: "RETURN_REQUEST_WITHDRAWN" } })).toBe(1);
   });
 
+  it("the automatic acknowledgement goes only to a contact the item already holds", async () => {
+    await m.client.lostFoundItem.update({ where: { id: id("other") }, data: { status: "IN_STORAGE", guestEmail: null, guestContact: "Call 0411 222 333" } });
+    const { resolved } = await openLink(id("other"));
+    const typed = await submitGuestRequest(resolved, submitBody({ method: "OTHER", requestedJobId: null, otherDetails: "Courier", contactEmail: "victim@example.test", contactPhone: "0400 999 888" }));
+    expect(m.externalSends).toHaveLength(0);
+    const refused = await m.client.lostFoundEvent.findFirstOrThrow({ where: { itemId: id("other"), action: "MESSAGE_NOT_SENT", meta: { path: ["requestId"], equals: typed.request.id } } });
+    expect(refused.note).toContain("does not match the guest details");
+
+    const known = await submitGuestRequest(resolved, submitBody({ method: "OTHER", requestedJobId: null, otherDetails: "Courier", contactEmail: null, contactPhone: "+61 411 222 333", replacesRequestId: typed.request.id, replacesVersion: typed.request.version }));
+    expect(m.externalSends).toHaveLength(1);
+    expect(m.externalSends[0]).toMatchObject({ transport: "SMS", to: "+61 411 222 333", idempotencyKey: `lfr-ack:${known.request.id}` });
+    await m.client.lostFoundReturnRequest.updateMany({ where: { itemId: id("other"), status: "PENDING" }, data: { status: "WITHDRAWN" } });
+  });
+
   it("approval at a clean creates exactly one JobTask and one guest message, even when retried", async () => {
     const { resolved } = await openLink(id("item"));
     const { request } = await submitGuestRequest(resolved, submitBody());
@@ -343,7 +357,8 @@ describe.skipIf(!url)("lost and found return requests (explicit local DB)", () =
     }, admin, allowed);
     expect(result.guestMessage).toMatchObject({ state: "skipped" });
     expect(result.guestMessage?.note).toMatch(/not sent/i);
-    const event = await m.client.lostFoundEvent.findFirstOrThrow({ where: { itemId: id("other"), action: "MESSAGE_NOT_SENT", meta: { path: ["requestId"], equals: request.id } } });
+    // The automatic acknowledgement may also be recorded as not sent; the decline message is the later event.
+    const event = await m.client.lostFoundEvent.findFirstOrThrow({ where: { itemId: id("other"), action: "MESSAGE_NOT_SENT", meta: { path: ["requestId"], equals: request.id } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
     expect(event.note).toContain("Sorry, we cannot hand it to a friend.");
     await expect(declineReturnRequest(id("other"), request.id, { action: "decline", version: 99, decisionKey: `dec-${randomUUID()}`, note: "x", message: { send: "NONE", subject: "s", body: "b" } }, admin, allowed)).rejects.toBeTruthy();
   });

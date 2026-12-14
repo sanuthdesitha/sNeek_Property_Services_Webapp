@@ -45,6 +45,17 @@ export async function getServerMapsKey(): Promise<string> {
   return key;
 }
 
+/**
+ * The key handed to browsers by /api/public/maps-config. A key sent to a
+ * browser can always be read, so it should be one restricted to the site's
+ * web address in Google Cloud. GOOGLE_MAPS_BROWSER_KEY (runtime env) is used
+ * when set; otherwise the server key above, as before, so maps keep working
+ * (security review 2026-12-14).
+ */
+export async function getBrowserMapsKey(): Promise<string> {
+  return process.env.GOOGLE_MAPS_BROWSER_KEY?.trim() || (await getServerMapsKey());
+}
+
 /** Clear the cached key (call after the credential is updated in Settings). */
 export function clearServerMapsKeyCache() {
   _cache = null;

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { sendEmailDetailed } from "@/lib/notifications/email";
 import { z } from "zod";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
+import { newFeedbackToken } from "@/lib/public-site/feedback-token";
 
 const schema = z.object({
   jobId: z.string().min(1),
@@ -54,14 +55,14 @@ export async function POST(req: NextRequest) {
       data: {
         jobId: job.id,
         clientId: client.id,
+        token: newFeedbackToken(),
         tokenExpiresAt: expiresAt,
       },
     });
   } else {
     // Rotate the token by setting it to a new cuid value via the cuid default.
     // Prisma doesn't expose the default on update, so generate one manually.
-    const { randomBytes } = await import("crypto");
-    const newToken = "tk_" + randomBytes(18).toString("base64url");
+    const newToken = newFeedbackToken();
     feedback = await db.jobFeedback.update({
       where: { jobId: job.id },
       data: {

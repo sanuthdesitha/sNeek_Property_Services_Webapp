@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { issueSignupOtp } from "@/lib/auth/registration-otp";
 import { readSignupCodeUse } from "@/lib/auth/signup-pending";
+import { logger } from "@/lib/logger";
 
 const resendOtpSchema = z.object({
   email: z.string().trim().email(),
@@ -25,7 +26,9 @@ export async function POST(req: NextRequest) {
 
     const sent = await issueSignupOtp(email, { enforceCooldown: true });
     if (!sent.ok) {
-      return NextResponse.json({ error: sent.error }, { status: 429 });
+      // The provider's reason stays in the log; the public page gets a fixed sentence (security review 2026-12-14).
+      logger.warn({ reason: sent.error }, "registration: the confirmation code could not be resent");
+      return NextResponse.json({ error: "We could not send a new code just now. Please wait a minute and try again." }, { status: 429 });
     }
 
     return NextResponse.json({ ok: true });

@@ -17,8 +17,10 @@ const m = vi.hoisted(() => {
       updateMany: vi.fn(),
     },
   };
-  return { tx, requireRole: vi.fn() };
+  return { tx, requireRole: vi.fn(), clearAwaiting: vi.fn(async () => false), welcome: vi.fn(async () => true) };
 });
+vi.mock("@/lib/auth/signup-approval", () => ({ clearAwaitingApproval: m.clearAwaiting }));
+vi.mock("@/lib/auth/welcome-email", () => ({ sendWelcomeEmailOnce: m.welcome }));
 vi.mock("@/lib/auth/session", () => ({ requireRole: m.requireRole }));
 vi.mock("@/lib/db", () => ({ db: { ...m.tx, $transaction: async (fn: unknown) => (typeof fn === "function" ? fn(m.tx) : Promise.all(fn as Promise<unknown>[])) } }));
 vi.mock("@/lib/security/actual-actor", () => ({ actualActorRefusal: vi.fn(async () => null) }));
@@ -85,5 +87,27 @@ describe("destructive actions still need a PIN or password on the server", () =>
   it("refuses a wrong PIN or password", async () => {
     const res = await RESET_2FA(req("POST", { security: { password: "nope" } }), ctx);
     expect(res.status).toBe(423);
+  });
+});
+
+describe("a self-registration waiting for approval (owner decision 2026-12-14)", () => {
+  it("is approved by switching it on, which sends the welcome email once", async () => {
+    m.tx.user.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      where.id === "me"
+        ? { id: "me", role: "ADMIN", isActive: true, passwordHash: null, extraRoles: [] }
+        : { id: "a2", email: "new@x", role: "CLEANER", isActive: false, clientId: null, name: "New" },
+    );
+    m.tx.user.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: "a2", email: "new@x", name: "New", role: "CLEANER", ...data }));
+    m.clearAwaiting.mockResolvedValueOnce(true);
+    const res = await PATCH(req("PATCH", { isActive: true }), ctx);
+    expect(res.status).toBe(200);
+    expect((await res.json()).registrationApproved).toBe(true);
+    expect(m.welcome).toHaveBeenCalledTimes(1);
+    expect(m.welcome).toHaveBeenCalledWith(expect.objectContaining({ id: "a2", email: "new@x" }), expect.anything());
+
+    m.clearAwaiting.mockResolvedValueOnce(false);
+    const again = await PATCH(req("PATCH", { isActive: true }), ctx);
+    expect((await again.json()).registrationApproved).toBe(false);
+    expect(m.welcome).toHaveBeenCalledTimes(1);
   });
 });
