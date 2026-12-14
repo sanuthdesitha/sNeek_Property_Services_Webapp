@@ -7,9 +7,10 @@ models
 backups
 .git
 .gitignore
+# Never send any environment file into the image (security review 2026-12-14).
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 Website.rar
 coverage
 playwright-report

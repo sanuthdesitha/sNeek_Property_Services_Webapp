@@ -71,6 +71,8 @@ See `docs/superpowers/plans/2026-05-23-foundation-master.md` for the foundation 
 
 ## Demo Credentials (after seed)
 
+Local development only. `npm run db:seed:demo` refuses to run in production or against a database that is not on this machine, because these passwords are public.
+
 | Role | Email | Password |
 |------|-------|----------|
 | Admin | admin@sneekops.com.au | admin123 |
