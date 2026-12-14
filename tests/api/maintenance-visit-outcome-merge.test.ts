@@ -25,7 +25,7 @@ const complete = (outcome: string) =>
   POST(
     new NextRequest("http://localhost", {
       method: "POST",
-      body: JSON.stringify({ event: "COMPLETE", outcome, finishPhotoKeys: ["p.jpg"] }),
+      body: JSON.stringify({ event: "COMPLETE", outcome, finishPhotoKeys: ["maintenance/worker-user/p.jpg"] }),
     }),
     { params: { id: "item" } }
   );
@@ -53,6 +53,19 @@ describe("POST /api/maintenance/[id]/visit outcomes", () => {
   ])("maps an earlier %s to %s and keeps the original", async (sent, stored) => {
     expect((await complete(sent)).status).toBe(200);
     expect(m.state).toHaveBeenCalledWith(expect.objectContaining({ outcome: stored, originalOutcome: sent }));
+  });
+
+  it("refuses a finish photo the worker did not upload, before any write", async () => {
+    const res = await POST(
+      new NextRequest("http://localhost", {
+        method: "POST",
+        body: JSON.stringify({ event: "COMPLETE", outcome: "REPLACED_OR_REPAIRED", finishPhotoKeys: ["reports/job-1/storage-1/report.pdf"] }),
+      }),
+      { params: { id: "item" } }
+    );
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("FOREIGN_UPLOAD_REFERENCE");
+    expect(m.state).not.toHaveBeenCalled();
   });
 
   it("refuses unknown text before any write", async () => {

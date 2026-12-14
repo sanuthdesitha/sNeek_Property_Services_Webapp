@@ -1,3 +1,4 @@
+import { safeUploadExtension } from "@/lib/uploads/validate";
 import { NextRequest, NextResponse } from "next/server";
 import { uploadFolderAllowedForRole } from "@/lib/uploads/ownership";
 import { requireSession } from "@/lib/auth/session";
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: videoCeilingMessage(ceiling), code: "VIDEO_TOO_LARGE" }, { status: 413 });
     }
 
-    const ext = parsed.filename.split(".").pop() ?? "bin";
+    const ext = safeUploadExtension(parsed.filename);
     const key = `${folder}/${session.user.id}/${randomUUID()}.${ext}`;
     const { client: s3, bucket: Bucket } = await resolveS3();
 

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { consumeRecoveryToken } from "@/lib/auth/recovery";
 import { upsertAuthUserState } from "@/lib/auth/account-state";
+import { endSessionsAfterPasswordChange } from "@/lib/auth/sign-in-records";
 
 const schema = z.object({
   email: z.string().email(),
@@ -27,13 +28,18 @@ export async function POST(req: NextRequest) {
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-    await db.user.update({ where: { id: user.id }, data: { passwordHash } });
+    // A reset is often used after an account was taken over, so every
+    // browser that was signed in is signed out with it.
+    await db.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash } });
+      await endSessionsAfterPasswordChange(tx, { userId: user.id, keepSignInId: null, revokedById: user.id });
+    });
     // Clear any forced-reset flag so they're not bounced after signing in.
     await upsertAuthUserState(user.id, { requiresPasswordReset: false });
 
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     if (err?.issues) return NextResponse.json({ error: "Password must be at least 8 characters." }, { status: 400 });
-    return NextResponse.json({ error: err?.message ?? "Could not reset password." }, { status: 400 });
+    return NextResponse.json({ error: "Could not reset password." }, { status: 400 });
   }
 }

@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "crypto";
+import { requireServerSecret } from "@/lib/security/server-secret";
 
 /**
  * "Test as" unlock proof — a short-lived, server-signed cookie proving that the
@@ -34,7 +35,7 @@ export function testAsUnlockRateKey(userId: string): string {
 }
 
 function secret(): string {
-  return process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET || "dev-secret";
+  return requireServerSecret([process.env.NEXTAUTH_SECRET, process.env.AUTH_SECRET], "dev-secret", "Test-as unlock");
 }
 
 function sign(payload: string): string {

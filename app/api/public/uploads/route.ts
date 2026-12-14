@@ -5,7 +5,21 @@ import { publicUrl, s3 } from "@/lib/s3";
 import { rateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 const MAX_BYTES = 12 * 1024 * 1024;
-const ALLOWED_EXTENSIONS = new Set([".pdf", ".doc", ".docx", ".jpg", ".jpeg", ".png"]);
+/**
+ * The stored type comes from the checked file extension, never from the
+ * browser. The uploader is anonymous, so a file named `x.jpg` declared as
+ * `text/html` would otherwise be served as a live web page from the company's
+ * storage address (security review 2026-12-14).
+ */
+const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
+  ".pdf": "application/pdf",
+  ".doc": "application/msword",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+};
+const ALLOWED_EXTENSIONS = new Set(Object.keys(CONTENT_TYPE_BY_EXTENSION));
 
 export async function POST(req: NextRequest) {
   try {
@@ -35,13 +49,14 @@ export async function POST(req: NextRequest) {
         Bucket: process.env.S3_BUCKET_NAME!,
         Key: key,
         Body: bytes,
-        ContentType: file.type || "application/octet-stream",
+        ContentType: CONTENT_TYPE_BY_EXTENSION[ext],
+        ContentDisposition: "attachment",
       })
       .promise();
 
-    return NextResponse.json({ ok: true, key, url: publicUrl(key), fileName: file.name, mimeType: file.type || null });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message ?? "Upload failed." }, { status: 400 });
+    return NextResponse.json({ ok: true, key, url: publicUrl(key), fileName: file.name, mimeType: CONTENT_TYPE_BY_EXTENSION[ext] });
+  } catch {
+    return NextResponse.json({ error: "Upload failed." }, { status: 400 });
   }
 }
 

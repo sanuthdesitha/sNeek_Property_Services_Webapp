@@ -78,8 +78,12 @@ function sanitizeProfile(value: unknown): UserExtendedProfile | null {
     department: sanitizeText(row.department, 160) || null,
     baseLocation: sanitizeText(row.baseLocation, 160) || null,
     bankDetails: sanitizeBankDetails(row.bankDetails),
-    adminPinHash: sanitizeText(row.adminPinHash, 255) || null,
-    adminPinUpdatedAt: sanitizeText(row.adminPinUpdatedAt, 40) || null,
+    // Legacy copies of the PIN hash are never read back. PINs live in
+    // UserSecurityPin since 2026-11-13; the old value here was still being
+    // returned to office screens (security review 2026-12-14). Reading it as
+    // null also clears it from the store the next time the profile is saved.
+    adminPinHash: null,
+    adminPinUpdatedAt: null,
     updatedAt: sanitizeText(row.updatedAt, 40) || new Date().toISOString(),
   };
 }

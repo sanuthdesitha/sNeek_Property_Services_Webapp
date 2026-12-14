@@ -1,3 +1,4 @@
+import { jsonLdScript } from "@/lib/utils/json-ld";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BlogPostPage } from "@/components/public/blog-page";
@@ -63,7 +64,7 @@ export default async function PublicBlogPostPage({ params }: { params: { slug: s
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(articleJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLdScript(articleJsonLd) }}
       />
       <BlogPostPage post={post} />
     </>

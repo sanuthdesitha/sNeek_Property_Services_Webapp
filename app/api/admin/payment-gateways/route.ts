@@ -3,12 +3,13 @@ import { Role, GatewayProvider, GatewayStatus } from "@prisma/client";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { GATEWAY_PUBLIC_SELECT, toPublicGateway } from "@/lib/payments/gateway-public";
 
 export async function GET() {
   try {
     await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
-    const gateways = await db.paymentGateway.findMany({ orderBy: { priority: "asc" } });
-    return NextResponse.json(gateways);
+    const gateways = await db.paymentGateway.findMany({ orderBy: { priority: "asc" }, select: GATEWAY_PUBLIC_SELECT });
+    return NextResponse.json(gateways.map(toPublicGateway));
   } catch (err: any) {
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message ?? "Could not list gateways." }, { status });
@@ -41,9 +42,10 @@ export async function POST(req: NextRequest) {
         priority: body.priority,
         status: GatewayStatus.ACTIVE,
       },
+      select: GATEWAY_PUBLIC_SELECT,
     });
 
-    return NextResponse.json(gateway, { status: 201 });
+    return NextResponse.json(toPublicGateway(gateway), { status: 201 });
   } catch (err: any) {
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message ?? "Could not create gateway." }, { status });

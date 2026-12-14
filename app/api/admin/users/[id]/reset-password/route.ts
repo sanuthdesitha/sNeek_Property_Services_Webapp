@@ -9,6 +9,7 @@ import { getAppSettings } from "@/lib/settings";
 import { upsertAuthUserState } from "@/lib/auth/account-state";
 import { generateTempPassword } from "@/lib/auth/temp-password";
 import { issueRecoveryToken } from "@/lib/auth/recovery";
+import { endSessionsAfterPasswordChange } from "@/lib/auth/sign-in-records";
 import { passwordResetEmail, passwordResetLink } from "@/lib/auth/password-reset-email";
 import { verifySensitiveAction, isSensitiveRefusal } from "@/lib/security/admin-verification";
 import { DelegatedActionDenied, requireDelegatedAction } from "@/lib/rbac/delegated-admin";
@@ -55,9 +56,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     await db.$transaction(async (tx) => {
       await tx.user.update({ where: { id: user.id }, data: { passwordHash: unusableHash } });
       await tx.session.deleteMany({ where: { userId: user.id } });
-      // Also drop any "remember this device" 2FA tokens so a reset (often done
-      // for a compromised account) can't be bypassed by a still-trusted device.
-      await tx.trustedDevice.deleteMany({ where: { userId: user.id } });
+      // Sign the person out everywhere and drop "remember this device" tokens,
+      // so a reset (often done for a compromised account) cannot be outlived
+      // by a browser that was already signed in.
+      await endSessionsAfterPasswordChange(tx, { userId: user.id, keepSignInId: null, revokedById: session.user.id });
     });
     await upsertAuthUserState(user.id, { requiresPasswordReset: true });
 

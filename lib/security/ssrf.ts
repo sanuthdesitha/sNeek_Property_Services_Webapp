@@ -53,6 +53,15 @@ function isPrivateIpv6(host: string): boolean {
   const mapped = /(?:::ffff:|::)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i.exec(h);
   if (mapped) return isPrivateIpv4(mapped[1]);
 
+  // The same mapped address in hex, which is how URL parsing writes it:
+  // [::ffff:127.0.0.1] becomes ::ffff:7f00:1.
+  const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (mappedHex) {
+    const high = parseInt(mappedHex[1], 16);
+    const low = parseInt(mappedHex[2], 16);
+    return isPrivateIpv4(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
+  }
+
   // Expand the leading group(s) enough to test prefixes.
   const firstGroup = h.split(":")[0] || "0";
   const firstValue = parseInt(firstGroup, 16);
@@ -87,7 +96,7 @@ export function isPrivateIp(host: string): boolean {
  * Note: there is still a theoretical DNS-rebinding window between this check and the
  * actual fetch. Always pair this with `redirect: "manual"` on the fetch.
  */
-export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
+export async function assertSafePublicUrl(rawUrl: string, options: { allowHttp?: boolean } = {}): Promise<URL> {
   let url: URL;
   try {
     url = new URL(rawUrl);
@@ -95,7 +104,10 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
     throw new Error("URL not allowed.");
   }
 
-  if (url.protocol !== "https:") {
+  // `allowHttp` is for feeds saved before https was required (calendar sync);
+  // every other rule below still applies to them.
+  const protocolAllowed = url.protocol === "https:" || (options.allowHttp === true && url.protocol === "http:");
+  if (!protocolAllowed) {
     throw new Error("URL not allowed.");
   }
 

@@ -61,3 +61,18 @@ export function allowedUploadKind(contentType: string | undefined | null, filena
   if (["mp4", "mov", "m4v", "avi", "mkv", "webm", "3gp", "mpeg", "mpg"].includes(extension ?? "")) return "video";
   return extension === "pdf" ? "file" : null;
 }
+
+/**
+ * The file extension that goes into a stored key.
+ *
+ * The key is `<folder>/<uploader id>/<random>.<extension>` and the uploader
+ * segment is what later proves who uploaded a file. A raw extension taken from
+ * the file name could contain `/`, which let the uploader add segments of
+ * their own and so name someone else as the owner (security review
+ * 2026-12-14). Only short letters-and-digits extensions are kept.
+ */
+export function safeUploadExtension(filename: string): string {
+  const raw = filename.includes(".") ? filename.split(".").pop() ?? "" : "";
+  const extension = raw.toLowerCase();
+  return /^[a-z0-9]{1,8}$/.test(extension) ? extension : "bin";
+}
