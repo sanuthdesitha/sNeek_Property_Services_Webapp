@@ -1,7 +1,7 @@
 import type { Page, BrowserContext } from "playwright";
 import { s3 } from "@/lib/s3";
 import { logger } from "@/lib/logger";
-import { decidePdfRequest, pdfOwnAssetHosts, useChromiumSandbox } from "@/lib/reports/pdf-request-policy";
+import { decidePdfRequest, pdfOwnAssetHosts, useChromiumSandbox, chromiumSandboxRequired } from "@/lib/reports/pdf-request-policy";
 
 type PdfOptions = Parameters<Page["pdf"]>[0];
 
@@ -36,7 +36,7 @@ function acquirePdfLock(): Promise<() => void> {
   return prev.then(() => release);
 }
 
-type SharpModule = typeof import("sharp");
+type SharpModule = import("sharp").SharpConstructor;
 
 let sharpModulePromise: Promise<SharpModule | null> | null = null;
 
@@ -50,10 +50,13 @@ async function fetchWithTimeout(url: string, timeoutMs: number) {
   }
 }
 
+/** Set once a sandboxed start has failed in this process (see renderPdf launch). */
+let sandboxUnavailable = false;
+
 async function loadSharp(): Promise<SharpModule | null> {
   if (!sharpModulePromise) {
     sharpModulePromise = import("sharp")
-      .then((mod) => (mod.default ?? mod) as SharpModule)
+      .then((mod) => (mod.default ?? mod) as unknown as SharpModule)
       .catch((err) => {
         logger.warn({ err }, "sharp not available; PDF images will not be downscaled");
         return null;
@@ -94,11 +97,20 @@ async function renderPdfFromHtmlImpl(
   let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
   let launchError: unknown = null;
 
-  // Chromium's sandbox stays on unless the process runs as root (the current
-  // Docker image) or PDF_CHROMIUM_SANDBOX=off (lib/reports/pdf-request-policy.ts).
-  const chromiumSandbox = useChromiumSandbox();
+  // Chromium's sandbox stays on unless the process runs as root or
+  // PDF_CHROMIUM_SANDBOX=off (lib/reports/pdf-request-policy.ts). A standard
+  // Docker container cannot start it (no user namespaces), so by default a
+  // failed sandboxed start is retried once without it and remembered for this
+  // process; PDF_CHROMIUM_SANDBOX=on makes that failure final instead.
+  let chromiumSandbox = useChromiumSandbox() && !sandboxUnavailable;
   try {
-    browser = await chromium.launch({ chromiumSandbox });
+    browser = await chromium.launch({ chromiumSandbox }).catch(async (err) => {
+      if (!chromiumSandbox || chromiumSandboxRequired()) throw err;
+      sandboxUnavailable = true;
+      chromiumSandbox = false;
+      logger.warn("Chromium could not start its sandbox here; PDFs render without it (set PDF_CHROMIUM_SANDBOX=on to refuse instead)");
+      return chromium.launch({ chromiumSandbox });
+    });
   } catch (err) {
     launchError = err;
     browser = await chromium

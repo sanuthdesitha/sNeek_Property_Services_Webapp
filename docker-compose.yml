@@ -114,8 +114,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: sneek_ops
       TZ: ${TZ:-Australia/Sydney}
+    # Reachable from this server only (for example through an SSH tunnel), not
+    # from the internet; the app reaches it on the internal network.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

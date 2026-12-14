@@ -472,6 +472,12 @@ function applySecurityHeaders(response: NextResponse) {
   // scanner and guided photo capture, and the microphone for in-app video
   // evidence; an empty allowlist blocked those and forced the file picker.
   response.headers.set("Permissions-Policy", PERMISSIONS_POLICY);
+  // Browsers keep to https for a year once they have seen the site over https
+  // (security review 2026-12-14). Production only, so local http testing is not
+  // pinned; no includeSubDomains, because other subdomains are not ours to pin.
+  if (process.env.NODE_ENV === "production") {
+    response.headers.set("Strict-Transport-Security", "max-age=31536000");
+  }
   return response;
 }
 
