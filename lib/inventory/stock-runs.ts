@@ -1,6 +1,7 @@
 import { StockRunStatus, StockTxType, type Role } from "@prisma/client";
 import { db } from "@/lib/db";
 import { accessiblePropertiesForCleaner } from "@/lib/inventory/cleaner-scope";
+import { canApplyStockDirectly } from "@/lib/inventory/stock-scan-approval";
 
 type Scope = {
   role: Role;
@@ -67,6 +68,23 @@ async function assertPropertyAccess(scope: Scope, propertyId: string) {
   return property;
 }
 
+/**
+ * A cleaner opens their own runs (including scan submissions waiting for the
+ * office), and an office-requested run only at a property they are assigned
+ * to (security review 2026-12-14). Runs do not name an assignee: the office
+ * asks the cleaners who work at the property, which is the same scope the
+ * list uses. Any other run id answers FORBIDDEN, never its contents.
+ */
+async function cleanerMayOpenRun(
+  userId: string,
+  run: { requestedByUserId: string; requestedByAdmin: boolean; propertyId: string },
+): Promise<boolean> {
+  if (run.requestedByUserId === userId) return true;
+  if (!run.requestedByAdmin) return false;
+  const properties = await accessiblePropertiesForCleaner(userId, { inventoryEnabledOnly: true });
+  return properties.some((property) => property.id === run.propertyId);
+}
+
 async function assertRunAccess(scope: Scope, runId: string) {
   const run = await db.stockRun.findUnique({
     where: { id: runId },
@@ -89,12 +107,7 @@ async function assertRunAccess(scope: Scope, runId: string) {
 
   if (scope.role === "ADMIN" || scope.role === "OPS_MANAGER") return run;
   if (scope.role === "CLIENT" && run.property.clientId === scope.clientId) return run;
-  if (
-    scope.role === "CLEANER" &&
-    (run.requestedByUserId === scope.userId || run.requestedByAdmin === true)
-  ) {
-    return run;
-  }
+  if (scope.role === "CLEANER" && (await cleanerMayOpenRun(scope.userId, run))) return run;
 
   throw new Error("FORBIDDEN");
 }
@@ -130,18 +143,32 @@ function serializeRun(scope: Scope, run: Awaited<ReturnType<typeof assertRunAcce
   };
 }
 
+/**
+ * Which runs a list shows. The office sees every run, including scan
+ * submissions from properties that are inactive or not inventory-enabled
+ * (they still wait for a decision). A cleaner sees their own runs anywhere
+ * (their scan submissions may be at any property) and office-requested runs
+ * at the properties they work at. A client sees their properties.
+ */
+function runListWhere(scope: Scope, scopedPropertyIds: { in: string[] }) {
+  if (scope.role === "ADMIN" || scope.role === "OPS_MANAGER") return {};
+  if (scope.role === "CLEANER") {
+    return {
+      OR: [
+        { requestedByUserId: scope.userId },
+        { requestedByAdmin: true, propertyId: scopedPropertyIds },
+      ],
+    };
+  }
+  return { propertyId: scopedPropertyIds };
+}
+
 export async function listStockRuns(scope: Scope) {
   const properties = await accessibleProperties(scope);
   const propertyIds = properties.map((row) => row.id);
+  const scopedPropertyIds = { in: propertyIds.length > 0 ? propertyIds : ["__missing__"] };
   const runs = await db.stockRun.findMany({
-    where: {
-      propertyId: { in: propertyIds.length > 0 ? propertyIds : ["__missing__"] },
-      ...(scope.role === "CLEANER"
-        ? {
-            OR: [{ requestedByUserId: scope.userId }, { requestedByAdmin: true }],
-          }
-        : {}),
-    },
+    where: runListWhere(scope, scopedPropertyIds),
     include: {
       property: { select: { id: true, name: true, suburb: true, clientId: true } },
       requestedBy: { select: { id: true, name: true, email: true, role: true } },
@@ -153,7 +180,8 @@ export async function listStockRuns(scope: Scope) {
   return {
     properties,
     canEditThresholds: canEditThresholds(scope),
-    canApply: scope.role === "ADMIN" || scope.role === "OPS_MANAGER",
+    // Same rule as the approve action: ADMIN, or a manager whose inventory pack is "manage".
+    canApply: await canApplyStockDirectly({ id: scope.userId, role: scope.role }),
     runs: runs.map((run) => ({ ...run, requestedBy: requesterFor(scope, run.requestedBy) })),
   };
 }
@@ -163,7 +191,8 @@ export async function getStockRun(scope: Scope, runId: string) {
   return {
     ...serializeRun(scope, run),
     canEditThresholds: canEditThresholds(scope),
-    canApply: scope.role === "ADMIN" || scope.role === "OPS_MANAGER",
+    // Same rule as the approve action: ADMIN, or a manager whose inventory pack is "manage".
+    canApply: await canApplyStockDirectly({ id: scope.userId, role: scope.role }),
   };
 }
 
@@ -275,12 +304,20 @@ export async function updateStockRun(
       throw new Error("FORBIDDEN");
     }
 
-    const lines = await db.stockRunLine.findMany({
-      where: { stockRunId: runId },
-      include: { propertyStock: true },
-    });
-
     await db.$transaction(async (tx) => {
+      // Lock the run and decide on what it holds NOW: a cleaner's scan
+      // submission can gain lines until this lock is taken, and a second
+      // approve of the same run must not apply it twice.
+      const locked = await tx.$queryRaw<Array<{ status: string }>>`
+        SELECT "status"::text AS "status" FROM "StockRun" WHERE "id" = ${runId} FOR UPDATE`;
+      const lockedStatus = locked[0]?.status;
+      if (lockedStatus === StockRunStatus.APPLIED || lockedStatus === StockRunStatus.DISCARDED) {
+        throw new Error("Finalized stock runs are read-only.");
+      }
+      const lines = await tx.stockRunLine.findMany({
+        where: { stockRunId: runId },
+        include: { propertyStock: true },
+      });
       for (const line of lines) {
         const countedOnHand = Math.max(0, Number(line.countedOnHand ?? line.expectedOnHand));
         const delta = countedOnHand - Number(line.propertyStock.onHand);
@@ -298,7 +335,11 @@ export async function updateStockRun(
               propertyStockId: line.propertyStockId,
               txType: StockTxType.ADJUSTED,
               quantity: delta,
-              notes: `Applied from stock run ${run.title}`,
+              // The line note keeps a submission's provenance ("Counted by
+              // hand", "Quick scan · Remove") in the permanent ledger.
+              notes: [`Applied from stock run ${run.title}`, line.note?.trim() || null]
+                .filter(Boolean)
+                .join(" · "),
             },
           });
         }

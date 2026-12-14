@@ -17,9 +17,18 @@ const m = vi.hoisted(() => {
       updateMany: vi.fn(),
     },
   };
-  return { tx, requireRole: vi.fn(), clearAwaiting: vi.fn(async () => false), welcome: vi.fn(async () => true) };
+  return {
+    tx,
+    requireRole: vi.fn(),
+    clearAwaiting: vi.fn(async () => false),
+    readAwaiting: vi.fn(async (): Promise<Record<string, unknown> | null> => ({ since: "2026-12-14T00:00:00.000Z", source: "SELF_REGISTRATION" })),
+    welcome: vi.fn(async () => true),
+    createInvite: vi.fn(async () => ({ token: "link-token", expiresAt: new Date("2026-12-21T00:00:00.000Z") })),
+    sendInvite: vi.fn(async () => ({ ok: true, acceptance: "ACCEPTED", skipped: false, externalId: null })),
+  };
 });
-vi.mock("@/lib/auth/signup-approval", () => ({ clearAwaitingApproval: m.clearAwaiting }));
+vi.mock("@/lib/auth/signup-approval", () => ({ clearAwaitingApproval: m.clearAwaiting, readAwaitingApproval: m.readAwaiting }));
+vi.mock("@/lib/auth/invitations", () => ({ createUserInvitation: m.createInvite, sendInvitationEmail: m.sendInvite, buildInvitationUrl: (token: string) => `https://app.test/accept-invite/${token}` }));
 vi.mock("@/lib/auth/welcome-email", () => ({ sendWelcomeEmailOnce: m.welcome }));
 vi.mock("@/lib/auth/session", () => ({ requireRole: m.requireRole }));
 vi.mock("@/lib/db", () => ({ db: { ...m.tx, $transaction: async (fn: unknown) => (typeof fn === "function" ? fn(m.tx) : Promise.all(fn as Promise<unknown>[])) } }));
@@ -109,5 +118,38 @@ describe("a self-registration waiting for approval (owner decision 2026-12-14)",
     const again = await PATCH(req("PATCH", { isActive: true }), ctx);
     expect((await again.json()).registrationApproved).toBe(false);
     expect(m.welcome).toHaveBeenCalledTimes(1);
+  });
+
+  it("a client's maintenance worker gets the set-password invitation, not the welcome email", async () => {
+    m.tx.user.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      where.id === "me"
+        ? { id: "me", role: "ADMIN", isActive: true, passwordHash: null, extraRoles: [] }
+        : { id: "a2", email: "trade@x", role: "MAINTENANCE", isActive: false, clientId: null, name: "Trade" },
+    );
+    m.tx.user.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: "a2", email: "trade@x", name: "Trade", role: "MAINTENANCE", ...data }));
+    m.readAwaiting.mockResolvedValueOnce({ since: "2026-12-14T00:00:00.000Z", source: "CLIENT_MAINTENANCE_WORKER", clientId: "c1" });
+    m.clearAwaiting.mockResolvedValueOnce(true);
+    const res = await PATCH(req("PATCH", { isActive: true }), ctx);
+    const body = await res.json();
+    expect(body.registrationApproved).toBe(true);
+    expect(body.approvalFollowUp).toEqual({ approved: true, sent: "INVITATION", accepted: true });
+    expect(m.createInvite).toHaveBeenCalledWith({ userId: "a2", createdById: "me" });
+    expect(m.sendInvite).toHaveBeenCalledWith(expect.objectContaining({ to: "trade@x", url: "https://app.test/accept-invite/link-token" }));
+    expect(m.welcome).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when why the account waited cannot be read (never guessed)", async () => {
+    m.tx.user.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      where.id === "me"
+        ? { id: "me", role: "ADMIN", isActive: true, passwordHash: null, extraRoles: [] }
+        : { id: "a2", email: "trade@x", role: "MAINTENANCE", isActive: false, clientId: null, name: "Trade" },
+    );
+    m.tx.user.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: "a2", email: "trade@x", name: "Trade", role: "MAINTENANCE", ...data }));
+    m.readAwaiting.mockRejectedValueOnce(new Error("settings store unavailable"));
+    m.clearAwaiting.mockResolvedValueOnce(true);
+    const body = await (await PATCH(req("PATCH", { isActive: true }), ctx)).json();
+    expect(body.approvalFollowUp).toEqual({ approved: true, sent: null, accepted: false });
+    expect(m.welcome).not.toHaveBeenCalled();
+    expect(m.sendInvite).not.toHaveBeenCalled();
   });
 });

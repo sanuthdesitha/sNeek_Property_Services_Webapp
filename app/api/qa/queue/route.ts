@@ -71,20 +71,23 @@ export async function GET(req: NextRequest) {
     const scope = searchParams.get("scope") ?? "active";
     const completed = scope === "completed";
 
-    // Inspectors only ever see their own (or unclaimed) work; admin/ops see the
-    // whole board unless they explicitly ask for a single inspector's day.
+    // Inspectors only ever see their own work; admin/ops choose between their
+    // own and the board (default `qaAutomation.assignedOnly`) unless they ask
+    // for a single inspector's day.
     //
     // The scope used to be derived from the ROLE alone, so an inspector
     // provisioned as OPS_MANAGER saw the entire board — and a QA_INSPECTOR
-    // could widen their own scope just by passing `assignedOnly=0`. Now:
-    // admins/ops may choose, everyone else is pinned to the configured default.
+    // could widen their own scope just by passing `assignedOnly=0`.
     const settings = await getAppSettings().catch(() => null);
     const assignOnlyDefault = settings?.qaAutomation?.assignedOnly ?? true;
     const mayWiden =
       session.user.role === Role.ADMIN || session.user.role === Role.OPS_MANAGER;
     const assignedOnlyParam = searchParams.get("assignedOnly");
+    // Inspectors see only inspections assigned to them or performed by them
+    // (owner decision 2026-12-14, lib/qa/job-access.ts): no unowned pool and no
+    // unassigned jobs, whatever the office default says.
     const assignedOnly = !mayWiden
-      ? assignOnlyDefault
+      ? true
       : assignedOnlyParam == null
         ? assignOnlyDefault
         : assignedOnlyParam === "1" || assignedOnlyParam === "true";

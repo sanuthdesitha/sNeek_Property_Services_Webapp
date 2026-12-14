@@ -48,8 +48,9 @@ export function qaAssignmentOwnerWhere(userId: string) {
 }
 
 /**
- * Visibility, plus unclaimed work. Used by the queue and pickup paths where an
- * inspector may legitimately take an assignment nobody owns yet.
+ * Visibility, plus unclaimed work. OFFICE paths only (ADMIN / OPS_MANAGER):
+ * since 2026-12-14 a QA inspector reaches only inspections assigned to them or
+ * performed by them (lib/qa/job-access.ts) and never takes unowned work.
  */
 export function qaAssignmentClaimableWhere(userId: string) {
   return {

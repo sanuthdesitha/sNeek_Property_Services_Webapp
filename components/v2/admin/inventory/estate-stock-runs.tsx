@@ -9,6 +9,11 @@
  *   PATCH {apiBase}/[id]          { lines:[{ id, countedOnHand, parLevel?, reorderThreshold?, note? }], status? }
  * Entering counted quantities per line is now a native Estate count-sheet EModal
  * (GET the run → edit lines → PATCH lines + submit).
+ *
+ * SUBMITTED runs are the approval queue (security review 2026-12-14): a
+ * cleaner's scanned count or quick-scan changes arrive here as a submission and
+ * change no stock until the office approves (the existing apply) or rejects
+ * (discard) it.
  */
 import { useEffect, useMemo, useState } from "react";
 import { ClipboardList, Plus } from "lucide-react";
@@ -30,6 +35,7 @@ type RunSummary = {
   id: string;
   title: string;
   status: RunStatus;
+  requestedByAdmin?: boolean;
   property: { id: string; name: string; suburb: string };
   requestedBy: { name: string | null; email: string };
   updatedAt: string;
@@ -69,6 +75,14 @@ const STATUS_TONE: Record<RunStatus, "neutral" | "info" | "warning" | "success" 
   SUBMITTED: "warning",
   APPLIED: "success",
   DISCARDED: "danger",
+};
+/** What each status means to the office reading the list. */
+const STATUS_LABEL: Record<RunStatus, string> = {
+  DRAFT: "Draft",
+  ACTIVE: "In progress",
+  SUBMITTED: "Awaiting approval",
+  APPLIED: "Applied",
+  DISCARDED: "Discarded",
 };
 const fmt = (v: string) => new Date(v).toLocaleDateString("en-AU", { day: "2-digit", month: "short" });
 
@@ -125,6 +139,7 @@ export function EstateStockRuns() {
   const totals = useMemo(
     () => ({
       open: listing.runs.filter((r) => ["DRAFT", "ACTIVE", "SUBMITTED"].includes(r.status)).length,
+      awaiting: listing.runs.filter((r) => r.status === "SUBMITTED").length,
       total: listing.runs.length,
     }),
     [listing.runs],
@@ -269,7 +284,8 @@ export function EstateStockRuns() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <section className="grid grid-cols-2 gap-4">
+        <section className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <EStatCard label="Awaiting approval" value={totals.awaiting} icon={<ClipboardList className="h-4 w-4" />} />
           <EStatCard label="Open counts" value={totals.open} icon={<ClipboardList className="h-4 w-4" />} />
           <EStatCard label="All counts" value={totals.total} icon={<ClipboardList className="h-4 w-4" />} />
         </section>
@@ -315,7 +331,7 @@ export function EstateStockRuns() {
                   </td>
                   <td className="px-4 py-3 text-center">
                     <EBadge tone={STATUS_TONE[run.status]} soft>
-                      {run.status}
+                      {STATUS_LABEL[run.status]}
                     </EBadge>
                   </td>
                   <td className="px-4 py-3">
@@ -328,9 +344,9 @@ export function EstateStockRuns() {
                           size="sm"
                           variant="outline-gold"
                           disabled={busyId === run.id}
-                          onClick={() => setStatus(run, { apply: true }, "Count applied to inventory")}
+                          onClick={() => setStatus(run, { apply: true }, "Approved: stock levels updated")}
                         >
-                          Apply
+                          Approve and apply
                         </EButton>
                       ) : null}
                       {!readOnly ? (
@@ -339,9 +355,15 @@ export function EstateStockRuns() {
                           variant="ghost"
                           className="text-[hsl(var(--e-danger))]"
                           disabled={busyId === run.id}
-                          onClick={() => setStatus(run, { status: "DISCARDED" }, "Count discarded")}
+                          onClick={() =>
+                            setStatus(
+                              run,
+                              { status: "DISCARDED" },
+                              run.status === "SUBMITTED" ? "Rejected: stock levels unchanged" : "Count discarded",
+                            )
+                          }
                         >
-                          Discard
+                          {run.status === "SUBMITTED" ? "Reject" : "Discard"}
                         </EButton>
                       ) : null}
                     </div>
@@ -404,6 +426,12 @@ export function EstateStockRuns() {
           }
           return (
             <div className="space-y-4">
+              {sheet.status === "SUBMITTED" ? (
+                <p className="text-[0.8125rem] text-[hsl(var(--e-text-secondary))]">
+                  Waiting for approval. &ldquo;At count&rdquo; is what stock held when this was counted;
+                  &ldquo;On hand&rdquo; is now. Approving sets each item to its counted figure.
+                </p>
+              ) : null}
               <p className="text-[0.8125rem] text-[hsl(var(--e-text-secondary))]">
                 Enter counted on-hand per item.
                 {listing.canEditThresholds ? " Par & reorder thresholds are editable." : ""} Saving keeps
@@ -413,6 +441,7 @@ export function EstateStockRuns() {
               <ETableShell
                 headers={[
                   { label: "Item" },
+                  { label: "At count", align: "center" },
                   { label: "On hand", align: "center" },
                   { label: "Counted", align: "center" },
                   ...(listing.canEditThresholds
@@ -434,6 +463,9 @@ export function EstateStockRuns() {
                         <p className="text-[0.6875rem] text-[hsl(var(--e-text-faint))]">
                           {line.item?.category ?? ""} · per {line.item?.unit ?? "unit"}
                         </p>
+                      </td>
+                      <td className="px-4 py-2.5 text-center e-tnum text-[hsl(var(--e-muted-foreground))]">
+                        {line.expectedOnHand}
                       </td>
                       <td className="px-4 py-2.5 text-center e-tnum text-[hsl(var(--e-muted-foreground))]">
                         {line.currentOnHand}

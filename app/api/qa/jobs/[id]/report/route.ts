@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { resolveQaJobAccess } from "@/lib/qa/job-access";
 import { buildQaReportHtml } from "@/lib/reports/qa-report";
 import { renderPdfFromHtml } from "@/lib/reports/pdf";
 
@@ -45,6 +46,16 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
           { status: 403 }
         );
       }
+    }
+
+    // ASSIGNED JOBS ONLY: the internal report is for the office and for the
+    // inspector who owns an inspection on this job (lib/qa/job-access.ts).
+    if (role === Role.QA_INSPECTOR) {
+      const access = await resolveQaJobAccess(
+        { id: session.user.id, role, heldRoles: session.user.heldRoles },
+        params.id,
+      );
+      if (!access.allowed) return NextResponse.json({ error: access.message, code: access.code }, { status: 403 });
     }
 
     const built = await buildQaReportHtml(params.id, { mode });

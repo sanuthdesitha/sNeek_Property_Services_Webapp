@@ -3,6 +3,7 @@ import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { StockCountRun } from "@/components/v2/cleaner/stock-count-run";
+import { canApplyStockDirectly } from "@/lib/inventory/stock-scan-approval";
 import { toneNoticeClass } from "@/components/v2/ui/tone-band";
 
 /**
@@ -27,6 +28,8 @@ export default async function StockCountPage({
   const session = await requireRole([Role.CLEANER, Role.LAUNDRY, Role.ADMIN, Role.OPS_MANAGER]);
 
   const taskId = searchParams?.task?.trim() || null;
+  // Anyone but the office sends the count for approval (the API enforces it).
+  const needsApproval = !(await canApplyStockDirectly(session.user));
   const [property, task] = await Promise.all([
     db.property.findUnique({
       where: { id: params.propertyId },
@@ -99,6 +102,7 @@ export default async function StockCountPage({
         propertyId={property.id}
         propertyName={[property.name, property.suburb].filter(Boolean).join(" · ")}
         taskId={task?.id ?? null}
+        needsApproval={needsApproval}
       />
     </div>
   );

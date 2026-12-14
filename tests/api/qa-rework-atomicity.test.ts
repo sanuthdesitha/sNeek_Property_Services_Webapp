@@ -89,9 +89,13 @@ it("successful pass preserves locked completion timestamp and invokes rotation i
  const completedAt=new Date("2026-09-01");tx.$queryRaw.mockResolvedValue([{status:"COMPLETED",completedAt}]);m.score.mockReturnValue({passed:true,score:100,categoryScores:{}});const response=await submitTools({});expect(response.status).toBe(200);expect(m.jobUpdate).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({status:"COMPLETED",completedAt})}));expect(m.rotate).toHaveBeenCalledWith(tx,{jobId:"j",propertyId:"p"});
 });
 
-it.each([{assignedToId:"other",pickedUpById:null},{assignedToId:null,pickedUpById:"other"}])("GET denies foreign inspector ownership while resolving template read-only %j",async(assignment)=>{
+it.each([{assignedToId:"other",pickedUpById:null,status:"ASSIGNED"},{assignedToId:null,pickedUpById:"other",status:"IN_PROGRESS"}])("GET denies foreign inspector ownership before reading the job or provisioning a template %j",async(assignment)=>{
  m.session.mockResolvedValue({user:{id:"qa",role:"CLEANER",heldRoles:["CLEANER","QA_INSPECTOR"]}});m.resolve.mockResolvedValue({id:"t",schema:{}});m.assignmentRows.mockResolvedValue([assignment]);m.overrides.mockResolvedValue([]);
- const response=await GET(new Request("http://localhost") as any,{params:{id:"j"}});expect(response.status).toBe(403);expect((await response.json()).error).toMatch(/another inspector/);expect(m.resolve).toHaveBeenCalledWith("j");expect(m.transaction).not.toHaveBeenCalled();
+ const response=await GET(new Request("http://localhost") as any,{params:{id:"j"}});expect(response.status).toBe(403);expect((await response.json()).error).toMatch(/another inspector/);expect(m.resolve).not.toHaveBeenCalledWith("j",true);expect(m.job).not.toHaveBeenCalled();expect(m.transaction).not.toHaveBeenCalled();
+});
+it.each([{rows:[]},{rows:[{assignedToId:null,pickedUpById:null,status:"OPEN"}]}])("GET refuses an inspector with no assignment of their own (owner decision 2026-12-14) %j",async({rows})=>{
+ m.session.mockResolvedValue({user:{id:"qa",role:"QA_INSPECTOR",heldRoles:["QA_INSPECTOR"]}});m.assignmentRows.mockResolvedValue(rows);
+ const response=await GET(new Request("http://localhost") as any,{params:{id:"j"}});const body=await response.json();expect(body).toMatchObject({code:"QA_NOT_ASSIGNED"});expect(response.status).toBe(403);expect(m.job).not.toHaveBeenCalled();expect(m.resolve).not.toHaveBeenCalled();
 });
 it("authorized preview POST provisions template and uses its stored identity",async()=>{
  m.resolve.mockResolvedValue({id:"persisted-template",schema:{}});const response=await submitTools({},{templateId:"preview:j"});expect(response.status).toBe(200);expect(m.resolve).toHaveBeenCalledWith("j",true);expect(m.createSubmission).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({templateId:"persisted-template"})}));
