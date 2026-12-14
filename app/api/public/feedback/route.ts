@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { isFeedbackTokenShape } from "@/lib/public-site/feedback-token";
+import { limitPublicRequest } from "@/lib/security/public-rate-limit";
 
 const schema = z.object({
-  token: z.string().cuid(),
+  // cuid (old links), tk_… (earlier re-sent links) or fb_… (new links).
+  token: z.string().refine(isFeedbackTokenShape, "Feedback request not found."),
   rating: z.number().int().min(1).max(5),
   // Client-perspective aspect ratings (optional) — a satisfaction review, NOT a
   // QA inspection. These never touch QAReview.
@@ -19,6 +22,8 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
+    const limited = await limitPublicRequest(req, "feedback");
+    if (limited) return limited;
     const body = schema.parse(await req.json());
 
     const existing = await db.jobFeedback.findUnique({
@@ -46,8 +51,8 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    return NextResponse.json({ ok: true, feedback: updated });
+    return NextResponse.json({ ok: true, feedback: { id: updated.id, rating: updated.rating, submittedAt: updated.submittedAt } });
   } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? "Could not save feedback." }, { status: 400 });
+    return NextResponse.json({ error: err instanceof z.ZodError ? "Check your rating and try again." : "Could not save feedback." }, { status: 400 });
   }
 }

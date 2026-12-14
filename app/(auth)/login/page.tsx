@@ -206,7 +206,9 @@ export default function LoginPage() {
           })
             .then((r) => r.json())
             .catch(() => null);
-          if (help?.reason === "inactive") {
+          if (help?.reason === "awaiting-approval") {
+            message = "Your registration is waiting for office approval. We will email you when your account is switched on.";
+          } else if (help?.reason === "inactive") {
             message = "This account is inactive. Please contact your administrator.";
           } else if (help?.reason === "maintenance") {
             message =

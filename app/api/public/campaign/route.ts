@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateDiscountCampaign } from "@/lib/marketing/campaigns";
 import { isMarketedJobType } from "@/lib/marketing/job-types";
+import { limitPublicRequest } from "@/lib/security/public-rate-limit";
 
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
+  const limited = await limitPublicRequest(req, "campaign");
+  if (limited) return limited;
   const code = req.nextUrl.searchParams.get("code")?.trim() ?? "";
   const serviceType = req.nextUrl.searchParams.get("serviceType");
   const subtotalRaw = req.nextUrl.searchParams.get("subtotal");

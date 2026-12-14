@@ -2,7 +2,7 @@
 import { randomUUID } from "crypto";
 import { extname } from "path";
 import { publicUrl, s3 } from "@/lib/s3";
-import { rateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { limitPublicRequest } from "@/lib/security/public-rate-limit";
 
 const MAX_BYTES = 12 * 1024 * 1024;
 /**
@@ -23,11 +23,8 @@ const ALLOWED_EXTENSIONS = new Set(Object.keys(CONTENT_TYPE_BY_EXTENSION));
 
 export async function POST(req: NextRequest) {
   try {
-    const ip = getClientIp(req);
-    const { ok } = rateLimit(`uploads:${ip}`, { limit: 10, windowMs: 10 * 60 * 1000 });
-    if (!ok) {
-      return NextResponse.json({ error: "Too many requests. Please try again shortly." }, { status: 429 });
-    }
+    const limited = await limitPublicRequest(req, "uploads");
+    if (limited) return limited;
 
     const form = await req.formData();
     const file = form.get("file");

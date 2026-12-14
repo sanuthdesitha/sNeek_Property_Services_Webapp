@@ -9,7 +9,7 @@ import { jsonLdScript } from "@/lib/utils/json-ld";
 import { isPrivateIp } from "@/lib/security/ssrf";
 import { toPublicGateway } from "@/lib/payments/gateway-public";
 import { requireServerSecret } from "@/lib/security/server-secret";
-import { ratingTokenMatches, buildRatingToken } from "@/lib/client/ratings";
+import { ratingTokenStatus, buildRatingToken } from "@/lib/client/ratings";
 
 describe("safeUploadExtension", () => {
   it("keeps an ordinary extension, lower-cased", () => {
@@ -89,11 +89,12 @@ describe("requireServerSecret", () => {
   });
 });
 
-describe("ratingTokenMatches", () => {
+describe("ratingTokenStatus", () => {
   it("accepts the real token and nothing else", () => {
     const token = buildRatingToken("job-1", "client-1");
-    expect(ratingTokenMatches("job-1", "client-1", token)).toBe(true);
-    expect(ratingTokenMatches("job-1", "client-2", token)).toBe(false);
-    expect(ratingTokenMatches("job-1", "client-1", "short")).toBe(false);
+    const context = { jobDate: new Date() };
+    expect(ratingTokenStatus("job-1", "client-1", token, context)).toBe("valid");
+    expect(ratingTokenStatus("job-1", "client-2", token, context)).toBe("invalid");
+    expect(ratingTokenStatus("job-1", "client-1", "short", context)).toBe("invalid");
   });
 });

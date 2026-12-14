@@ -4,6 +4,7 @@ import { Role } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings";
 import { sharedRateLimit } from "@/lib/security/shared-rate-limit";
+import { isAwaitingApproval } from "@/lib/auth/signup-approval";
 
 /**
  * After a failed credential login, the login page calls this to turn the
@@ -17,7 +18,7 @@ import { sharedRateLimit } from "@/lib/security/shared-rate-limit";
  */
 const HELP_LIMIT = { limit: 10, windowMs: 15 * 60_000 };
 
-type HelpReason = "unknown" | "maintenance" | "inactive";
+type HelpReason = "unknown" | "maintenance" | "inactive" | "awaiting-approval";
 
 function reply(reason: HelpReason) {
   return NextResponse.json({ reason });
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest) {
 
     const user = await db.user.findUnique({
       where: { email },
-      select: { isActive: true, passwordHash: true, role: true },
+      select: { id: true, isActive: true, passwordHash: true, role: true },
     });
     if (!user?.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) return reply("unknown");
 
@@ -45,7 +46,7 @@ export async function POST(req: NextRequest) {
     if (mm?.enabled === true && mm?.allowLogin === false && user.role !== Role.ADMIN && user.role !== Role.OPS_MANAGER) {
       return reply("maintenance");
     }
-    if (!user.isActive) return reply("inactive");
+    if (!user.isActive) return reply((await isAwaitingApproval(user.id).catch(() => false)) ? "awaiting-approval" : "inactive");
     return reply("unknown");
   } catch {
     return reply("unknown");
