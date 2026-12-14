@@ -1,3 +1,4 @@
+import { safeUploadExtension } from "@/lib/uploads/validate";
 import { NextRequest, NextResponse } from "next/server";
 import { uploadFolderAllowedForRole } from "@/lib/uploads/ownership";
 import { randomUUID } from "crypto";
@@ -138,7 +139,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const extension = file.name.includes(".") ? file.name.split(".").pop() ?? "bin" : "bin";
+    const extension = safeUploadExtension(file.name);
     const key = `${folder}/${session.user.id}/${randomUUID()}.${extension}`;
 
     const bytes = await file.arrayBuffer();

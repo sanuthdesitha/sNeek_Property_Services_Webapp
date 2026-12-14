@@ -20,6 +20,15 @@ export const LOGIN_LOCK_MINUTES = 15;
 export function loginKey(email: string) {
   return `pw:${email.toLowerCase()}`;
 }
+/**
+ * The password check in step 1 of two-step sign-in. Counted on its own so one
+ * wrong password, which is checked there and again at sign-in, is not counted
+ * twice against the sign-in limit.
+ */
+export function twoFaBeginKey(email: string) {
+  return `2fa-begin:${email.toLowerCase().trim()}`;
+}
+
 export function twoFaKey(email: string) {
   return `2fa:${email.toLowerCase()}`;
 }

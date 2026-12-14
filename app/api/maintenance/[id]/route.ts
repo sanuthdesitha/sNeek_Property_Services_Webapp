@@ -136,8 +136,11 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     const result: any = canManage
       ? decryptAccess({ ...item, photos, finishPhotos, canManage })
       : { ...item, photos, finishPhotos, canManage };
-    // Never leak raw access codes to clients.
-    if (access.clientVisibleOnly && result.property) {
+    // Access details go to the office only. Clients never see them here, and
+    // a cleaner or inspector gets them through the job's own access window,
+    // not by opening a maintenance item at the property (security review
+    // 2026-12-14). The client's contact details stay with the office too.
+    if (!canManage && result.property) {
       result.property = {
         ...result.property,
         accessCode: null,
@@ -145,6 +148,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
         keyLocation: null,
         accessNotes: null,
         accessInfo: null,
+        client: result.property.client ? { id: result.property.client.id, name: result.property.client.name } : result.property.client,
       };
     }
     // Nor our cost, our workers' instructions or the office's hand-over records.

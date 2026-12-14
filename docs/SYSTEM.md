@@ -4275,7 +4275,35 @@ No schema change. Owner report (verbatim): "fix the lost and found guest details
 
 **Feed formats are inferred.** There is no real feed sample in the repository; the tests use built fixtures for a Hospitable-style DESCRIPTION, a direct Airbnb export ("Reserved", "Reservation URL", last 4 digits), Booking.com "CLOSED - Not available" and a blocked "Airbnb (Not available)". Booking.com exports every booked night as "CLOSED - Not available" without details, so those stays never carry a guest.
 
+## Security review fixes (2026-12-14)
+
+A review of sign-in, public routes, cross-account access, staff privileges, files and configuration. The fixes below shipped; the items that need an owner decision are listed in the review record (`docs/qa/recent-changes-review-2026-10-09.md`, "Security review (2026-12-14)"). No schema change. Locked rules (`lib/scheduling-rules/**`, `lib/time/clock-rules.ts`) untouched.
+
+**Framework.** `next` 14.2.18 → 14.2.35 (closes the `x-middleware-subrequest` middleware bypass and later 14.x fixes); `next-auth` → 4.24.15. `images.unoptimized: true` turns the `/_next/image` endpoint off (the app renders no optimised images; the endpoint carries advisories fixed only in Next 15.5+/16). The remaining Next 14 advisories need a major upgrade.
+
+**Sign-up codes cannot re-enable an account** (`lib/auth/signup-pending.ts`). `resend-otp` and `verify-otp` enabled any disabled account whose address received a code, so a person the office had switched off could switch themselves on. A code now enables an account only when it has never been verified, never signed in, never been invited and never been changed by the office (`ENABLE_ACCOUNT`); a disabled account that only lacks verification gets `VERIFY_EMAIL_ONLY`; anything else is refused (403).
+
+**Password change ends other sessions** (`endSessionsAfterPasswordChange` in `lib/auth/sign-in-records.ts`). Own change (`/api/me/password`), reset by link and reset by the office revoke the account's sign-in records, set `sessionsValidFrom` and delete trusted devices in the password transaction. The browser that made an own change stays signed in.
+
+**Two-step first step is rate limited.** `/api/auth/2fa/begin` checked the password with no lockout, which let passwords be guessed around the sign-in lockout. It now uses its own lockout key (`twoFaBeginKey`), counts only wrong passwords on real accounts, and answers a locked address exactly like a wrong password.
+
+**No built-in fallback secrets** (`lib/security/server-secret.ts`). Sign-up codes, the two-step proof cookie, the Test-as unlock, passkey challenges and rating links fell back to fixed strings in the source when no secret was set. In production they now fail with a clear error instead (read at request time, so a build without the secret still works). `NEXTAUTH_SECRET` must be set in production.
+
+**Secrets not returned to the browser.** Payment gateway routes return a public shape (`lib/payments/gateway-public.ts`: `hasCredentials`, never `credentials`). `GET /api/admin/users` no longer carries the legacy `adminPinHash`.
+
+**Public routes.** Rating links are compared in constant time and the rating page sends no job details for a bad link. Public uploads take their content type from the checked extension and are stored as downloads. A client note on a quote cannot forge office meta markers (`[[`, `]]` are split). The inbound email webhook compares its secret in constant time.
+
+**Other people's uploads.** Maintenance create, visit finish, assignment complete and the QA job tools refuse photo keys uploaded by another account (403 `FOREIGN_UPLOAD_REFERENCE`), as the cleaner routes already did. `resume-multipart` applies the role folder rule; stored file extensions are restricted to `[a-z0-9]{1,8}`.
+
+**Maintenance reads.** Every reader other than ADMIN / OPS_MANAGER gets no access fields and only the client's id and name on `GET /api/maintenance/[id]`. Invitation links from `GET /api/maintenance/workers` go only to ADMIN / OPS_MANAGER.
+
+**Escaping.** Lifecycle email bodies escape client, property and job values (subjects stay plain text; the office-written `bodyHtml` is unchanged). The two client email previews render in an `<iframe sandbox="">`. Report signatures must be a base64 PNG/JPEG/WebP data URL, and media URLs are escaped. JSON-LD blocks escape `<` (`lib/utils/json-ld.ts`).
+
+**Outbound fetches.** The iCal sync checks the feed address is public before fetching (http still allowed, redirects still followed — see the review record). `::ffff:7f00:1`-style addresses count as private.
+
 ## Change Log
+
+- **2026-12-14 (Security review fixes):** no schema change. Owner asked for a security sweep. Fixed: Next 14.2.35 (middleware bypass) and next-auth 4.24.15, image optimiser off; sign-up codes no longer re-enable a disabled account; password change/reset ends other sessions; lockout on the two-step first step; no built-in fallback secrets in production (`NEXTAUTH_SECRET` required); payment gateway credentials and the legacy PIN hash no longer returned; foreign upload keys refused on maintenance and QA routes; maintenance reads narrowed; lifecycle emails, email previews, report signatures and JSON-LD escaped or sandboxed; iCal feed address checked; public upload, rating, quote-note and inbound webhook hardening. Items needing an owner decision are in the review record. See "Security review fixes (2026-12-14)".
 
 - **2026-12-08 (Uploads slow and videos failing):** no schema change. Owner report: uploads slow and failing; bulk about one photo per second; videos over 15 minutes and failing, even recorded on the site. Job-evidence gallery photos sized like camera evidence (1600 px, ~0.6 MB; `EVIDENCE_GALLERY_SIZING`); evidence attach accepts `{ items }` (≤ 25) checked per capture in one transaction with one draft write, and the phone batches attaches that finish while one is in flight (single request unchanged, 400 falls back to singles); each file starts once its own original is saved; four photos at once; phone video encoding skips already-small video in any codec and abandons an encode projected past half the video's length (45 s–4 min), uploading the original (`original_too_slow`); Screen Wake Lock while uploads run. Measured locally on simulated 4G: 30 photos 21.1 s → 11.3 s; site recording first byte 7.2 s → 0.4 s; slow-CPU 1080p clip 121.8 s → 78.5 s. Section A6 › "Uploads slow and videos failing (2026-12-08)"; review record `docs/qa/recent-changes-review-2026-10-09.md`.
 

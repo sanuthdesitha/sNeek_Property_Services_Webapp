@@ -1,12 +1,6 @@
-import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-
-const SECRET = process.env.RATING_TOKEN_SECRET?.trim() || process.env.NEXTAUTH_SECRET?.trim() || "sneek-rating";
-
-function buildRatingToken(jobId: string, clientId: string) {
-  return crypto.createHmac("sha256", SECRET).update(`${jobId}:${clientId}`).digest("hex");
-}
+import { ratingTokenMatches } from "@/lib/client/ratings";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +31,7 @@ export async function POST(req: NextRequest) {
     if (!clientId) {
       return NextResponse.json({ error: "Job not found." }, { status: 404 });
     }
-    if (buildRatingToken(job.id, clientId) !== token) {
+    if (!ratingTokenMatches(job.id, clientId, token)) {
       return NextResponse.json({ error: "Invalid rating token." }, { status: 403 });
     }
 

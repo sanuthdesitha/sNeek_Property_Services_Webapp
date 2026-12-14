@@ -16,6 +16,7 @@ import "server-only";
  * Retained-account tokens (lib/auth/retained-context.ts) have their own
  * revocation and are left to it.
  */
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { describeUserAgent } from "./user-agent-label";
 
@@ -172,4 +173,31 @@ export async function signOutEverywhereElse(userId: string, currentSid: string |
     });
     return { revoked: result.count };
   });
+}
+
+/**
+ * End a person's sessions because their password changed or was reset.
+ *
+ * Sessions are signed tokens, so a new password alone leaves every browser
+ * that was already signed in working (security review 2026-12-14). This
+ * revokes each recorded sign-in except `keepSignInId`, refuses older
+ * unrecorded tokens from `now`, and removes "remember this device" tokens.
+ * Call it inside the transaction that writes the new password.
+ */
+export async function endSessionsAfterPasswordChange(
+  tx: Prisma.TransactionClient,
+  input: { userId: string; keepSignInId: string | null; revokedById: string | null; now?: Date },
+): Promise<{ revoked: number }> {
+  const now = input.now ?? new Date();
+  const result = await tx.userSignIn.updateMany({
+    where: {
+      userId: input.userId,
+      revokedAt: null,
+      ...(input.keepSignInId ? { id: { not: input.keepSignInId } } : {}),
+    },
+    data: { revokedAt: now, revokedById: input.revokedById },
+  });
+  await tx.user.update({ where: { id: input.userId }, data: { sessionsValidFrom: now } });
+  await tx.trustedDevice.deleteMany({ where: { userId: input.userId } });
+  return { revoked: result.count };
 }

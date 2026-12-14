@@ -1,3 +1,4 @@
+import { safeUploadExtension } from "@/lib/uploads/validate";
 import { NextRequest, NextResponse } from "next/server";
 import { uploadFolderAllowedForRole } from "@/lib/uploads/ownership";
 import { requireSession } from "@/lib/auth/session";
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unsupported file type." }, { status: 400 });
     }
 
-    const ext = body.filename.split(".").pop() ?? "bin";
+    const ext = safeUploadExtension(body.filename);
     const key = `${folder}/${session.user.id}/${randomUUID()}.${ext}`;
 
     const uploadUrl = await getPresignedUploadUrl(key, body.contentType);

@@ -1,3 +1,5 @@
+import { findForeignUploadKeys } from "@/lib/uploads/ownership-server";
+import { FOREIGN_UPLOAD_CODE, FOREIGN_UPLOAD_MESSAGE } from "@/lib/uploads/ownership";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
@@ -108,6 +110,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
           { error: "Accept the job before marking it done." },
           { status: 409 }
         );
+      }
+      const foreignPhotos = await findForeignUploadKeys({ keys: body.photoKeys ?? [], callerId: session.user.id });
+      if (foreignPhotos.length > 0) {
+        return NextResponse.json({ error: FOREIGN_UPLOAD_MESSAGE, code: FOREIGN_UPLOAD_CODE }, { status: 403 });
       }
       const changed = await db.maintenanceItemAssignment.updateMany({
         where: { id: assignment.id, removedAt: null, completedAt: null, acceptedAt: { not: null } },

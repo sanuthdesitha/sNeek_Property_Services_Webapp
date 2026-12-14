@@ -1,3 +1,5 @@
+import { findForeignUploadKeys } from "@/lib/uploads/ownership-server";
+import { FOREIGN_UPLOAD_CODE, FOREIGN_UPLOAD_MESSAGE } from "@/lib/uploads/ownership";
 import { incompleteDeviceExceptions } from "@/lib/forms/device-status";
 import { applyQaToolEffect, qaEffectFingerprint } from "@/lib/qa/tool-effect";
 import { NextRequest, NextResponse } from "next/server";
@@ -804,6 +806,17 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       ...laundryPenalties,
     ]);
     const tools = body.tools ?? null;
+
+    // Section photos are later turned into download links, so each key must
+    // be a file uploaded by this inspector, by a cleaner on this job, or by
+    // the office. Any other key would hand out someone else's file.
+    const sectionPhotoKeys = tools ? Object.values(tools.sectionPhotos).flat() : [];
+    if (sectionPhotoKeys.length > 0) {
+      const foreignPhotos = await findForeignUploadKeys({ keys: sectionPhotoKeys, callerId: session.user.id, jobId: params.id });
+      if (foreignPhotos.length > 0) {
+        return NextResponse.json({ error: FOREIGN_UPLOAD_MESSAGE, code: FOREIGN_UPLOAD_CODE }, { status: 403 });
+      }
+    }
 
     // ACCOUNTABILITY ASSESSMENT (Phase 4a). When the QA submit carries a
     // non-empty `accountability` blob, the deduction-based accountability score
