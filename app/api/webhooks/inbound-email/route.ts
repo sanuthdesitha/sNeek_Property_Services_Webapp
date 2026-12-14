@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { recordHiringReply } from "@/lib/workforce/service";
@@ -43,7 +44,9 @@ export async function POST(req: NextRequest) {
       req.headers.get("x-inbound-secret") ||
       new URL(req.url).searchParams.get("secret") ||
       "";
-    if (provided !== expected) {
+    const providedBytes = Buffer.from(provided);
+    const expectedBytes = Buffer.from(expected);
+    if (providedBytes.length !== expectedBytes.length || !timingSafeEqual(providedBytes, expectedBytes)) {
       return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
     }
 

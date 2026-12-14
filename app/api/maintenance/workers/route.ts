@@ -133,7 +133,10 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({ ok: true, workerId: worker.id, portalUserId, invitationEmailSent, invitationLink });
+    // The link sets the new account's password, so only the office receives
+    // it. A client who invites a tradesperson relies on the emailed invitation.
+    const officeCaller = session.user.role === Role.ADMIN || session.user.role === Role.OPS_MANAGER;
+    return NextResponse.json({ ok: true, workerId: worker.id, portalUserId, invitationEmailSent, invitationLink: officeCaller ? invitationLink : null });
   } catch (err: any) {
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message }, { status });

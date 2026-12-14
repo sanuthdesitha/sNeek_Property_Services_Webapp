@@ -15,6 +15,7 @@
  * (delegated to the live-trip sender), report ready, invoice issued, issue
  * raised, re-clean scheduled, skip/cancellation, and a free-text custom message.
  */
+import { escapeHtml } from "@/lib/utils/escape-html";
 import { buildDesignedEmail } from "@/lib/email-design/build-email";
 import { lifecycleDesignKey } from "@/lib/email-design/catalog/lifecycle";
 import { NotificationChannel, NotificationStatus, Role } from "@prisma/client";
@@ -219,8 +220,49 @@ function signoff(ctx: LifecycleContext) {
   return `<p style="margin-top:18px;">Warm regards,<br/>The ${ctx.companyName} team</p>`;
 }
 
+/**
+ * The same context and extras with every plain-text value escaped for HTML.
+ * Names, property names and reasons come from people (a client's name can be
+ * typed by anyone registering), so the body never receives them raw (security
+ * review 2026-12-14). `bodyHtml` is HTML the office wrote and stays as it is.
+ */
+function escapedForBody(ctx: LifecycleContext, extra: LifecycleExtra): { ctx: LifecycleContext; extra: LifecycleExtra } {
+  const text = (value: string | null | undefined) => (value == null ? value : escapeHtml(value));
+  return {
+    ctx: {
+      ...ctx,
+      clientName: escapeHtml(ctx.clientName),
+      companyName: escapeHtml(ctx.companyName),
+      propertyName: text(ctx.propertyName) ?? null,
+      serviceLabel: text(ctx.serviceLabel) ?? null,
+      scheduledText: text(ctx.scheduledText) ?? null,
+      jobNumber: typeof ctx.jobNumber === "string" ? escapeHtml(ctx.jobNumber) : ctx.jobNumber,
+      portalUrl: escapeHtml(ctx.portalUrl),
+    },
+    extra: {
+      ...extra,
+      scheduleText: text(extra.scheduleText),
+      reason: text(extra.reason),
+      cleanerName: text(extra.cleanerName),
+      actionUrl: text(extra.actionUrl),
+      actionLabel: text(extra.actionLabel),
+    },
+  };
+}
+
 /** Render subject + inner HTML for a stage. sendEmailDetailed brands the wrapper. */
 export function renderLifecycleEmail(stage: LifecycleStage, ctx: LifecycleContext, extra: LifecycleExtra = {}): { subject: string; html: string; designHtml: string } {
+  // The subject is plain text; the body is HTML and takes escaped values.
+  const subject = renderLifecycleStage(stage, ctx, extra).subject;
+  const safe = escapedForBody(ctx, extra);
+  const html = renderLifecycleStage(stage, safe.ctx, safe.extra).html;
+  // What is sent: the stage's block design (lib/email-design/catalog/lifecycle.ts), same words.
+  // `html` stays the plain body above (the reassign dialog edits it; New job previews it).
+  const designed = buildDesignedEmail({ companyName: ctx.companyName }, lifecycleDesignKey(stage), lifecycleValues(stage, ctx, extra));
+  return { subject, html, designHtml: designed.html };
+}
+
+function renderLifecycleStage(stage: LifecycleStage, ctx: LifecycleContext, extra: LifecycleExtra): { subject: string; html: string } {
   const ref = ctx.jobNumber ? `#${ctx.jobNumber}` : "";
   const where = ctx.propertyName ? ` at <strong>${ctx.propertyName}</strong>` : "";
   const service = ctx.serviceLabel ? `${ctx.serviceLabel} clean` : "clean";
@@ -285,11 +327,7 @@ export function renderLifecycleEmail(stage: LifecycleStage, ctx: LifecycleContex
   }
 
   const html = `${greeting(ctx)}${body}${actionButton(extra.actionUrl, extra.actionLabel || "View in your portal")}${stage !== "CUSTOM" && !extra.actionUrl ? actionButton(ctx.portalUrl, "View in your portal") : ""}${signoff(ctx)}`;
-  const finalSubject = extra.subject || subject;
-  // What is sent: the stage's block design (lib/email-design/catalog/lifecycle.ts), same words.
-  // `html` stays the plain body above (the reassign dialog edits it; New job previews it).
-  const designed = buildDesignedEmail({ companyName: ctx.companyName }, lifecycleDesignKey(stage), lifecycleValues(stage, ctx, extra));
-  return { subject: finalSubject, html, designHtml: designed.html };
+  return { subject: extra.subject || subject, html };
 }
 
 /** The phrases each lifecycle design inserts (empty when they don't apply), worked out as before. */

@@ -1,3 +1,4 @@
+import { jsonLdScript } from "@/lib/utils/json-ld";
 import type { Metadata } from "next";
 import { getAppSettings } from "@/lib/settings";
 import { FaqPage } from "@/components/public/faq-page";
@@ -30,7 +31,7 @@ export default async function FaqRoute() {
       {faqJsonLd && (
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+          dangerouslySetInnerHTML={{ __html: jsonLdScript(faqJsonLd) }}
         />
       )}
       <FaqPage content={settings.websiteContent} />

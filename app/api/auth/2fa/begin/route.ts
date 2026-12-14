@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/notifications/email";
 import { getAppSettings } from "@/lib/settings";
 import { buildDesignedEmail } from "@/lib/email-design/build-email";
+import { clearFailedAttempts, ensureNotLockedOut, recordFailedAttempt, twoFaBeginKey } from "@/lib/auth/login-lockout";
 import { TRUSTED_DEVICE_COOKIE, isTrustedDevice, issueEmailTwoFaCode } from "@/lib/auth/twofactor";
 
 /**
@@ -22,14 +23,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
     }
 
+    // This step checks a password, so it is limited like sign-in is. Without
+    // the limit it answered unlimited password guesses for any account with
+    // two-step on (security review 2026-12-14). A locked address gets the same
+    // answer as a wrong password.
+    const lock = await ensureNotLockedOut(twoFaBeginKey(email));
+    if (!lock.ok) {
+      return NextResponse.json({ ok: true, required: false });
+    }
+
     const user = await db.user.findUnique({ where: { email } });
     const passwordOk =
       !!user?.passwordHash && user.isActive && (await bcrypt.compare(password, user.passwordHash));
+
+    if (user && !passwordOk) {
+      await recordFailedAttempt(twoFaBeginKey(email));
+    }
 
     // Bad credentials, or 2FA not enabled → nothing extra to do here.
     if (!user || !passwordOk || !user.twoFactorEnabled) {
       return NextResponse.json({ ok: true, required: false });
     }
+    await clearFailedAttempts(twoFaBeginKey(email));
 
     // Remembered device → skip the prompt.
     const trustedToken = cookies().get(TRUSTED_DEVICE_COOKIE)?.value;

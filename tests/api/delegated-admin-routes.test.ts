@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   rows: new Map<string, Row>(),
   update: vi.fn(),
   audit: vi.fn(),
+  revokeSignIns: vi.fn(async () => ({ count: 2 })),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/session", () => ({ requireRole: m.requireRole }));
@@ -26,7 +27,7 @@ vi.mock("@/lib/email-templates", () => ({ renderEmailTemplate: () => ({ subject:
 // 2026-11-16: the administrator's reset sends a one-time link (lib/auth/recovery.ts).
 vi.mock("@/lib/auth/recovery", () => ({ issueRecoveryToken: vi.fn(async () => "raw-reset"), RECOVERY_TTL_MINUTES: 30, appBaseUrl: () => "https://app.invalid" }));
 vi.mock("@/lib/db", () => {
-  const tx = { user: { update: m.update }, session: { deleteMany: vi.fn() }, trustedDevice: { deleteMany: vi.fn() } };
+  const tx = { user: { update: m.update }, session: { deleteMany: vi.fn() }, trustedDevice: { deleteMany: vi.fn() }, userSignIn: { updateMany: m.revokeSignIns } };
   return {
     db: {
       user: { findUnique: async ({ where }: { where: { id: string } }) => m.rows.get(where.id) ?? null, update: m.update },
@@ -68,6 +69,9 @@ describe("delegated password reset", () => {
     expect(response.status).toBe(200);
     expect(m.verify).toHaveBeenCalledWith("ops", { pin: "1234" });
     expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ userId: "ops", action: "RESET_USER_PASSWORD", after: expect.objectContaining({ actorRole: "OPS_MANAGER" }) }) }));
+    // The reset signs the person out everywhere: recorded sign-ins revoked, older tokens refused.
+    expect(m.revokeSignIns).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: "cleaner", revokedAt: null }), data: expect.objectContaining({ revokedById: "ops" }) }));
+    expect(m.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "cleaner" }, data: { sessionsValidFrom: expect.any(Date) } }));
   });
   it("refuses an administrator target, someone with more access, and their own account", async () => {
     for (const id of ["admin", "peer", "ops"]) {

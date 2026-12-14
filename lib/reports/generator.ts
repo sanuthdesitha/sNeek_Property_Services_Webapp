@@ -24,6 +24,9 @@ import { renderEstateReport } from "./estate-template";
 import { ensureReportVerification, formatVerificationCode } from "./verification";
 import { getAppBaseUrl } from "@/lib/app-url";
 
+/** A signature pad image: base64 PNG, JPEG or WebP and nothing else. */
+const SIGNATURE_DATA_URL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+
 const TZ = "Australia/Sydney";
 export const REPORT_TEMPLATE_VERSION = "v6-submission-state";
 
@@ -175,7 +178,11 @@ function buildFieldValue(field: any, context: { answers: Record<string, unknown>
 
   if (field.type === "signature") {
     const value = answers[field.id];
-    return typeof value === "string" && value.trim().startsWith("data:image/")
+    // Only a base64 PNG, JPEG or WebP image is a signature. The value goes
+    // into an <img src> in the report page, so anything else (a quote mark
+    // followed by an event handler, say) is not shown (security review
+    // 2026-12-14).
+    return typeof value === "string" && SIGNATURE_DATA_URL.test(value.trim())
       ? value.trim()
       : "-";
   }
@@ -193,11 +200,11 @@ function renderFieldMediaHtml(mediaRows: any[]): string {
     .map((m) => {
       const isVideo = String(m?.mediaType ?? "").toUpperCase() === "VIDEO";
       if (isVideo) {
-        return `<a href="${m.url}" target="_blank" rel="noreferrer" style="display:inline-block;margin:4px 6px 4px 0;padding:6px 8px;background:#f3f4f6;border-radius:6px;font-size:11px;">${escapeHtml(
+        return `<a href="${escapeHtml(m.url)}" target="_blank" rel="noreferrer" style="display:inline-block;margin:4px 6px 4px 0;padding:6px 8px;background:#f3f4f6;border-radius:6px;font-size:11px;">${escapeHtml(
           m.label ?? m.fieldId
         )} (video)</a>`;
       }
-      return `<img src="${m.url}" alt="${escapeHtml(m.label ?? m.fieldId)}" style="width:120px;height:90px;object-fit:cover;border-radius:6px;margin:4px 6px 4px 0;border:1px solid #e5e7eb;" />`;
+      return `<img src="${escapeHtml(m.url)}" alt="${escapeHtml(m.label ?? m.fieldId)}" style="width:120px;height:90px;object-fit:cover;border-radius:6px;margin:4px 6px 4px 0;border:1px solid #e5e7eb;" />`;
     })
     .join("");
   return `<div style="display:flex;flex-wrap:wrap;align-items:flex-start;">${items}</div>`;
@@ -415,7 +422,7 @@ function buildChecklistHtml(job: any, submission: any): { html: string; usedMedi
           const mediaHtml = renderFieldMediaHtml(mediaForField);
           const valueHtml =
             field?.type === "signature" && typeof value === "string" && value !== "-"
-              ? `<img src="${value}" alt="${escapeHtml(field.label ?? field.id ?? "Signature")}" style="width:220px;height:90px;object-fit:contain;border:1px solid #e5e7eb;border-radius:8px;background:#ffffff;padding:6px;" />`
+              ? `<img src="${escapeHtml(value)}" alt="${escapeHtml(field.label ?? field.id ?? "Signature")}" style="width:220px;height:90px;object-fit:contain;border:1px solid #e5e7eb;border-radius:8px;background:#ffffff;padding:6px;" />`
               : escapeHtml(value);
           return `
             <tr>

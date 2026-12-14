@@ -12,6 +12,8 @@ vi.mock("@/lib/db", () => ({ db: {
   icalSyncRun: { create: mocks.createRun, update: mocks.updateRun, findMany: mocks.findRuns, updateMany: mocks.updateRuns },
 } }));
 vi.mock("@/lib/auth/session", () => ({ requireRole: mocks.requireRole }));
+// The feed host is a test name with no DNS record; the public-host rule has its own test.
+vi.mock("@/lib/security/ssrf", () => ({ assertSafePublicUrl: vi.fn(async (url: string) => new URL(url)) }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 import { closeInterruptedIcalRuns, syncAllIcal, syncPropertyIcal } from "@/lib/ical/sync";

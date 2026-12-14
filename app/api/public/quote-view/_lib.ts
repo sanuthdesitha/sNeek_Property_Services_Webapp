@@ -87,7 +87,12 @@ export function appendNoteLinePreservingMeta(notes: string | null | undefined, l
   const match = raw.match(META_REGEX);
   const metaBlock = match ? match[0] : null;
   const human = (metaBlock ? raw.replace(META_REGEX, "") : raw).trim();
-  const nextHuman = [human, line.trim()].filter(Boolean).join("\n");
+  // The appended line carries text typed by whoever holds the quote link. It
+  // must never be able to form a [[META:...]] block of its own: every reader
+  // takes the first block it finds, so a forged one would replace the real
+  // scope, extras and email subject (security review 2026-12-14).
+  const safeLine = line.trim().replace(/\[(?=\[)/g, "[ ").replace(/\](?=\])/g, "] ");
+  const nextHuman = [human, safeLine].filter(Boolean).join("\n");
   return metaBlock ? [nextHuman, metaBlock].filter(Boolean).join("\n") : nextHuman;
 }
 

@@ -417,9 +417,13 @@ export default function ClientCommunications({ clientId }: { clientId: string })
               </div>
               <div>
                 <p className="mb-1 text-[0.6875rem] uppercase tracking-[0.14em] text-[hsl(var(--e-text-faint))]">Body</p>
-                <div
-                  className="max-h-[46vh] overflow-y-auto rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] p-4 text-[0.875rem] leading-relaxed text-[hsl(var(--e-foreground))] [&_a]:text-[hsl(var(--e-gold-ink))] [&_a]:underline [&_p]:my-2"
-                  dangerouslySetInnerHTML={{ __html: preview.html }}
+                {/* Rendered in a sandbox: no scripts, separate origin. The email body
+                    can carry names typed by people outside the office. */}
+                <iframe
+                  title="Email preview"
+                  sandbox=""
+                  srcDoc={preview.html}
+                  className="h-[46vh] w-full rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] bg-white"
                 />
               </div>
             </div>

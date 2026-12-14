@@ -15,6 +15,7 @@ import { getAuthUserState, upsertAuthUserState } from "@/lib/auth/account-state"
 import { resolveAppUrl } from "@/lib/app-url";
 import { notifyAdminsOfNewProfile } from "@/lib/notifications/profile-created";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
+import { readSignupCodeUse, SIGNUP_NOT_PENDING_MESSAGE } from "@/lib/auth/signup-pending";
 
 const verifyOtpSchema = z.object({
   email: z.string().trim().email(),
@@ -53,16 +54,24 @@ export async function POST(req: NextRequest) {
 
     const user = await db.user.findUnique({
       where: { email },
-      select: { id: true, email: true, name: true, role: true },
+      select: { id: true, email: true, name: true, role: true, isActive: true, emailVerified: true },
     });
     if (!user) {
       return NextResponse.json({ error: "Account not found." }, { status: 404 });
     }
 
+    // The code enables only a fresh registration. An account the office
+    // disabled stays disabled, whatever code is presented.
+    const codeUse = await readSignupCodeUse(user);
+    if (codeUse === "REFUSE") {
+      await db.verificationToken.deleteMany({ where: { identifier } });
+      return NextResponse.json({ error: SIGNUP_NOT_PENDING_MESSAGE }, { status: 403 });
+    }
+
     await db.$transaction([
       db.user.update({
         where: { id: user.id },
-        data: { isActive: true, emailVerified: new Date() },
+        data: codeUse === "ENABLE_ACCOUNT" ? { isActive: true, emailVerified: new Date() } : { emailVerified: new Date() },
       }),
       db.verificationToken.deleteMany({ where: { identifier } }),
     ]);

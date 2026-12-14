@@ -1,7 +1,7 @@
 ﻿import { format } from "date-fns";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
-import { buildRatingToken } from "@/lib/client/ratings";
+import { ratingTokenMatches } from "@/lib/client/ratings";
 import { RatingPage } from "@/components/public/rating-page";
 
 export default async function PublicRatingPage({
@@ -27,18 +27,19 @@ export default async function PublicRatingPage({
   }
 
   const token = typeof searchParams?.token === "string" ? searchParams.token.trim() : "";
-  const valid = token.length > 0 && token === buildRatingToken(job.id, job.property.clientId);
+  const valid = token.length > 0 && ratingTokenMatches(job.id, job.property.clientId, token);
 
   return (
     <RatingPage
       jobId={job.id}
       token={token}
       valid={valid}
-      propertyName={job.property.name}
-      serviceLabel={job.jobType.replace(/_/g, " ")}
-      scheduledDateLabel={format(new Date(job.scheduledDate), "dd MMM yyyy")}
-      initialScore={job.satisfactionRating?.score ?? null}
-      initialComment={job.satisfactionRating?.comment ?? ""}
+      // Without a valid link, nothing about the job is sent to the browser.
+      propertyName={valid ? job.property.name : ""}
+      serviceLabel={valid ? job.jobType.replace(/_/g, " ") : ""}
+      scheduledDateLabel={valid ? format(new Date(job.scheduledDate), "dd MMM yyyy") : ""}
+      initialScore={valid ? job.satisfactionRating?.score ?? null : null}
+      initialComment={valid ? job.satisfactionRating?.comment ?? "" : ""}
     />
   );
 }

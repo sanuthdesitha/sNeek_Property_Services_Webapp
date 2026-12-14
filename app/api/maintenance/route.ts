@@ -1,3 +1,5 @@
+import { findForeignUploadKeys } from "@/lib/uploads/ownership-server";
+import { FOREIGN_UPLOAD_CODE, FOREIGN_UPLOAD_MESSAGE } from "@/lib/uploads/ownership";
 import { NextRequest, NextResponse } from "next/server";
 import {
   MaintenanceAction,
@@ -82,6 +84,18 @@ export async function POST(req: NextRequest) {
         },
         { status },
       );
+    }
+
+    // Only files this person uploaded (or a co-worker on the job, or the
+    // office) may be attached. A stored key is later turned into a download
+    // link, so any other key would hand out someone else's file.
+    const foreignPhotos = await findForeignUploadKeys({
+      keys: body.photoKeys ?? [],
+      callerId: session.user.id,
+      jobId: body.jobId ?? undefined,
+    });
+    if (foreignPhotos.length > 0) {
+      return NextResponse.json({ error: FOREIGN_UPLOAD_MESSAGE, code: FOREIGN_UPLOAD_CODE }, { status: 403 });
     }
 
     // Clients can never publish an item that hides itself from themselves.

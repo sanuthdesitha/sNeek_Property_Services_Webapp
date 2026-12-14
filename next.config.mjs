@@ -31,6 +31,11 @@ const allowedOrigins = Array.from(
 const nextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   images: {
+    // The image optimizer is switched off. Next.js 14 has published remote
+    // code execution advisories in it (AVIF and SVG handling) that are fixed
+    // only in Next.js 15.5 and later. The app uses plain <img> tags almost
+    // everywhere, so nothing depends on it (security review 2026-12-14).
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "https",

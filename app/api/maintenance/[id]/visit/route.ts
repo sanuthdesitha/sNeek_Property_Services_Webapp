@@ -1,3 +1,5 @@
+import { findForeignUploadKeys } from "@/lib/uploads/ownership-server";
+import { FOREIGN_UPLOAD_CODE, FOREIGN_UPLOAD_MESSAGE } from "@/lib/uploads/ownership";
 import { mobilePendingMarker } from "@/lib/notifications/mobile-outbox-marker";
 import { NextRequest, NextResponse } from "next/server";
 import { Role, MaintenanceOutcome, NotificationChannel, NotificationStatus } from "@prisma/client";
@@ -38,6 +40,16 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const normalizedOutcome = body.outcome ? normalizeOutcomeInput(body.outcome) : null;
     if (body.outcome && !normalizedOutcome) {
       return NextResponse.json({ error: "Choose one of the listed outcomes." }, { status: 400 });
+    }
+    if (body.finishPhotoKeys?.length) {
+      const stored = await db.propertyMaintenanceItem.findUnique({ where: { id: params.id }, select: { finishPhotoKeys: true } });
+      const knownKeys = Array.isArray(stored?.finishPhotoKeys)
+        ? stored.finishPhotoKeys.filter((key: unknown): key is string => typeof key === "string")
+        : [];
+      const foreignPhotos = await findForeignUploadKeys({ keys: body.finishPhotoKeys, callerId: session.user.id, knownKeys });
+      if (foreignPhotos.length > 0) {
+        return NextResponse.json({ error: FOREIGN_UPLOAD_MESSAGE, code: FOREIGN_UPLOAD_CODE }, { status: 403 });
+      }
     }
     const worker = await getWorkerForUser(session.user.id);
 

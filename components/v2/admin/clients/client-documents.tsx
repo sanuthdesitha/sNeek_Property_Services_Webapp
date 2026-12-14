@@ -201,9 +201,13 @@ export default function ClientDocuments({ clientId }: { clientId: string }) {
                     ))}
                   </div>
                 ) : null}
-                <div
-                  className="max-h-64 overflow-auto rounded-[var(--e-radius-sm)] bg-[hsl(var(--e-surface))] p-3 text-[0.85rem] [&_a]:text-[hsl(var(--e-gold))]"
-                  dangerouslySetInnerHTML={{ __html: preview.html }}
+                {/* Rendered in a sandbox: no scripts, separate origin. The email body
+                    can carry names typed by people outside the office. */}
+                <iframe
+                  title="Email preview"
+                  sandbox=""
+                  srcDoc={preview.html}
+                  className="h-64 w-full rounded-[var(--e-radius-sm)] border border-[hsl(var(--e-border))] bg-white"
                 />
               </div>
             ) : null}

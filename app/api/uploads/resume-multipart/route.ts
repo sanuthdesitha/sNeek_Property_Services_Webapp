@@ -1,3 +1,4 @@
+import { uploadFolderAllowedForRole } from "@/lib/uploads/ownership";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth/session";
@@ -23,8 +24,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     // The folder part obeys the same rules as a new upload's folder.
-    if (sanitizeUploadFolder(segments.slice(0, -2).join("/")) === null) {
+    const folder = segments.slice(0, -2).join("/");
+    if (sanitizeUploadFolder(folder) === null) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    // Office-only folders stay office-only here too, as they are for a new upload.
+    if (!uploadFolderAllowedForRole(folder, session.user.role)) {
+      return NextResponse.json({ error: "Your account cannot upload to that folder." }, { status: 403 });
     }
     const count = Math.ceil(data.size / data.partSize);
     if (count > 10_000 || !isAllowedUploadContentType(data.contentType, data.key)) {
