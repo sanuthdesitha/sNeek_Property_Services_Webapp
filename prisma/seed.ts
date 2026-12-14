@@ -13,9 +13,17 @@ import { DEFAULT_PUBLIC_SUBSCRIPTION_PLANS } from "../lib/marketing/default-subs
 import { MARKETING_JOB_TYPES } from "../lib/marketing/job-types";
 import { DEFAULT_SETTINGS } from "../lib/settings";
 import { seedBlogPosts } from "./seed-blog";
+import { decideDemoSeed } from "./seed-guard";
 
 const db = new PrismaClient();
 const includeDemo = process.env.SEED_INCLUDE_DEMO === "1";
+if (includeDemo) {
+  const decision = decideDemoSeed(process.env);
+  if (!decision.allowed) {
+    console.error(`Demo seed refused: ${decision.reason} Set SEED_DEMO_I_UNDERSTAND=1 only on a throwaway database.`);
+    process.exit(1);
+  }
+}
 const MARKETING_CAMPAIGNS_KEY = "marketing_discount_campaigns_v1";
 const MARKETING_PLANS_KEY = "marketing_subscription_plans_v1";
 

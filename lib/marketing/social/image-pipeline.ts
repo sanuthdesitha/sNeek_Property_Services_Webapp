@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import sharp from "sharp";
+import sharp, { type OutputInfo, type Sharp } from "sharp";
 import { evidenceStampBandHeight } from "@/lib/ai/provider/stamp-mask";
 import { ratioValue, type SocialRatio, type SplitLayout } from "./networks";
 import { MIN_SHORT_SIDE, type PhotoMeasurements } from "./scoring-rules";
@@ -34,7 +34,7 @@ export type CleanRegion = { left: number; top: number; width: number; height: nu
 
 /** The upright photo and the region left once the stamp band and the top strip are cut. */
 async function uprightWithRegion(bytes: Buffer): Promise<{ upright: Buffer; width: number; height: number; region: CleanRegion }> {
-  let upright: { data: Buffer; info: sharp.OutputInfo };
+  let upright: { data: Buffer; info: OutputInfo };
   try {
     upright = await sharp(bytes, INPUT).rotate().toBuffer({ resolveWithObject: true });
   } catch {
@@ -108,7 +108,7 @@ function cropSize(width: number, height: number, ratio: number): { width: number
   return { width, height: Math.round(width / ratio) };
 }
 
-async function encodeClean(pipeline: sharp.Sharp): Promise<Buffer> {
+async function encodeClean(pipeline: Sharp): Promise<Buffer> {
   let output = await pipeline.toColorspace("srgb").jpeg({ quality: 88, mozjpeg: true }).toBuffer();
   if (output.length > MAX_JPEG_BYTES) {
     output = await sharp(output, INPUT).jpeg({ quality: 78, mozjpeg: true }).toBuffer();
@@ -133,7 +133,7 @@ function finished(bytes: Buffer, width: number, height: number): Derivative {
 }
 
 /** A cropped copy of the clean region, shaped `ratio`, at most 1080 px wide (never enlarged). */
-async function shapedCrop(bytes: Buffer, ratio: number, maxWidth = OUTPUT_WIDTH): Promise<{ pipeline: sharp.Sharp; width: number; height: number }> {
+async function shapedCrop(bytes: Buffer, ratio: number, maxWidth = OUTPUT_WIDTH): Promise<{ pipeline: Sharp; width: number; height: number }> {
   const { upright, region } = await uprightWithRegion(bytes);
   if (Math.min(region.width, region.height) < MIN_SHORT_SIDE / 2) {
     throw new SocialImageError("TOO_SMALL", "Too short once the stamp is removed.");
