@@ -1,4 +1,5 @@
 import { resolveRouteRole } from "@/lib/auth/route-role";
+import { reportHtmlHeaders } from "@/lib/security/report-html-headers";
 import { NextRequest, NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -85,9 +86,7 @@ export async function GET(
     }
 
     if (report.htmlContent) {
-      return new NextResponse(report.htmlContent, {
-        headers: { "Content-Type": "text/html" },
-      });
+      return new NextResponse(report.htmlContent, { headers: reportHtmlHeaders() });
     }
     return NextResponse.json({ error: "Report not yet available" }, { status: 404 });
   } catch (err: any) {

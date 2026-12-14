@@ -57,6 +57,7 @@ type SignerClass = ReturnType<SignerHost["getSignerClass"]>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SignerConstructor = new (...args: any[]) => { isSignableHeader(key: string): boolean };
 type SignerHost = { getSignerClass: () => SignerConstructor };
+type PresignableRequest = { presign: (expires: number, callback: (error: Error | null, url: string) => void) => void };
 
 /**
  * A presigned URL whose signature covers the `Content-Length` header, so the
@@ -89,12 +90,14 @@ export function presignWithContentLength(
     }
   }
   const request = signingClient.makeRequest(operation, params);
-  request.on("afterBuild", (built) => {
-    built.httpRequest.headers["Content-Length"] = String(contentLength);
+  request.on("afterBuild", () => {
+    request.httpRequest.headers["Content-Length"] = String(contentLength);
     host.getSignerClass = () => ContentLengthSigner;
   });
+  // `presign` exists on every aws-sdk v2 request but is missing from its typings.
+  const presignable = request as unknown as PresignableRequest;
   return new Promise((resolve, reject) => {
-    request.presign(expiresSeconds, (error: Error | null, url: string) => {
+    presignable.presign(expiresSeconds, (error, url) => {
       if (error) reject(error);
       else resolve(url);
     });

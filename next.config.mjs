@@ -1,5 +1,6 @@
 import withPWAInit from "@ducanh2912/next-pwa";
 import retainedCacheRules from "./lib/auth/retained-cache-rules.cjs";
+import apiCacheRules from "./lib/pwa/api-cache-rules.cjs";
 
 function normalizeAllowedOrigin(value) {
   if (!value || typeof value !== "string") return null;
@@ -116,19 +117,10 @@ const withPWA = withPWAInit({
         handler: "NetworkOnly",
         method: "GET",
       },
-      {
-        urlPattern: /^\/api\/cleaner\/jobs/i,
-        handler: "NetworkFirst",
-        method: "GET",
-        options: {
-          cacheName: "cleaner-jobs-cache",
-          expiration: {
-            maxEntries: 32,
-            maxAgeSeconds: 60 * 60,
-          },
-          networkTimeoutSeconds: 5,
-        },
-      },
+      // Every same-origin `/api/*` GET is network-only (security review
+      // 2026-12-14). This replaces the hour-long "cleaner-jobs-cache" and
+      // next-pwa's default day-long "apis" cache.
+      ...apiCacheRules,
     ],
   },
 });

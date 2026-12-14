@@ -68,3 +68,29 @@ export function videoCeilingMessage(ceilingBytes: number): string {
   const amount = megabytes >= 1024 ? `${(megabytes / 1024).toFixed(megabytes % 1024 === 0 ? 0 : 1)} GB` : `${megabytes} MB`;
   return `This video is larger than the ${amount} limit set for this business. Record a shorter video or ask the office to raise the limit.`;
 }
+
+/**
+ * Photos and documents sent in one request: the direct route's long-standing
+ * 20 MB limit (larger photos and PDFs from the upload drop zone go in parts).
+ */
+export const SINGLE_UPLOAD_MAX_PHOTO_OR_DOCUMENT_BYTES = 20 * MIB;
+/** Storage maximum for one single-request (PUT) upload. */
+export const SINGLE_UPLOAD_MAX_STORAGE_BYTES = 5 * 1024 * MIB;
+
+export type UploadSizeKind = "image" | "video" | "file";
+
+/**
+ * Largest file `/api/uploads/presign` signs a single PUT for (security review
+ * 2026-12-14). Photos and documents keep the direct route's 20 MB; a video
+ * keeps "any size" up to storage's single-PUT maximum (5 GiB) or the owner's
+ * `VIDEO_MAX_UPLOAD_MB`, whichever is lower. Larger videos go in parts.
+ */
+export function singleUploadLimitBytes(kind: UploadSizeKind, ceiling = videoUploadCeilingBytes()): number {
+  if (kind !== "video") return SINGLE_UPLOAD_MAX_PHOTO_OR_DOCUMENT_BYTES;
+  return ceiling === null ? SINGLE_UPLOAD_MAX_STORAGE_BYTES : Math.min(ceiling, SINGLE_UPLOAD_MAX_STORAGE_BYTES);
+}
+
+/** Bytes of part `partNumber` (1-based) of a `size`-byte file split into `partSize` parts. */
+export function multipartPartBytes(size: number, partSize: number, partNumber: number): number {
+  return Math.min(partSize, size - (partNumber - 1) * partSize);
+}

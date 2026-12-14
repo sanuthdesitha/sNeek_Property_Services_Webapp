@@ -233,8 +233,10 @@ export function EstateEmailDesigner({
           Live preview
         </p>
         <div className="rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface-sunken))] p-2">
+          {/* sandbox="": no scripts, opaque origin. The preview carries text people typed (security review 2026-12-14). */}
           <iframe
             title="Email preview"
+            sandbox=""
             srcDoc={previewHtml}
             className="h-[460px] w-full rounded-[var(--e-radius)] border-0 bg-white"
           />

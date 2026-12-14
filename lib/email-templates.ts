@@ -463,7 +463,7 @@ function alertBox(message: string, variant: "warning" | "success" | "info" = "in
 export function getDefaultEmailTemplates(): AppEmailTemplates {
   return {
     signupOtp: {
-      subject: "Verify your {companyName} account — {code}",
+      subject: "Verify your {companyName} account",
       html: `<h2 style="margin:0 0 14px;font-family:Georgia,'Times New Roman',Times,serif;font-size:26px;font-weight:600;color:#23211c;letter-spacing:0.01em;line-height:1.25;">Verify your email address</h2>
 <p style="margin:0 0 16px;color:#3f3b33;">Use the one-time code below to complete your account verification. Do not share this code with anyone.</p>
 <div style="margin:24px 0;text-align:center;padding:26px;background:#faf7f0;border:1px solid #e7e0d2;border-radius:14px;">
@@ -907,6 +907,9 @@ export function isCustomizedEmailTemplate(key: AppEmailTemplateKey, template: Em
  */
 const HTML_FRAGMENT_VARIABLES = new Set(['summaryHtml', 'inventoryHtml']);
 
+/** Values never placed in a subject line. */
+const SUBJECT_EXCLUDED_VARIABLES: ReadonlySet<string> = new Set(["code", "tempPassword", "resetUrl", "inviteUrl", "token"]);
+
 const CREDENTIAL_VARIABLES: Array<{ name: string; label: string }> = [
   { name: "tempPassword", label: "Temporary password" },
 ];
@@ -955,13 +958,20 @@ export function renderEmailTemplate(
   // where &amp; would show literally.
   const replaceVariables = (value: string, escapeValues: boolean) =>
     value.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, name: string) => {
+      // A subject is shown in notifications and lock screens and kept in logs:
+      // codes and temporary passwords stay in the body only (security review
+      // 2026-12-14), even when an older saved subject still names them.
+      if (!escapeValues && SUBJECT_EXCLUDED_VARIABLES.has(name)) return "";
       const resolved = mergedVariables[name] ?? "";
       if (!escapeValues) return resolved;
       // Pre-built markup passes through; everything else is data.
       return HTML_FRAGMENT_VARIABLES.has(name) ? resolved : escapeHtml(resolved);
     });
 
-  const subject = replaceVariables(template.subject, false);
+  const subjectNamesExcluded = Array.from(SUBJECT_EXCLUDED_VARIABLES).some((name) => template.subject.includes("{" + name + "}"));
+  const subject = subjectNamesExcluded
+    ? replaceVariables(template.subject, false).replace(/\s+[—–-]\s*$/, "").trim()
+    : replaceVariables(template.subject, false);
   let innerHtml = replaceVariables(template.html, true);
 
   // Fail safe: a credential the caller passed that the template never renders.

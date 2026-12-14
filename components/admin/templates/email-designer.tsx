@@ -129,7 +129,8 @@ export function EmailDesigner({
 
       {/* Live preview */}
       <div className="rounded-xl border bg-muted/30 p-2">
-        <iframe title="Email preview" srcDoc={previewHtml} className="h-[520px] w-full rounded-lg border-0 bg-white" />
+        {/* sandbox="": no scripts, opaque origin. The preview carries text people typed (security review 2026-12-14). */}
+        <iframe title="Email preview" sandbox="" srcDoc={previewHtml} className="h-[520px] w-full rounded-lg border-0 bg-white" />
       </div>
 
       {/* Inspector */}
