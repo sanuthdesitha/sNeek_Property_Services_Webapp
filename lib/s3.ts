@@ -1,5 +1,5 @@
 import S3 from "aws-sdk/clients/s3";
-import { db } from "@/lib/db";
+import { readIntegrationStrings } from "@/lib/integrations/credentials-store";
 
 // Env-built client kept for backward compatibility with modules that import the
 // raw `s3` client directly (reports, multipart upload routes, etc.).
@@ -29,8 +29,7 @@ export async function resolveS3(): Promise<ResolvedS3> {
 
   let creds: Record<string, string> = {};
   try {
-    const row = await db.appSetting.findUnique({ where: { key: "integrationCredentials" } });
-    creds = (row?.value as Record<string, string> | null) ?? {};
+    creds = await readIntegrationStrings();
   } catch {
     creds = {};
   }

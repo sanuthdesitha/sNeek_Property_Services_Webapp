@@ -1,6 +1,4 @@
-import { db } from "@/lib/db";
-
-const CREDENTIAL_KEY = "integrationCredentials";
+import { readIntegrationCredentials } from "@/lib/integrations/credentials-store";
 
 let _cache: { key: string; at: number } | null = null;
 const TTL_MS = 60_000;
@@ -26,9 +24,8 @@ export async function getServerMapsKey(): Promise<string> {
 
   let stored = "";
   try {
-    const row = await db.appSetting.findUnique({ where: { key: CREDENTIAL_KEY } });
-    const value = (row?.value ?? null) as { googleMapsApiKey?: unknown } | null;
-    if (value && typeof value.googleMapsApiKey === "string") {
+    const value = await readIntegrationCredentials();
+    if (typeof value.googleMapsApiKey === "string") {
       stored = value.googleMapsApiKey.trim();
     }
   } catch {
