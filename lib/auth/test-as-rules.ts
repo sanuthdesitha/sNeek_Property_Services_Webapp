@@ -202,6 +202,7 @@ export const TEST_AS_RULES: readonly TestAsRule[] = [
  * scan in the test knows them.
  */
 export const TEST_AS_ATTRIBUTION_ONLY: readonly string[] = [
+  "app/api/maintenance/workers/route.ts",
   "app/api/cleaner/jobs/[id]/evidence/route.ts",
   "app/api/notifications/stream/route.ts",
   "app/api/admin/jobs/[id]/evidence-review/route.ts",

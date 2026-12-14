@@ -22,6 +22,12 @@ vi.mock("@/lib/settings", async (importOriginal) => {
   return { ...actual, getAppSettings: async () => ({ ...(await actual.getAppSettings()), timezone: "Australia/Sydney" }) };
 });
 
+// The feed host is a test name with no DNS record and fetch is stubbed; the public-host rule
+// (security review 2026-12-14) has its own tests, so only the address check is replaced here.
+vi.mock("@/lib/security/ssrf", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/security/ssrf")>()),
+  assertSafePublicUrl: vi.fn(async (address: string) => new URL(address)),
+}));
 import { syncPropertyIcal } from "@/lib/ical/sync";
 import { createLostFoundItem } from "@/lib/lost-found/create";
 import { applyLostFoundChange, applyGuestSubmission, LostFoundRuleError } from "@/lib/lost-found/mutations";

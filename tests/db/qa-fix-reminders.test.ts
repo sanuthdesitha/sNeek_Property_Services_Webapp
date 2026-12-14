@@ -8,7 +8,7 @@
  * more than the pipeline took.
  */
 import { randomUUID } from "node:crypto";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Prisma } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({ client: null as unknown as PrismaClient }));
@@ -31,6 +31,7 @@ const id = (name: string) => `${tag}-${name}`;
 const USERS = ["admin", "ops", "cleaner", "other", "inspector"].map(id);
 const HOUR = 3_600_000;
 const OPS_KEY = "ops_feature_permissions_v1";
+let savedOpsPolicy: Prisma.JsonValue | undefined;
 const NOW = new Date("2026-11-28T12:00:00Z");
 const ON_SINCE = new Date(NOW.getTime() - 72 * HOUR);
 
@@ -74,6 +75,7 @@ describe.skipIf(!url)("QA fix reminders (PostgreSQL)", () => {
     if (parsed.hostname !== "127.0.0.1" || parsed.port !== "55439") throw new Error("Dedicated loopback fixture database required");
     m.client = new PrismaClient({ datasources: { db: { url } } });
     await m.client.$connect();
+    savedOpsPolicy = (await m.client.appSetting.findUnique({ where: { key: OPS_KEY } }))?.value;
   });
 
   beforeEach(async () => {
@@ -87,6 +89,10 @@ describe.skipIf(!url)("QA fix reminders (PostgreSQL)", () => {
       ],
     });
     await m.client.client.create({ data: { id: id("client"), name: `${tag} client` } });
+    // Since 2026-12-14 an operations manager with no pack assignment has no access, so the
+    // office reminder (QA_ISSUE_OFFICE, quality feature) reaches the manager only through an explicit pack.
+    const opsPolicy = { revision: 1, presets: [], assignments: { [id("ops")]: { presetId: "existing", overrides: { quality: "manage" } } } };
+    await m.client.appSetting.upsert({ where: { key: OPS_KEY }, create: { key: OPS_KEY, value: opsPolicy }, update: { value: opsPolicy } });
     await m.client.property.create({ data: { id: id("property"), clientId: id("client"), name: `${tag} Unit 4`, address: "1 Fixture Street", suburb: "Sydney" } });
     await m.client.job.create({
       data: { id: id("job"), jobNumber: id("job"), propertyId: id("property"), jobType: "AIRBNB_TURNOVER", status: "COMPLETED", scheduledDate: new Date("2026-11-25T00:00:00Z") },
@@ -107,7 +113,13 @@ describe.skipIf(!url)("QA fix reminders (PostgreSQL)", () => {
     await setPilot(null);
   });
 
-  afterAll(async () => m.client?.$disconnect());
+  afterAll(async () => {
+    if (!m.client) return;
+    if (savedOpsPolicy !== undefined) {
+      await m.client.appSetting.upsert({ where: { key: OPS_KEY }, create: { key: OPS_KEY, value: savedOpsPolicy as Prisma.InputJsonValue }, update: { value: savedOpsPolicy as Prisma.InputJsonValue } });
+    }
+    await m.client.$disconnect();
+  });
 
   it("pilot off (nothing saved, or Off): nothing is claimed or queued", async () => {
     await issue("a", 40);

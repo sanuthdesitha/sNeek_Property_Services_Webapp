@@ -54,7 +54,8 @@ describe.skipIf(!url)("access and permissions persistence", () => {
     expect(row.ipAddress).toBe("127.0.0.1");
     const history = await accessHistory();
     expect(history.filter((entry) => entry.subjectId === manager).map((entry) => entry.text)).toEqual(
-      expect.arrayContaining(["Started from Assistant: bookings (was Existing ops access)", "Jobs and assignments: Manage → Full", "Switched off: Cancel jobs"]),
+      // Since 2026-12-14 an unassigned manager starts from "No access" (every area Off), not Manage.
+      expect.arrayContaining(["Started from Assistant: bookings (was No access (not set up))", "Jobs and assignments: Off → Full", "Switched off: Cancel jobs"]),
     );
   });
 

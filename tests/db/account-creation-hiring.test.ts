@@ -48,6 +48,7 @@ vi.mock("@/lib/workforce/service", () => ({
 }));
 
 import { createAccountWithInvitation, AccountCreateError } from "@/lib/accounts/create-account";
+import { invitationLinkToken } from "@/lib/auth/invitations";
 import type { ResolvedAccountCreator } from "@/lib/accounts/account-creator";
 import { hireApplicant, HiringError, loadHirePreview, moveApplicationStage } from "@/lib/hiring/hire";
 import { createClientWithLogin, findSimilarClients } from "@/lib/clients/create-client";
@@ -122,12 +123,16 @@ describe.skipIf(!url)("account creation, hiring and add client (database)", () =
     expect(outcome.sms.state).toBe("NOT_REQUESTED");
     expect(m.sms).toHaveLength(0);
     expect(m.emails).toHaveLength(1);
-    expect(m.emails[0].html).toContain(`https://app.example.invalid/accept-invite/${user.invitation!.token}`);
+    // The database keeps only `inv1:<id>`; the emailed link carries `<id>.<signature>`.
+    const linkToken = invitationLinkToken(user.invitation!.token);
+    expect(linkToken).not.toBe(user.invitation!.token);
+    expect(m.emails[0].html).toContain(`https://app.example.invalid/accept-invite/${linkToken}`);
     expect(m.emails[0].html.toLowerCase()).not.toContain("temporary password");
     noSecrets(outcome);
     const audit = await m.client.auditLog.findFirstOrThrow({ where: { action: "CREATE_USER", entityId: user.id } });
     expect(audit.userId).toBe(ids.admin);
     expect(JSON.stringify(audit.after)).not.toContain(user.invitation!.token);
+    expect(JSON.stringify(audit.after)).not.toContain(linkToken);
   });
 
   it("a double submit with the same key creates one account and sends one email", async () => {
