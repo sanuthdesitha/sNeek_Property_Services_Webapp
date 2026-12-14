@@ -46,12 +46,14 @@ describe.each(NEW_TOURS)("$key", (expected) => {
     }
   });
 
-  it("keeps every step to 25 words or fewer, with a short title, at version 1", () => {
-    expect(tour.version).toBe(1);
+  it("keeps every step to 25 words or fewer, with a short title, and a valid version", () => {
+    // qa.today and qa.inspection are at version 2 (assigned-only QA, 2026-12-14).
+    expect(tour.version).toBeGreaterThanOrEqual(1);
     for (const step of tour.steps) {
       expect(countWords(step.body), step.id).toBeLessThanOrEqual(25);
       expect(countWords(step.title), step.id).toBeLessThanOrEqual(5);
-      expect(step.since).toBe(1);
+      expect(step.since ?? 1).toBeGreaterThanOrEqual(1);
+      expect(step.since ?? 1).toBeLessThanOrEqual(tour.version);
       expect(step.practice).toBeFalsy();
     }
   });
