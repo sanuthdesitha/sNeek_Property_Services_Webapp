@@ -2,13 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
 import { getPayRunById } from "@/lib/phase4/payruns";
+import { spreadsheetCell } from "@/lib/utils/csv-cell";
 
 function escapeCsv(value: string | number) {
-  const raw = String(value ?? "");
-  if (/[",\n]/.test(raw)) {
-    return `"${raw.replace(/"/g, '""')}"`;
-  }
-  return raw;
+  return spreadsheetCell(value);
 }
 
 export async function GET(

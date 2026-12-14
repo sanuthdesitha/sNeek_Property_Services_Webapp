@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
+import { maskPayrollIdentity } from "@/lib/accounts/bank-mask";
 import { db } from "@/lib/db";
 import { getUserExtendedProfile, upsertUserExtendedProfile } from "@/lib/accounts/user-details";
 import { verifySensitiveAction, isSensitiveRefusal } from "@/lib/security/admin-verification";
@@ -204,14 +205,15 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
         _count: {
           select: {
             // Real operational / financial history that must be preserved —
-            // these block a hard delete (disable the account instead). Audit
-            // logs are intentionally NOT here: they're the actor trail of an
-            // admin/ops account and shouldn't keep a mistaken account undeletable.
+            // these block a hard delete (disable the account instead). Since
+            // 2026-12-14 (security review) the account's own audit trail also
+            // blocks it: deleting the account used to delete that trail.
             jobAssignments: true,
             timeLogs: true,
             formSubmissions: true,
             payAdjustmentRequests: true,
             payAdjustmentReviews: true,
+            auditLogs: true,
           },
         },
       },
@@ -227,6 +229,17 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       existing._count.payAdjustmentRequests +
       existing._count.payAdjustmentReviews;
 
+    if (existing._count.auditLogs > 0) {
+      return NextResponse.json(
+        {
+          error:
+            "This account has activity history. Disable it instead — disabling logs it out and stops all notifications immediately, and the history is kept.",
+          code: "ACCOUNT_HAS_HISTORY",
+        },
+        { status: 409 }
+      );
+    }
+
     if (protectedCount > 0) {
       return NextResponse.json(
         {
@@ -239,9 +252,8 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
 
     await db.$transaction(async (tx) => {
       // Clean up the account's personal/owned records that hold a required FK
-      // back to the user, then delete the user. Audit logs the user authored are
-      // removed here so an erroneously-created account can be fully deleted.
-      await tx.auditLog.deleteMany({ where: { userId: params.id } });
+      // back to the user, then delete the user. An account with audit rows is
+      // refused above, so no history is removed here.
       await tx.notification.deleteMany({ where: { userId: params.id } });
       await tx.userNotificationPreference.deleteMany({ where: { userId: params.id } });
       await tx.pushSubscription.deleteMany({ where: { userId: params.id } });
@@ -298,7 +310,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     const raw = await loadPersonProfile(params.id);
     if (!raw) return NextResponse.json({ error: "User not found." }, { status: 404 });
     const viewer = await resolveAccountsViewer(session.user);
-    return NextResponse.json({ profile: toPersonProfile(raw), capabilities: personCapabilities(viewer) });
+    const profile = toPersonProfile(raw);
+    // Full bank account numbers go to administrators only (security review 2026-12-14).
+    const shown = viewer.isAdmin ? profile : { ...profile, payroll: maskPayrollIdentity(profile.payroll) };
+    return NextResponse.json({ profile: shown, capabilities: personCapabilities(viewer) });
   } catch (err: any) {
     const status = err?.message === "UNAUTHORIZED" ? 401 : err?.message === "FORBIDDEN" ? 403 : 500;
     return NextResponse.json({ error: status === 500 ? "Could not load this account." : err.message }, { status });

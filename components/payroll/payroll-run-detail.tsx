@@ -109,14 +109,34 @@ export function PayrollRunDetail({ runId }: { runId: string }) {
     }
   }
 
-  async function changePayoutStatus(payoutId: string, payoutStatus: string) {
-    const res = await fetch(`/api/admin/payroll/runs/${runId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ payoutId, payoutStatus, expectedPayoutStatus: run?.payouts.find((payout) => payout.id === payoutId)?.status }),
-    });
-    if (res.ok) setRun(await res.json());
-    else alert((await res.json().catch(() => ({}))).error || "Failed to update payout");
+  // Since 2026-12-14 (security review) a payout's status is confirmed with the
+  // person's own PIN, verified by the PATCH route.
+  const [pendingPayout, setPendingPayout] = useState<{ payoutId: string; payoutStatus: string } | null>(null);
+  const [payoutSaving, setPayoutSaving] = useState(false);
+
+  async function changePayoutStatus(payoutId: string, payoutStatus: string, credentials?: SensitiveCredentialsInput) {
+    setPayoutSaving(true);
+    try {
+      const res = await fetch(`/api/admin/payroll/runs/${runId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          payoutId,
+          payoutStatus,
+          expectedPayoutStatus: run?.payouts.find((payout) => payout.id === payoutId)?.status,
+          security: credentials ?? {},
+        }),
+      });
+      if (res.ok) {
+        setRun(await res.json());
+        setPendingPayout(null);
+      } else {
+        const error = (await res.json().catch(() => ({}))).error;
+        alert(error ? sensitiveVerificationText(error) : "Failed to update payout");
+      }
+    } finally {
+      setPayoutSaving(false);
+    }
   }
 
   const RUN_STATUSES = ["DRAFT", "CONFIRMED", "PROCESSING", "COMPLETED", "FAILED", "VOID"];
@@ -310,6 +330,19 @@ export function PayrollRunDetail({ runId }: { runId: string }) {
         reasonChoices={REASON_CHOICES.payrollRunStatus}
         onConfirm={(credentials, reason) => (pendingStatus ? changeRunStatus(pendingStatus, credentials, reason) : undefined)}
       />
+      <TwoStepConfirmDialog
+        open={pendingPayout !== null}
+        onOpenChange={(open) => !payoutSaving && !open && setPendingPayout(null)}
+        title={`Set this payout to ${pendingPayout?.payoutStatus ?? ""}?`}
+        description="For a payment made or corrected outside this page. The change is written to the run's history."
+        confirmLabel="Change payout status"
+        cancelLabel="Cancel"
+        loading={payoutSaving}
+        requireSecurityVerification
+        onConfirm={(credentials) =>
+          pendingPayout ? changePayoutStatus(pendingPayout.payoutId, pendingPayout.payoutStatus, credentials) : undefined
+        }
+      />
 
       {/* Payouts */}
       <Card>
@@ -331,7 +364,9 @@ export function PayrollRunDetail({ runId }: { runId: string }) {
                     </Badge>
                     <select
                       value={payout.status}
-                      onChange={(e) => changePayoutStatus(payout.id, e.target.value)}
+                      onChange={(e) => {
+                        if (e.target.value !== payout.status) setPendingPayout({ payoutId: payout.id, payoutStatus: e.target.value });
+                      }}
                       className="h-6 rounded border border-input bg-background px-1 text-[11px]"
                       title="Mark this payout paid / pending / etc."
                     >

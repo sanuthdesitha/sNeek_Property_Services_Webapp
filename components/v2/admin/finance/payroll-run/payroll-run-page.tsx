@@ -167,7 +167,7 @@ function AbaCard({ run }: { run: PayrollRunView }) {
         {missingBank.length ? ` ${missingBank.map((payout) => payout.cleanerName || payout.cleanerEmail).join(", ")} ${missingBank.length === 1 ? "is" : "are"} left out of it until bank details are added.` : ""}
       </p>
       <p className={SMALL}><b>Administrators</b>: everything on this page. <b>Operations managers</b>: confirm, download the ABA file, payslips and single payout status; sending payouts and changing the run&apos;s status are for administrators.</p>
-      <p className={SMALL}><b>Testing as someone</b>: Process and Set status manually ask for your own PIN, so they are refused while testing as another account.</p>
+      <p className={SMALL}><b>Your own PIN</b>: Process, Set status manually and changing one payout&apos;s status ask for it, so they are refused while testing as another account.</p>
     </RailCard>
   );
 }

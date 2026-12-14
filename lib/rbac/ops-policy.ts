@@ -129,12 +129,17 @@ export function findPreset(policy: OpsPolicy, presetId: string): OpsPresetView |
 }
 
 /**
- * The stored level per area, including "full". An unassigned manager keeps the
- * backwards-compatible default: every area at Manage.
+ * The preset an operations manager with no assignment is treated as. Since
+ * 2026-12-14 (owner decision, security review) that is "No access": a manager
+ * opens only the areas an administrator has set. It used to be every area at
+ * Manage.
  */
+export const UNASSIGNED_PRESET_ID = "restricted";
+
+/** The stored level per area, including "full". An unassigned manager has every area off. */
 export function resolveAccessLevels(policy: OpsPolicy, userId: string): AccessLevels {
   const assignment = policy.assignments[userId];
-  if (!assignment) return allOpsLevels("manage");
+  if (!assignment) return allOpsLevels("off");
   const preset = findPreset(policy, assignment.presetId);
   return { ...allOpsLevels("off"), ...preset?.levels, ...assignment.overrides };
 }

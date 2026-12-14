@@ -108,16 +108,16 @@ describe("pay run page", () => {
     await waitFor(() => expect(nav.refresh).toHaveBeenCalled());
   });
 
-  it("marks one payout paid as tier A with the status it saw", async () => {
+  it("marks one payout paid with the own PIN and the status it saw (security review 2026-12-14)", async () => {
     render(<PayrollRunPage run={payRun()} role="OPS_MANAGER" />);
     fireEvent.click(screen.getByRole("button", { name: "More actions for Maria Santos's payout" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Mark paid…" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Mark Maria's $1,410.00 as paid?");
-    expect(within(dialog).queryByLabelText("Your PIN")).toBeNull();
+    fireEvent.change(await within(dialog).findByLabelText("Your PIN"), { target: { value: "2468" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Mark paid" }));
     await waitFor(() => expect(calls.some((call) => call.init?.method === "PATCH")).toBe(true));
-    expect(JSON.parse(String(calls.find((call) => call.init?.method === "PATCH")?.init?.body))).toEqual({ payoutId: "p1", payoutStatus: "PAID", expectedPayoutStatus: "PENDING" });
+    expect(JSON.parse(String(calls.find((call) => call.init?.method === "PATCH")?.init?.body))).toEqual({ payoutId: "p1", payoutStatus: "PAID", expectedPayoutStatus: "PENDING", security: { pin: "2468" } });
   });
 
   it("greys Process for an operations manager with the reason, and keeps run status for administrators", () => {

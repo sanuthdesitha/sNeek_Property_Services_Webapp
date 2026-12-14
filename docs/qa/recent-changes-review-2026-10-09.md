@@ -3044,3 +3044,17 @@ Migration `20261203120000_video_compression` (additive). SYSTEM.md › A6 "Video
   - Own password change: another browser goes from 200 to 401, the changing browser stays 200, the new password signs in.
   - Client email preview with a hostile client name, Chromium at 390px and 1280px, light and dark: sandboxed frame, name shown as text, script did not run, no sideways overflow, no page errors.
 - **Not checked:** database test suites; role page scans; the public upload against real storage; report signature rendering in a browser; iCal sync against a real feed; real phones; the production deployment. Production must have `NEXTAUTH_SECRET` set, or sign-up codes, two-step sign-in, passkeys and rating links now fail with an error instead of using a built-in value.
+
+## Security fixes batch 1: money and staff data (2026-12-14)
+
+- **Request:** the owner approved fixes for every open finding and decided: password minimum 10; registrations wait for office approval; rating links expire after 30 days; stock counts by cleaners need office approval to apply; QA inspectors limited to assigned jobs; clients see only their own maintenance workers and new ones wait for approval; an unassigned manager has no access (with a breakdown of the packs); payslips, pay rates and lead conversion moved to their matching packs. Batch 1 covers money and staff data; the others follow.
+- **Changes:** see "Security fixes batch 1" in `docs/SYSTEM.md`.
+- **Tests:**
+  - New: `tests/lib/security-review-batch1.test.ts` (9), `tests/api/security-review-batch1-routes.test.ts` (7), helper `tests/helpers/ops-policy-fixtures.ts`.
+  - Changed: 12 route tests now give their manager an explicit "Manage every area" assignment (they tested other rules with an empty policy); `ops-policy`, `role-reference`, `access-evaluator`, `agent-actions`, `job-delete-financial-safety` and `pay-records-pages` updated to the new rules.
+- **Full runs:** `tsc --noEmit` clean; non-DB vitest 1230 files passed, 1 skipped (12,951 tests); production build passed.
+- **Checked on the built app (local, disposable database):**
+  - Pay run page, Mark paid, Chromium at 390px and 1280px, light and dark: the dialog asks for the password (no PIN set), confirm is disabled while empty, a wrong password shows "That password is not right. 3 tries left." and the payout stays Pending; no sideways overflow; no page errors.
+  - API: payout change without a credential 423; with the right password 200, payout Paid, audit rows written. Rate-card price change by an administrator 200 with `UPDATE_RATE_CARD_PRICE`.
+  - An operations manager with no assignment: `/v2/admin/jobs` goes to the access-denied page ("You can't open Jobs yet"); `GET /api/admin/users` 403.
+- **Not checked:** database test suites; the older `/admin/payroll/[id]` screen in a browser; the phase 4 pay run route against a real store; production. **Deploy note:** any operations manager without a pack assignment loses access on deploy until an administrator assigns packs.

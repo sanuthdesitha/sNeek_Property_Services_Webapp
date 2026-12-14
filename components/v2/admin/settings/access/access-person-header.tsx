@@ -4,7 +4,7 @@ import { ESwitch } from "@/components/v2/admin/estate-kit";
 import { EButton } from "@/components/v2/ui/primitives";
 import { isFullAccess } from "@/lib/rbac/access-draft";
 import { personGroup, ROLE_NAMES, type AccessPerson } from "@/lib/rbac/access-screen-types";
-import { listPresets, type OpsPolicy } from "@/lib/rbac/ops-policy";
+import { listPresets, UNASSIGNED_PRESET_ID, type OpsPolicy } from "@/lib/rbac/ops-policy";
 import { AccessBadge } from "./access-badges";
 import { displayName, formatDay, initials } from "./access-labels";
 
@@ -35,7 +35,7 @@ export function AccessPersonHeader({
   onCopy: () => void;
   onFullAccess: (on: boolean) => void;
 }) {
-  const presetId = draft.assignments[person.id]?.presetId ?? "existing";
+  const presetId = draft.assignments[person.id]?.presetId ?? UNASSIGNED_PRESET_ID;
   return (
     <div className="flex flex-col gap-2.5 rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">

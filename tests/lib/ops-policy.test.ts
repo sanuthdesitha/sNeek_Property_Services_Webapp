@@ -4,9 +4,10 @@ import { allOpsLevels, canUseOpsPath, opsRequestFeature } from "@/lib/rbac/ops-c
 import { opsPolicySchema, resolveOpsLevels, isOpsSubject, EMPTY_OPS_POLICY } from "@/lib/rbac/ops-policy";
 
 describe("operations feature policy", () => {
-  it("preserves current ops authority for unassigned managers without granting admin features", () => {
+  it("gives an unassigned manager no access and never admin features (owner decision 2026-12-14)", () => {
     const levels = resolveOpsLevels(EMPTY_OPS_POLICY, "user");
-    expect(canUseOpsPath(levels, "/api/admin/jobs", "POST")).toBe(true);
+    expect(canUseOpsPath(levels, "/api/admin/jobs", "POST")).toBe(false);
+    expect(canUseOpsPath(levels, "/api/admin/jobs", "GET")).toBe(false);
     expect(canUseOpsPath(levels, "/api/admin/ops-permissions", "PUT")).toBe(false);
     expect(canUseOpsPath(levels, "/api/admin/users/user/roles", "PATCH")).toBe(false);
   });

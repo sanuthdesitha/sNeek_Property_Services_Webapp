@@ -17,7 +17,7 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/session", () => ({ requireRole: m.requireRole }));
-vi.mock("@/lib/rbac/ops-access", () => ({ getOpsAccess: m.ops, getOpsPolicy: async () => ({ revision: 0, presets: [], assignments: {} }) }));
+vi.mock("@/lib/rbac/ops-access", () => ({ getOpsAccess: m.ops, getOpsPolicy: async () => (await import("../helpers/ops-policy-fixtures")).managersAtManagePolicy() }));
 vi.mock("@/lib/db", () => {
   const tx = { userInvitation: { updateMany: m.updateMany }, auditLog: { create: m.auditCreate } };
   return { db: { user: { findUnique: m.user }, ...tx, $transaction: async (work: (client: unknown) => unknown) => work(tx) } };

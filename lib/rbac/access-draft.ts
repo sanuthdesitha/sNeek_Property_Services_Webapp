@@ -8,6 +8,7 @@ import { OPS_FEATURE_KEYS, type AccessLevel, type OpsFeature } from "./ops-catal
 import {
   findPreset,
   resolveAccessLevels,
+  UNASSIGNED_PRESET_ID,
   type CapabilityOverrides,
   type OpsAssignment,
   type OpsCustomPreset,
@@ -15,7 +16,7 @@ import {
 } from "./ops-policy";
 
 function assignmentOf(policy: OpsPolicy, userId: string): OpsAssignment {
-  return policy.assignments[userId] ?? { presetId: "existing", overrides: {} };
+  return policy.assignments[userId] ?? { presetId: UNASSIGNED_PRESET_ID, overrides: {} };
 }
 
 function withAssignment(policy: OpsPolicy, userId: string, assignment: OpsAssignment): OpsPolicy {

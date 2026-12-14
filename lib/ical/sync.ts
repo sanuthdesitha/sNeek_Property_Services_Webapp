@@ -1103,7 +1103,9 @@ async function pruneVanishedReservationJobs(params: {
         await tx.laundryTask.deleteMany({ where: { jobId: job.id } });
         // Detach any older job-linked notifications before deleting the job.
         await tx.notification.deleteMany({ where: { jobId: job.id } });
-        await tx.auditLog.deleteMany({ where: { jobId: job.id } });
+        // The job's history is kept (security review 2026-12-14): its rows are
+        // detached from the job; entity and entityId still name it.
+        await tx.auditLog.updateMany({ where: { jobId: job.id }, data: { jobId: null } });
         await tx.job.delete({ where: { id: job.id } });
         await tx.reservation.delete({ where: { id: reservation.id } });
       });
