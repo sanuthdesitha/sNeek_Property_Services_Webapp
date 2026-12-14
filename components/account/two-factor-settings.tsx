@@ -30,6 +30,7 @@ export function TwoFactorSettings() {
   const [code, setCode] = useState("");
   const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
   const [disablePassword, setDisablePassword] = useState("");
+  const [switchPassword, setSwitchPassword] = useState("");
   const [showDisable, setShowDisable] = useState(false);
 
   useEffect(() => { void load(); }, []);
@@ -66,13 +67,15 @@ export function TwoFactorSettings() {
       const res = await fetch("/api/auth/2fa/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ method, code }),
+        // Changing a method that is already on needs the password (security review 2026-12-14).
+        body: JSON.stringify({ method, code, ...(status?.enabled ? { password: switchPassword } : {}) }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { setError(body.error || "That code didn't work."); return; }
       setBackupCodes(body.backupCodes || []);
       setSetup({ phase: "idle" });
       setCode("");
+      setSwitchPassword("");
       await load();
     } finally { setBusy(false); }
   }
@@ -203,9 +206,16 @@ export function TwoFactorSettings() {
               <Label className="text-sm">Verification code</Label>
               <Input inputMode="numeric" placeholder="123456" value={code} onChange={(e) => setCode(e.target.value)} className="max-w-[200px]" />
             </div>
+            {status?.enabled ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="two-factor-switch-password" className="text-sm">Your password</Label>
+                <Input id="two-factor-switch-password" type="password" autoComplete="current-password" value={switchPassword} onChange={(e) => setSwitchPassword(e.target.value)} className="max-w-[260px]" />
+                <p className="text-xs text-muted-foreground">Changing two-step sign-in needs your password. Your current method works until you confirm.</p>
+              </div>
+            ) : null}
             <div className="flex gap-2">
-              <Button size="sm" onClick={confirmSetup} disabled={busy || !code}>Verify & turn on</Button>
-              <Button variant="ghost" size="sm" onClick={() => { setSetup({ phase: "idle" }); setCode(""); setError(null); }}>Cancel</Button>
+              <Button size="sm" onClick={confirmSetup} disabled={busy || !code || (status?.enabled === true && !switchPassword)}>Verify & turn on</Button>
+              <Button variant="ghost" size="sm" onClick={() => { setSetup({ phase: "idle" }); setCode(""); setSwitchPassword(""); setError(null); }}>Cancel</Button>
             </div>
           </div>
         )}

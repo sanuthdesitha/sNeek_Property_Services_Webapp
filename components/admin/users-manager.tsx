@@ -731,7 +731,7 @@ export function UsersManager({ canManage, embedded = false }: { canManage: boole
                     <div className="space-y-1.5">
                       <Label>Password</Label>
                       <Input type="password" value={form.password} onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))} />
-                      <p className="text-xs text-muted-foreground">At least 8 characters.</p>
+                      <p className="text-xs text-muted-foreground">At least 10 characters.</p>
                     </div>
                   ) : null}
                   <div className="space-y-1.5">

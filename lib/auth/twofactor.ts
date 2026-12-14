@@ -44,6 +44,21 @@ export function totpKeyUri(email: string, totpSecret: string): string {
   return authenticator.keyuri(email, TOTP_ISSUER, totpSecret);
 }
 
+/**
+ * The 30-second time step a code matches, or null. Callers that sign someone
+ * in record the step so the same code cannot be used twice (security review
+ * 2026-12-14, see lib/auth/totp-secrets.ts).
+ */
+export function totpMatchStep(token: string, totpSecret: string, now = Date.now()): number | null {
+  try {
+    const delta = authenticator.checkDelta(token.replace(/\s+/g, ""), totpSecret);
+    if (delta === null || delta === undefined) return null;
+    return Math.floor(now / 30_000) + delta;
+  } catch {
+    return null;
+  }
+}
+
 export function verifyTotp(token: string, totpSecret: string): boolean {
   try {
     return authenticator.verify({ token: token.replace(/\s+/g, ""), secret: totpSecret });

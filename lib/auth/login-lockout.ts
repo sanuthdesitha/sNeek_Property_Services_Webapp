@@ -1,24 +1,33 @@
-import { db } from "@/lib/db";
+import "server-only";
+import { peekSharedRateLimit, resetSharedRateLimit, sharedRateLimit } from "@/lib/security/shared-rate-limit";
 
 /**
- * DB-backed brute-force lockout for password login and 2FA code verification.
+ * Brute-force limits for password sign-in, the two-step first step and the
+ * two-step code (security review 2026-12-14).
  *
- * Mirrors the OTP lockout (lib/auth/otp-state.ts) but in its own key namespace,
- * and stores state in the existing `appSetting` table so it survives serverless
- * restarts (the in-memory rate-limit util does NOT — it's per-instance). No
- * schema change required.
+ * - An attempt is counted BEFORE the password or code is checked, with an
+ *   atomic database counter (RateLimitWindow), so parallel guesses cannot
+ *   all pass a check made before any of them was recorded.
+ * - Two limits apply together. Per account and address: LOGIN_MAX_ATTEMPTS
+ *   in LOGIN_LOCK_MINUTES. Per account from anywhere: ACCOUNT_MAX_ATTEMPTS in
+ *   the same window, so someone guessing from one address cannot lock the
+ *   real owner out from theirs, and guessing from many addresses is still
+ *   capped.
+ * - A successful sign-in clears both counters for that surface.
  *
- * Use a distinct namespace per surface so a password lockout and a 2FA-code
- * lockout for the same account are tracked separately:
- *   loginKey(email)  → password login attempts
- *   twoFaKey(email)  → 2FA code / backup-code attempts
+ * Use a distinct namespace per surface:
+ *   loginKey(email)      → password sign-in
+ *   twoFaBeginKey(email) → the password check in two-step step 1
+ *   twoFaKey(email)      → two-step code / backup code
  */
 
 export const LOGIN_MAX_ATTEMPTS = 8;
+export const ACCOUNT_MAX_ATTEMPTS = 40;
 export const LOGIN_LOCK_MINUTES = 15;
+const WINDOW_MS = LOGIN_LOCK_MINUTES * 60 * 1000;
 
 export function loginKey(email: string) {
-  return `pw:${email.toLowerCase()}`;
+  return `pw:${email.toLowerCase().trim()}`;
 }
 /**
  * The password check in step 1 of two-step sign-in. Counted on its own so one
@@ -30,74 +39,48 @@ export function twoFaBeginKey(email: string) {
 }
 
 export function twoFaKey(email: string) {
-  return `2fa:${email.toLowerCase()}`;
+  return `2fa:${email.toLowerCase().trim()}`;
 }
 
-interface LockoutState {
-  failedAttempts: number;
-  lockedUntil?: string;
+function addressKey(identifier: string, ip: string) {
+  return `login:${identifier}@${ip || "unknown"}`;
+}
+function accountKey(identifier: string) {
+  return `login:${identifier}`;
 }
 
-function fullKey(identifier: string) {
-  return `loginLockout:${identifier}`;
+export type AttemptClaim = { ok: true } | { ok: false; message: string; retryAfterSec: number };
+
+function lockedMessage(retryAfterSec: number): string {
+  const minutes = Math.max(1, Math.ceil(retryAfterSec / 60));
+  return `Too many failed attempts. Try again in ${minutes} minute(s).`;
 }
 
-function sanitize(input: unknown): LockoutState {
-  if (!input || typeof input !== "object") return { failedAttempts: 0 };
-  const row = input as Record<string, unknown>;
-  return {
-    failedAttempts: Number.isFinite(Number(row.failedAttempts)) ? Math.max(0, Number(row.failedAttempts)) : 0,
-    lockedUntil: typeof row.lockedUntil === "string" ? row.lockedUntil : undefined,
-  };
+/**
+ * Count one attempt for this account from this address, before checking it.
+ * Refused once either limit is passed; the caller must then not check the
+ * password or code at all.
+ */
+export async function claimAttempt(identifier: string, ip: string): Promise<AttemptClaim> {
+  const [address, account] = await Promise.all([
+    sharedRateLimit(addressKey(identifier, ip), { limit: LOGIN_MAX_ATTEMPTS, windowMs: WINDOW_MS }),
+    sharedRateLimit(accountKey(identifier), { limit: ACCOUNT_MAX_ATTEMPTS, windowMs: WINDOW_MS }),
+  ]);
+  if (address.ok && account.ok) return { ok: true };
+  const retryAfterSec = Math.max(address.retryAfterSec, account.retryAfterSec);
+  return { ok: false, retryAfterSec, message: lockedMessage(retryAfterSec) };
 }
 
-async function getState(identifier: string): Promise<LockoutState> {
-  const row = await db.appSetting.findUnique({ where: { key: fullKey(identifier) } });
-  return row ? sanitize(row.value) : { failedAttempts: 0 };
+/** Whether a further attempt would be refused, without counting one. */
+export async function isLockedOut(identifier: string, ip: string): Promise<boolean> {
+  const [address, account] = await Promise.all([
+    peekSharedRateLimit(addressKey(identifier, ip), { limit: LOGIN_MAX_ATTEMPTS, windowMs: WINDOW_MS }),
+    peekSharedRateLimit(accountKey(identifier), { limit: ACCOUNT_MAX_ATTEMPTS, windowMs: WINDOW_MS }),
+  ]);
+  return !address.ok || !account.ok;
 }
 
-async function saveState(identifier: string, state: LockoutState): Promise<void> {
-  await db.appSetting.upsert({
-    where: { key: fullKey(identifier) },
-    create: { key: fullKey(identifier), value: state as any },
-    update: { value: state as any },
-  });
-}
-
-/** True (ok:false) when the identifier is currently locked out. */
-export async function ensureNotLockedOut(
-  identifier: string
-): Promise<{ ok: true } | { ok: false; message: string; lockedUntil: Date }> {
-  const state = await getState(identifier);
-  if (!state.lockedUntil) return { ok: true };
-  const lockedUntil = new Date(state.lockedUntil);
-  if (!Number.isFinite(lockedUntil.getTime()) || lockedUntil.getTime() <= Date.now()) {
-    // Expired — clear and allow.
-    await saveState(identifier, { failedAttempts: 0 });
-    return { ok: true };
-  }
-  const minutesLeft = Math.max(1, Math.ceil((lockedUntil.getTime() - Date.now()) / 60000));
-  return {
-    ok: false,
-    lockedUntil,
-    message: `Too many failed attempts. Try again in ${minutesLeft} minute(s).`,
-  };
-}
-
-/** Record a failed attempt; locks the identifier once the cap is reached. */
-export async function recordFailedAttempt(identifier: string): Promise<{ locked: boolean }> {
-  const state = await getState(identifier);
-  const failedAttempts = (state.failedAttempts ?? 0) + 1;
-  if (failedAttempts >= LOGIN_MAX_ATTEMPTS) {
-    const lockedUntil = new Date(Date.now() + LOGIN_LOCK_MINUTES * 60 * 1000);
-    await saveState(identifier, { failedAttempts, lockedUntil: lockedUntil.toISOString() });
-    return { locked: true };
-  }
-  await saveState(identifier, { failedAttempts });
-  return { locked: false };
-}
-
-/** Clear all failure state after a successful authentication. */
-export async function clearFailedAttempts(identifier: string): Promise<void> {
-  await db.appSetting.deleteMany({ where: { key: fullKey(identifier) } });
+/** Clear both counters after a successful sign-in on this surface. */
+export async function clearFailedAttempts(identifier: string, ip: string): Promise<void> {
+  await resetSharedRateLimit([addressKey(identifier, ip), accountKey(identifier)]);
 }

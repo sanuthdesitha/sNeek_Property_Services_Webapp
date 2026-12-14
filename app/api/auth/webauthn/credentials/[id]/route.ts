@@ -32,7 +32,7 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
   } catch (err: any) {
     const status = err?.message === "UNAUTHORIZED" ? 401 : err?.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json(
-      { error: err?.message ?? "Could not remove device." },
+      { error: status === 401 ? "Sign in again." : status === 403 ? "Not allowed." : "Could not remove device." },
       { status }
     );
   }

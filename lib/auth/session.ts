@@ -11,6 +11,7 @@ import { readActiveRoleCookie } from "@/lib/auth/active-role";
 import { resolveImpersonation } from "./impersonation-server";
 import { resolveRouteRole } from "./route-role";
 import { recordLastSeen } from "./last-seen";
+import { getAuthUserState } from "./account-state";
 import { TWO_STEP_SETUP_PATH, isAdminPortalPage, pageExemptFromTwoStep, twoStepRequirement } from "./two-step-policy";
 
 function currentRequestPath(): string | null {
@@ -45,6 +46,26 @@ async function enforceTwoStepRequirement(
   }
   const state = twoStepRequirement({ holdsAdmin, holdsOpsManager: held.includes(Role.OPS_MANAGER), twoFactorEnabled: false, requiredSince });
   if (state.kind === "setup_required" && !pageExemptFromTwoStep(path)) redirect(TWO_STEP_SETUP_PATH);
+}
+
+/** API calls a person who must change their password may still make. */
+const PASSWORD_RESET_API_ALLOWED = ["/api/me/password", "/api/auth/"];
+
+/**
+ * A person told to change their password (an admin reset or a temporary
+ * password) can use only the password-change and sign-in APIs until they do
+ * (security review 2026-12-14). Pages were already sent to
+ * /force-password-reset by middleware; this closes the API side.
+ */
+async function enforcePasswordReset(userId: string): Promise<void> {
+  const path = currentRequestPath();
+  if (!path || !path.startsWith("/api/")) return;
+  if (PASSWORD_RESET_API_ALLOWED.some((allowed) => path === allowed || path.startsWith(allowed.endsWith("/") ? allowed : `${allowed}?`))) return;
+  // A settings-store failure does not shut every API (the same stance as the
+  // administrator's access when the manager policy store is unavailable).
+  const state = await getAuthUserState(userId).catch(() => null);
+  // FORBIDDEN, so every route answers 403 the way it already does for a refused role.
+  if (state?.requiresPasswordReset === true) throw new Error("FORBIDDEN");
 }
 
 export async function getSession() {
@@ -98,8 +119,9 @@ export async function requireSession() {
   session.user.primaryRole = user.role;
   session.user.heldRoles = held;
 
-  // The genuine person's own requirement, before any "test as" swap below.
+  // The genuine person's own requirements, before any "test as" swap below.
   await enforceTwoStepRequirement(user, held);
+  await enforcePasswordReset(user.id);
 
   // Admin "test as": swap the session's identity for the impersonated user so
   // every downstream query (which reads session.user.id / .role and knows

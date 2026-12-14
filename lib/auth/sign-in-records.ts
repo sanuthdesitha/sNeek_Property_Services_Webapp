@@ -41,7 +41,7 @@ export async function recordSignIn(userId: string, method: SignInMethod, userAge
 
 export type TokenFacts = { userId: string; sid: string | null; issuedAtSeconds: number | null };
 
-export type TokenRefusal = "REVOKED" | "SIGNED_OUT_EVERYWHERE" | null;
+export type TokenRefusal = "REVOKED" | "SIGNED_OUT_EVERYWHERE" | "UNCHECKED" | null;
 
 /** Pure rule, exported for tests. */
 export function tokenRefusalFor(
@@ -60,7 +60,10 @@ export function tokenRefusalFor(
 
 /**
  * Null when the token may be used. Also marks the recorded sign-in active (at
- * most every five minutes). A database failure does not sign anyone out.
+ * most every five minutes). When the check cannot be made (a database
+ * failure) the token is not accepted for that request (security review
+ * 2026-12-14): a revoked sign-in must never work because the check failed.
+ * Nothing is deleted, so the next successful read works again.
  */
 export async function sessionTokenRefusal(facts: TokenFacts, now: Date = new Date()): Promise<TokenRefusal> {
   try {
@@ -79,7 +82,7 @@ export async function sessionTokenRefusal(facts: TokenFacts, now: Date = new Dat
     }
     return refusal;
   } catch {
-    return null;
+    return "UNCHECKED";
   }
 }
 

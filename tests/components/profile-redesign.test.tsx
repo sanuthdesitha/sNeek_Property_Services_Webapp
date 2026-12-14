@@ -118,6 +118,23 @@ describe("Your profile on a phone", () => {
     expect(screen.getByRole("navigation", { name: "Profile sections" })).not.toHaveClass("hidden");
   });
 
+  it("keeps the open section through a remount moments later (the refresh after saving), not a later visit", async () => {
+    window.sessionStorage.clear();
+    const first = render(<ProfileWorkspace {...props()} />);
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Profile sections" })).getByRole("button", { name: /^Details/ }));
+    first.unmount();
+    const second = render(<ProfileWorkspace {...props()} />);
+    expect(await screen.findByRole("button", { name: "All sections" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Details" }).closest("div.hidden")).toBeNull();
+    second.unmount();
+
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
+    render(<ProfileWorkspace {...props()} />);
+    expect(screen.getByRole("navigation", { name: "Profile sections" })).not.toHaveClass("hidden");
+    vi.restoreAllMocks();
+  });
+
   it("opens straight on the two-step card from the sign-in prompt", async () => {
     render(<ProfileWorkspace {...props({ twoStepPrompted: true })} />);
     expect(screen.getByRole("heading", { level: 2, name: "Two-step sign-in" }).closest("div.hidden")).toBeNull();

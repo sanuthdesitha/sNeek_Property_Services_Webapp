@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     if (session.impersonation) {
       return NextResponse.json({ error: "Stop testing as someone else to change your own passkeys.", code: "ACTUAL_ACTOR_REQUIRED" }, { status: 403 });
     }
-    const { rpID, origin } = getRelyingParty(req.headers);
+    const { rpID, allowedOrigins } = getRelyingParty(req.headers);
 
     const expectedChallenge = decodeChallengeCookie(
       req.cookies.get(REGISTER_CHALLENGE_COOKIE)?.value
@@ -38,9 +38,9 @@ export async function POST(req: NextRequest) {
     const verification = await verifyRegistrationResponse({
       response: body,
       expectedChallenge,
-      expectedOrigin: origin,
+      expectedOrigin: allowedOrigins,
       expectedRPID: rpID,
-      requireUserVerification: false,
+      requireUserVerification: true,
     });
 
     if (!verification.verified || !verification.registrationInfo) {
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     const status = err?.message === "UNAUTHORIZED" ? 401 : err?.message === "FORBIDDEN" ? 403 : 400;
     const res = NextResponse.json(
-      { error: err?.message ?? "Could not register this device." },
+      { error: status === 401 ? "Sign in again." : status === 403 ? "Not allowed." : "Could not register this device." },
       { status }
     );
     res.cookies.delete(REGISTER_CHALLENGE_COOKIE);

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { hashPassword } from "@/lib/auth/password-policy";
 import { Role } from "@prisma/client";
-import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { requireSession, requireRole } from "@/lib/auth/session";
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
     let portalUserId: string | undefined;
 
     if (body.invite && email) {
-      const passwordHash = await bcrypt.hash(randomBytes(32).toString("hex"), 10);
+      const passwordHash = await hashPassword(randomBytes(32).toString("hex"));
       const created = await db.user.create({
         data: {
           name: body.name,

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
+import { storedInvitationToken } from "@/lib/auth/invitations";
 import { EButton } from "@/components/v2/ui/primitives";
 import { AuthFrame } from "@/components/v2/public/auth-frame";
 import { AcceptInviteForm } from "@/components/auth/accept-invite-form";
@@ -29,12 +30,15 @@ function InviteProblem({ eyebrow, title, body }: { eyebrow: string; title: strin
 }
 
 export default async function AcceptInvitePage({ params }: PageProps) {
-  const invite = await db.userInvitation.findUnique({
-    where: { token: params.token },
-    include: {
-      user: { select: { id: true, email: true, name: true, role: true, isActive: true } },
-    },
-  });
+  const storedToken = storedInvitationToken(params.token);
+  const invite = storedToken
+    ? await db.userInvitation.findUnique({
+        where: { token: storedToken },
+        include: {
+          user: { select: { id: true, email: true, name: true, role: true, isActive: true } },
+        },
+      })
+    : null;
 
   const state = invitationLinkState(invite);
 
