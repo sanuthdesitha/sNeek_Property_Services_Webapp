@@ -1,91 +1,58 @@
-
-import { JobStatusIcon } from "@/components/shared/job-status-icon";
-import { statusTintStyle } from "@/lib/jobs/status-presentation";
 import Link from "next/link";
-import { format } from "date-fns";
-import { toZonedTime } from "date-fns-tz";
 import { Role } from "@prisma/client";
 import { db } from "@/lib/db";
+import { logger } from "@/lib/logger";
 import { requireRole } from "@/lib/auth/session";
 import { getAppSettings } from "@/lib/settings";
 import { isCleanerModuleEnabled } from "@/lib/portal-access";
+import { EButton, EEmptyState, EPageHeader } from "@/components/v2/ui/primitives";
+import { JobsViewSwitch, SegmentTabs } from "@/components/v2/cleaner/portal/segment-tabs";
+import { OfferCard, type TodayJobView } from "@/components/v2/cleaner/today/today-cards";
 import {
-  EBadge,
-  EButton,
-  ECard,
-  ECardBody,
-  EPageHeader,
-  EEmptyState,
-} from "@/components/v2/ui/primitives";
-import { EInput } from "@/components/v2/cleaner/fields";
-import { ChevronRight, Search } from "lucide-react";
-import { JobOfferActions } from "@/components/v2/cleaner/job-offer-actions";
+  JobCard,
+  JobDayGroup,
+  JobsDateChips,
+  JobsLoadFailed,
+  JobsSearchDisclosure,
+  NextUpCard,
+  type CleanerJobCardView,
+} from "@/components/v2/cleaner/jobs/jobs-list-parts";
+import { LivePageRefresh } from "@/components/shared/live-page-refresh";
 import { resolveTimingBadges } from "@/lib/jobs/timing-badges";
-import { CleanerTimingSummary } from "@/components/v2/cleaner/timing-summary";
-import { JobsViewSwitch } from "@/components/v2/cleaner/portal/segment-tabs";
+import { fullAddress, timeWindow, titleCase } from "@/lib/cleaner/today-view";
+import { sydneyDateKey, sydneyDayEndInclusive, sydneyDayStart, sydneyTodayKey } from "@/lib/time/sydney-range";
 import {
-  sydneyTodayKey,
-  sydneyDayStart,
-  sydneyDayEndInclusive,
-  addDaysToKey,
-  weekMondayKey,
-} from "@/lib/time/sydney-range";
+  clearFiltersHref,
+  dayDateLabel,
+  directionsHref,
+  groupByDay,
+  hasActiveFilters,
+  jobCountLabel,
+  parseJobsListQuery,
+  pickNextUp,
+  relativeDayName,
+  scopeHref,
+  showsDirections,
+  type JobsListScope,
+  type JobsListSearchParams,
+} from "@/lib/cleaner/jobs-list-view";
 
 export const metadata = { title: "Jobs · Estate cleaner" };
 export const dynamic = "force-dynamic";
 
-const TZ = "Australia/Sydney";
-
-type Tone = "neutral" | "primary" | "gold" | "success" | "warning" | "danger" | "info" | "aubergine";
-
-function statusTone(status: string): Tone {
-  switch (status) {
-    case "UNASSIGNED":
-    case "OFFERED":
-      return "warning";
-    case "ASSIGNED":
-    case "EN_ROUTE":
-      return "primary";
-    case "IN_PROGRESS":
-    case "PAUSED":
-    case "WAITING_CONTINUATION_APPROVAL":
-      return "info";
-    case "SUBMITTED":
-      return "warning";
-    case "QA_REVIEW":
-      return "aubergine";
-    case "COMPLETED":
-    case "INVOICED":
-      return "success";
-    default:
-      return "neutral";
-  }
-}
-
-function titleCase(value: string): string {
-  return value
-    .toLowerCase()
-    .split("_")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
-}
-
-/** yyyy-MM-dd (or undefined) if the value is a valid date key. */
-function dateKeyOrUndefined(value?: string): string | undefined {
-  if (!value) return undefined;
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
-}
+const OPEN_LIMIT = 100;
+const HISTORY_LIMIT = 200;
 
 /**
- * The cleaner's jobs — mirrors the live cleaner jobs page query semantics
- * (assignments scoped to the session user, removedAt null; `scope=history`
- * lists SUBMITTED / QA_REVIEW / COMPLETED / INVOICED; `q` searches the
- * property name/suburb; `from`/`to` filter the scheduled date). Scoped so a
- * cleaner only ever lists their own jobs.
+ * The cleaner's jobs — assignments scoped to the session user (removedAt
+ * null); `history` lists SUBMITTED / QA_REVIEW / COMPLETED / INVOICED; `q`
+ * searches the property name/suburb; `from`/`to` filter the scheduled date.
+ * Scoped so a cleaner only ever lists their own jobs. Returns null when the
+ * read fails, so a failure is never shown as an empty schedule.
  */
 async function getCleanerJobs(
   userId: string,
-  opts: { scope: "open" | "history"; q: string; from?: Date; to?: Date }
+  opts: { scope: JobsListScope; q: string; from?: Date; to?: Date },
 ) {
   const where: any = {
     assignments: { some: { userId, removedAt: null } },
@@ -106,8 +73,8 @@ async function getCleanerJobs(
       { property: { suburb: { contains: opts.q, mode: "insensitive" } } },
     ];
   }
-  return db.job
-    .findMany({
+  try {
+    return await db.job.findMany({
       where,
       select: {
         id: true,
@@ -122,7 +89,7 @@ async function getCleanerJobs(
         // tomorrow's work needs to see "start after 12:30" here, not only once
         // they have opened the job.
         internalNotes: true,
-        property: { select: { name: true, suburb: true, address: true } },
+        property: { select: { name: true, suburb: true, address: true, state: true, postcode: true } },
         // The current cleaner's own assignment — gates Accept/Decline per-assignment
         // (responseStatus === "PENDING"), not on the shared job status.
         assignments: {
@@ -139,224 +106,190 @@ async function getCleanerJobs(
               { dueTime: "asc" as const },
               { startTime: "asc" as const },
             ],
-      take: opts.scope === "history" ? 200 : 100,
-    })
-    .catch(() => []);
+      take: opts.scope === "history" ? HISTORY_LIMIT : OPEN_LIMIT,
+    });
+  } catch (error) {
+    logger.warn({ err: error }, "cleaner jobs list read failed");
+    return null;
+  }
 }
 
-export default async function CleanerJobsPage({
-  searchParams,
-}: {
-  searchParams?: { scope?: string; q?: string; from?: string; to?: string; preset?: string };
-}) {
+type CleanerJobRow = NonNullable<Awaited<ReturnType<typeof getCleanerJobs>>>[number];
+
+function toCardView(job: CleanerJobRow): CleanerJobCardView {
+  const pending = job.assignments[0]?.responseStatus === "PENDING";
+  const address = fullAddress(job.property);
+  return {
+    id: job.id,
+    propertyName: job.property.name,
+    suburb: job.property.suburb,
+    address,
+    jobTypeLabel: titleCase(job.jobType),
+    status: job.status,
+    dateKey: sydneyDateKey(job.scheduledDate),
+    startTime: job.startTime,
+    dueTime: job.dueTime,
+    sameDayCheckin: job.sameDayCheckin,
+    sameDayCheckinTime: job.sameDayCheckinTime,
+    timingBadges: resolveTimingBadges(job.internalNotes),
+    pending,
+    directionsHref: showsDirections(job.status, pending) ? directionsHref(address) : null,
+  };
+}
+
+/** The offer card shared with Today. Pay and duration are not shown on the list. */
+function toOfferView(job: CleanerJobCardView): TodayJobView {
+  return {
+    id: job.id,
+    propertyName: job.propertyName,
+    address: job.address,
+    window: timeWindow(job.startTime, job.dueTime),
+    otherDayLabel: null,
+    jobTypeLabel: job.jobTypeLabel,
+    status: job.status,
+    duration: null,
+    pay: null,
+    startTime: job.startTime,
+    dueTime: job.dueTime,
+    sameDayCheckin: job.sameDayCheckin,
+    sameDayCheckinTime: job.sameDayCheckinTime,
+    timingBadges: job.timingBadges,
+    mapsHref: null,
+  };
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+export default async function CleanerJobsPage({ searchParams }: { searchParams?: JobsListSearchParams }) {
   const session = await requireRole([Role.CLEANER]);
   // The Month view is the calendar page; hide the switch only when its module
   // is known to be off (unknown settings leave the calendar's own guard to decide).
   const settings = await getAppSettings().catch(() => null);
   const monthAvailable = settings ? isCleanerModuleEnabled(settings, "calendar") : true;
 
-  const scope: "open" | "history" =
-    (searchParams?.scope ?? "open").toLowerCase() === "history" ? "history" : "open";
-  const q = (searchParams?.q ?? "").trim();
-
-  // Date range — a quick preset (today/tomorrow/week) wins over the custom
-  // from/to inputs. All boundaries are Sydney calendar days so a near-midnight
-  // job buckets under the date the UI shows.
+  // Every boundary is a Sydney calendar day, so a near-midnight job is listed
+  // under the date the cleaner sees.
   const todayKey = sydneyTodayKey();
-  const preset = (searchParams?.preset ?? "").toLowerCase();
-  let fromKey: string | undefined;
-  let toKey: string | undefined;
-  if (preset === "today") {
-    fromKey = todayKey;
-    toKey = todayKey;
-  } else if (preset === "tomorrow") {
-    fromKey = addDaysToKey(todayKey, 1);
-    toKey = fromKey;
-  } else if (preset === "week") {
-    fromKey = weekMondayKey(todayKey);
-    toKey = addDaysToKey(fromKey, 6);
-  } else {
-    // Custom (or none): honour the free from/to inputs.
-    fromKey = dateKeyOrUndefined(searchParams?.from);
-    toKey = dateKeyOrUndefined(searchParams?.to);
+  const query = parseJobsListQuery(searchParams, todayKey);
+  const from = query.fromKey ? sydneyDayStart(query.fromKey) : undefined;
+  const to = query.toKey ? sydneyDayEndInclusive(query.toKey) : undefined;
+
+  const rows = await getCleanerJobs(session.user.id, { scope: query.scope, q: query.q, from, to });
+  const jobs = rows ? rows.map(toCardView) : null;
+  const limit = query.scope === "history" ? HISTORY_LIMIT : OPEN_LIMIT;
+  const filtered = hasActiveFilters(query);
+
+  // Upcoming: offers first (they must be answered), then the featured job,
+  // then everything else by day. History: by day, newest first.
+  const offers = query.scope === "open" && jobs ? jobs.filter((job) => job.pending) : [];
+  const nextUp = query.scope === "open" && jobs ? pickNextUp(jobs, todayKey) : null;
+  const listed = jobs ? jobs.filter((job) => !(query.scope === "open" && job.pending) && job.id !== nextUp?.row.id) : [];
+  const days = groupByDay(listed, (job) => job.dateKey);
+
+  let description: string;
+  if (!jobs) description = "Your jobs could not be loaded.";
+  else if (query.scope === "history") description = `${plural(jobs.length, "finished job", "finished jobs")} on record.`;
+  else if (jobs.length === 0) description = filtered ? "No upcoming jobs match these filters." : "Nothing assigned right now.";
+  else {
+    const todayCount = jobs.filter((job) => job.dateKey === todayKey && !job.pending).length;
+    description = [
+      plural(jobs.length, "upcoming job", "upcoming jobs"),
+      todayCount ? `${todayCount} today` : null,
+      offers.length ? plural(offers.length, "offer waiting", "offers waiting") : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
-  const activePreset =
-    preset === "today" || preset === "tomorrow" || preset === "week"
-      ? preset
-      : fromKey || toKey || preset === "custom"
-        ? "custom"
-        : "";
-
-  const from = fromKey ? sydneyDayStart(fromKey) : undefined;
-  const to = toKey ? sydneyDayEndInclusive(toKey) : undefined;
-
-  const jobs = await getCleanerJobs(session.user.id, { scope, q, from, to });
-
-  const keepParams = (nextScope: "open" | "history") => {
-    const params = new URLSearchParams();
-    if (nextScope === "history") params.set("scope", "history");
-    if (q) params.set("q", q);
-    if (searchParams?.preset) params.set("preset", searchParams.preset);
-    if (searchParams?.from) params.set("from", searchParams.from);
-    if (searchParams?.to) params.set("to", searchParams.to);
-    const str = params.toString();
-    return str ? `/v2/cleaner/jobs?${str}` : "/v2/cleaner/jobs";
-  };
-
-  // Quick-preset chip link — preserves scope + search, drops the free date
-  // inputs except for the Custom chip (which keeps whatever range is set).
-  const presetHref = (p: "" | "today" | "tomorrow" | "week" | "custom") => {
-    const params = new URLSearchParams();
-    if (scope === "history") params.set("scope", "history");
-    if (q) params.set("q", q);
-    if (p) params.set("preset", p);
-    if (p === "custom") {
-      if (searchParams?.from) params.set("from", searchParams.from);
-      if (searchParams?.to) params.set("to", searchParams.to);
-    }
-    const str = params.toString();
-    return str ? `/v2/cleaner/jobs?${str}` : "/v2/cleaner/jobs";
-  };
-
-  const tabClass = (active: boolean) =>
-    `rounded-[var(--e-radius-pill)] border px-3 py-1 text-[0.75rem] font-[550] tracking-[0.02em] transition-colors ${
-      active
-        ? "border-[hsl(var(--e-primary))] bg-[hsl(var(--e-primary-soft))] text-[hsl(var(--e-foreground))]"
-        : "border-[hsl(var(--e-border-strong))] bg-[hsl(var(--e-surface))] text-[hsl(var(--e-muted-foreground))] hover:text-[hsl(var(--e-foreground))]"
-    }`;
 
   return (
     <div className="space-y-6">
-      <EPageHeader
-        eyebrow="Your schedule"
-        title="Jobs"
-        description={
-          scope === "history"
-            ? `${jobs.length} finished job${jobs.length === 1 ? "" : "s"} on record.`
-            : jobs.length === 0
-              ? "Nothing assigned right now."
-              : `${jobs.length} upcoming assignment${jobs.length === 1 ? "" : "s"}.`
-        }
-      />
+      <LivePageRefresh />
+      <EPageHeader eyebrow="Your schedule" title="Jobs" description={description} />
 
-      {/* Board: the Jobs tab is List / Month; Month is the calendar page. */}
-      <JobsViewSwitch active="list" monthAvailable={monthAvailable} />
-
-      {/* Scope tabs + search / date filters — server-driven (URL params) */}
       <div className="space-y-3">
-        <div className="flex flex-wrap gap-2">
-          <Link href={keepParams("open")} className={tabClass(scope === "open")}>
-            Upcoming
-          </Link>
-          <Link href={keepParams("history")} className={tabClass(scope === "history")}>
-            History
-          </Link>
-        </div>
-        {/* Quick date presets — Today / Tomorrow / This week / Custom */}
-        <div className="flex flex-wrap gap-2">
-          <Link href={presetHref("today")} className={tabClass(activePreset === "today")}>
-            Today
-          </Link>
-          <Link href={presetHref("tomorrow")} className={tabClass(activePreset === "tomorrow")}>
-            Tomorrow
-          </Link>
-          <Link href={presetHref("week")} className={tabClass(activePreset === "week")}>
-            This week
-          </Link>
-          <Link href={presetHref("custom")} className={tabClass(activePreset === "custom")}>
-            Custom
-          </Link>
-        </div>
-        <form method="GET" className="flex flex-wrap items-end gap-2">
-          {scope === "history" ? <input type="hidden" name="scope" value="history" /> : null}
-          {/* Submitting the free date inputs is the Custom path. */}
-          <input type="hidden" name="preset" value="custom" />
-          <div className="min-w-[12rem] flex-1">
-            <EInput name="q" defaultValue={q} placeholder="Search property or suburb" aria-label="Search jobs" />
-          </div>
-          <EInput
-            type="date"
-            name="from"
-            defaultValue={fromKey ?? ""}
-            aria-label="From date"
-            className="w-auto"
+        <div className="flex flex-wrap items-start gap-2">
+          {/* Board: the Jobs tab is List / Month; Month is the calendar page. */}
+          <JobsViewSwitch active="list" monthAvailable={monthAvailable} />
+          <SegmentTabs
+            label="Which jobs"
+            activeKey={query.scope}
+            className="min-w-[14rem] max-w-xs flex-1"
+            tabs={[
+              { key: "open", label: "Upcoming", href: scopeHref(query, "open") },
+              { key: "history", label: "History", href: scopeHref(query, "history") },
+            ]}
           />
-          <EInput
-            type="date"
-            name="to"
-            defaultValue={toKey ?? ""}
-            aria-label="To date"
-            className="w-auto"
-          />
-          <EButton type="submit" variant="outline" size="sm">
-            <Search className="h-4 w-4" /> Filter
-          </EButton>
-          {q || activePreset ? (
-            <EButton asChild variant="ghost" size="sm">
-              <Link href={scope === "history" ? "/v2/cleaner/jobs?scope=history" : "/v2/cleaner/jobs"}>Clear</Link>
-            </EButton>
-          ) : null}
-        </form>
+        </div>
+        <JobsDateChips query={query} />
+        <JobsSearchDisclosure query={query} />
       </div>
 
-      {jobs.length === 0 ? (
+      {!jobs ? (
+        <JobsLoadFailed />
+      ) : jobs.length === 0 ? (
         <EEmptyState
-          eyebrow={scope === "history" ? "Nothing yet" : "Clear"}
-          title={scope === "history" ? "No finished jobs match" : "No upcoming jobs"}
+          eyebrow={filtered ? "No match" : query.scope === "history" ? "Nothing yet" : "All clear"}
+          title={
+            filtered
+              ? "No jobs match these filters"
+              : query.scope === "history"
+                ? "No finished jobs yet"
+                : "No upcoming jobs"
+          }
           description={
-            scope === "history"
-              ? "Submitted and completed jobs will appear here."
-              : "When a job is assigned to you it will appear here."
+            filtered
+              ? "Try another date or a shorter search."
+              : query.scope === "history"
+                ? "Submitted and completed jobs will appear here."
+                : "When a job is assigned to you it will appear here."
+          }
+          action={
+            filtered ? (
+              <EButton asChild variant="outline" size="sm">
+                <Link href={clearFiltersHref(query.scope)}>Clear filters</Link>
+              </EButton>
+            ) : null
           }
         />
       ) : (
-        <div className="space-y-3">
-          {jobs.map((j) => {
-            // Gate Accept/Decline on the cleaner's OWN assignment response, not the
-            // shared job status — a job can be ASSIGNED to someone else yet still
-            // OFFERED to this cleaner (or vice-versa).
-            const isPending = j.assignments[0]?.responseStatus === "PENDING";
-            const body = (
-              <ECardBody className="flex flex-wrap items-center gap-3 pt-6">
-                <div className="min-w-0 flex-1">
-                  {/* The property name is how a cleaner identifies the job.
-                      Truncating it produced "Jackson-Pr…", which is not a name. */}
-                  <p className="text-[0.875rem] font-[550] leading-snug [overflow-wrap:anywhere]">
-                    {j.property.name}
-                  </p>
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
-                    <span className="font-medium text-[hsl(var(--e-foreground))] tabular-nums">
-                      {format(toZonedTime(j.scheduledDate, TZ), "EEE dd MMM yyyy")}
-                    </span>
-                    <span>{titleCase(j.jobType)}</span>
-                  </p>
-                  {/* Turnaround rules. "Start after 12:30" means guests are
-                      still inside — that has to be visible before the cleaner
-                      plans their day, not only inside the job. */}
-                  <CleanerTimingSummary startTime={j.startTime} dueTime={j.dueTime} timingBadges={resolveTimingBadges(j.internalNotes)} sameDayCheckin={j.sameDayCheckin} sameDayCheckinTime={j.sameDayCheckinTime} />
-                </div>
-                <JobStatusIcon status={j.status} /><EBadge tone={statusTone(j.status)} soft>
-                  {titleCase(j.status)}
-                </EBadge>
-                {isPending ? (
-                  <div className="w-full">
-                    <JobOfferActions jobId={j.id} size="sm" />
-                  </div>
-                ) : (
-                  <ChevronRight className="h-4 w-4 text-[hsl(var(--e-text-faint))]" />
-                )}
-              </ECardBody>
-            );
-            // Pending-offer rows carry inline Accept/Decline buttons, so they must
-            // not be wrapped in an anchor (no interactive controls inside a link).
-            return isPending ? (
-              <ECard style={statusTintStyle(j.status)} key={j.id}>{body}</ECard>
-            ) : (
-              <Link key={j.id} href={`/v2/cleaner/jobs/${j.id}`} className="block">
-                <ECard style={statusTintStyle(j.status)}>{body}</ECard>
-              </Link>
-            );
-          })}
+        <div className="space-y-7">
+          {offers.length ? (
+            <section aria-labelledby="jobs-offers" className="space-y-2.5">
+              <div className="flex items-end justify-between gap-3">
+                <h2 id="jobs-offers" className="e-serif text-[1.125rem] leading-tight">Waiting for your answer</h2>
+                <span className="e-tnum text-[0.75rem] font-[550] text-[hsl(var(--e-muted-foreground))]">
+                  {plural(offers.length, "offer", "offers")}
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                {offers.map((job) => (
+                  <OfferCard
+                    key={job.id}
+                    job={toOfferView(job)}
+                    dayLabel={relativeDayName(job.dateKey, todayKey) ?? dayDateLabel(job.dateKey, todayKey)}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {nextUp ? <NextUpCard job={nextUp.row} kind={nextUp.kind} todayKey={todayKey} /> : null}
+
+          {days.map((day) => (
+            <JobDayGroup key={day.dateKey} dateKey={day.dateKey} todayKey={todayKey} count={day.items.length}>
+              {day.items.map((job) => (
+                <JobCard key={job.id} job={job} />
+              ))}
+            </JobDayGroup>
+          ))}
+
+          {jobs.length >= limit ? (
+            <p className="text-center text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">
+              Showing the first {jobCountLabel(limit)}. Pick dates to see the rest.
+            </p>
+          ) : null}
         </div>
       )}
     </div>
