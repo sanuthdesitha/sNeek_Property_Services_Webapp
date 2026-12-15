@@ -108,6 +108,9 @@ export function JobsDateChips({ query }: { query: JobsListQuery }) {
  */
 export function JobsSearchDisclosure({ query }: { query: JobsListQuery }) {
   const filtered = hasActiveFilters(query);
+  // Only a picked range fills the date inputs. A chip's dates (Today, This
+  // week) must not ride along with a later search and silently narrow it.
+  const customRange = query.activePreset === "custom";
   const openByDefault = Boolean(query.q) || query.activePreset === "custom";
   const summaryBits = [
     query.q ? `“${query.q}”` : null,
@@ -134,11 +137,11 @@ export function JobsSearchDisclosure({ query }: { query: JobsListQuery }) {
         </div>
         <div className="min-w-0 space-y-1.5">
           <ELabel htmlFor="jobs-from">From</ELabel>
-          <EInput id="jobs-from" type="date" name="from" defaultValue={query.fromKey ?? ""} />
+          <EInput id="jobs-from" type="date" name="from" defaultValue={customRange ? (query.fromKey ?? "") : ""} />
         </div>
         <div className="min-w-0 space-y-1.5">
           <ELabel htmlFor="jobs-to">To</ELabel>
-          <EInput id="jobs-to" type="date" name="to" defaultValue={query.toKey ?? ""} />
+          <EInput id="jobs-to" type="date" name="to" defaultValue={customRange ? (query.toKey ?? "") : ""} />
         </div>
         <div className="flex flex-wrap gap-2 sm:col-span-3">
           <EButton type="submit" size="sm">

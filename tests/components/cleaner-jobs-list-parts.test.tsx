@@ -107,4 +107,11 @@ describe("cleaner jobs search and dates", () => {
     expect(container.querySelector('input[name="scope"]')).toHaveValue("history");
     expect(screen.getByRole("link", { name: "Clear filters" })).toHaveAttribute("href", "/v2/cleaner/jobs?scope=history");
   });
+
+  it("does not carry a date chip's range into a later search", () => {
+    const { container } = render(<JobsSearchDisclosure query={parseJobsListQuery({ preset: "today" }, TODAY)} />);
+    expect(container.querySelector("details")).not.toHaveAttribute("open");
+    expect(screen.getByLabelText("From")).toHaveValue("");
+    expect(screen.getByLabelText("To")).toHaveValue("");
+  });
 });
