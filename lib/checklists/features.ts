@@ -44,6 +44,25 @@ export const FEATURE_DEFS: FeatureDef[] = [
   { key: "fireplace", label: "Fireplace", group: "GENERAL", keywords: ["fireplace"] },
   { key: "petFriendly", label: "Pet-friendly (pet hair)", group: "GENERAL", keywords: ["pet hair", "pet-friendly"] },
   { key: "airConditioner", label: "Air conditioner", group: "GENERAL", keywords: ["air con", "aircon", "air-con", "a/c filter"] },
+  // Guest-facing extras (2026-12-16). Forms ask about them only where they are switched on.
+  {
+    key: "houseManual",
+    label: "House manual left for guests",
+    group: "GENERAL",
+    hint: "Cleaners are asked to check the house manual is out after each Airbnb turnover.",
+  },
+  {
+    key: "wifiCard",
+    label: "Wi-Fi card left for guests",
+    group: "GENERAL",
+    hint: "Cleaners are asked to check the Wi-Fi card is out after each Airbnb turnover.",
+  },
+  {
+    key: "sofaBedMadeUp",
+    label: "Client wants the sofa bed made up",
+    group: "GENERAL",
+    hint: "Cleaners make up the sofa bed and photograph it. Leave off if the sofa bed is made only on request.",
+  },
 ];
 
 export const FEATURE_KEYS = FEATURE_DEFS.map((f) => f.key);
