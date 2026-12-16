@@ -24,6 +24,15 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.16-property-whats-here",
+    date: "2026-12-16",
+    author: "Property page sections, What's here and cleaner suggestions",
+    items: [
+      { change: "The job's + Quick actions adds \"Property details wrong?\": the cleaner picks a What's here line, says Yes or No, adds a note and sends it to the office as a suggestion.", covered: { tourKey: "cleaner.job.practice", version: 4, stepIds: ["quickActions"] } },
+      { change: "The admin property page shows a grouped section list in place of seven tabs, with a new What's here section (Yes, No or Not answered) and Rooms and beds.", noVisibleChange: "The admin property page has no tour; old ?tab= links still open the matching section." },
+    ],
+  },
+  {
     release: "2026.12.14-qa-assigned-only",
     date: "2026-12-14",
     author: "QA inspectors: assigned inspections only",

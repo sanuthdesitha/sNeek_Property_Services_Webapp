@@ -22,6 +22,7 @@ import {
   HelpCircle,
   Timer,
   UserX,
+  Home,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -35,6 +36,8 @@ import { LostFoundForm } from "@/components/v2/cleaner/lost-found-form";
 import { UrgentStockWorkspace } from "@/components/inventory/urgent-stock-workspace";
 import { UnusedCheckRequest } from "@/components/v2/cleaner/unused-check";
 import { AttendanceNoticeForm } from "@/components/v2/cleaner/attendance-notice-form";
+import { PropertyDetailsReport } from "@/components/v2/cleaner/property-details-report";
+import { tourTarget } from "@/lib/tutorials/targets";
 import type { WorkspaceApi } from "@/components/v2/cleaner/job-stages/shared";
 
 type ActionKey =
@@ -48,7 +51,8 @@ type ActionKey =
   | "lostfound"
   | "unusedcheck"
   | "runninglate"
-  | "cantattend";
+  | "cantattend"
+  | "amenity";
 
 /** Animate in, then leave no transform behind (see the sheet panel below). */
 export const SHEET_ENTRANCE_STYLE: React.CSSProperties = { animationFillMode: "backwards" };
@@ -123,6 +127,7 @@ export function ActionFab({
     { key: "urgentstock", label: "Urgent stock for this property", detail: "Tells the office; does not order anything", icon: <PackageX className="h-4 w-4" />, show: Boolean(api.job?.propertyId) },
     { key: "lostfound", label: "Lost item found", icon: <PackageSearch className="h-4 w-4" />, show: true },
     { key: "maintenance", label: "Maintenance issue", detail: "Airbnb turnovers", icon: <Wrench className="h-4 w-4" />, show: isAirbnb },
+    { key: "amenity", label: "Property details wrong?", detail: "No BBQ, a pool, no balcony? Tell the office", icon: <Home className="h-4 w-4" />, show: Boolean(api.job?.propertyId) },
     { key: "pay", label: "Extra pay request", icon: <DollarSign className="h-4 w-4" />, show: true },
     { key: "continuation", label: "Pause or continue tomorrow", icon: <CalendarClock className="h-4 w-4" />, show: true },
     { key: "laundry", label: "Early laundry update", icon: <WashingMachine className="h-4 w-4" />, show: api.laundryEnabled },
@@ -155,6 +160,7 @@ export function ActionFab({
     <>
       <button
         ref={fabRef}
+        {...tourTarget("cleaner.job.quickActions")}
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Quick actions"
@@ -273,6 +279,8 @@ function ActionBody({
       return <AttendanceNoticeForm jobId={jobId} kind="RUNNING_LATE" />;
     case "cantattend":
       return <AttendanceNoticeForm jobId={jobId} kind="CANT_ATTEND" />;
+    case "amenity":
+      return <PropertyDetailsReport key={jobId} jobId={jobId} />;
     case "lostfound":
       return <LostFoundForm panel jobs={[{ id: jobId, label: api.propertyCode || api.addressLine || "This job" }]} />;
     default:

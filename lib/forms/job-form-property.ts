@@ -40,6 +40,11 @@ const FEATURE_FACTS: readonly FeatureFact[] = [
   { key: "makeUpSofaBed", feature: "sofaBedMadeUp" },
 ];
 
+/** The form fact an amenity switch feeds, e.g. "bbq" → "hasBbq"; undefined when forms do not read it. */
+export function formFactForFeature(feature: string): string | undefined {
+  return FEATURE_FACTS.find((fact) => fact.feature === feature)?.key;
+}
+
 /** Facts worked out from a visible number column (`hasSofaBed` from sofaBedCount). */
 type CountFact = {
   key: string;

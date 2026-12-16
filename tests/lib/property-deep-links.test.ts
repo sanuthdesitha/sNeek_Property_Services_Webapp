@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PROPERTY_TABS, resolvePropertyTab } from "@/lib/properties/detail-tabs";
+import { PROPERTY_SECTION_GROUPS, PROPERTY_TAB_LABEL, PROPERTY_TABS, propertySectionGroup, resolvePropertyTab } from "@/lib/properties/detail-tabs";
 import { copyPropertyHref, newJobHref } from "@/lib/properties/links";
 import {
   DEFAULT_PORTFOLIO_VIEW,
@@ -10,10 +10,23 @@ import {
 } from "@/components/v2/admin/properties/list/portfolio-view";
 
 describe("property page tabs", () => {
-  it("keeps old ?tab= links: profile opens Overview, inventory opens Stock", () => {
+  it("keeps old ?tab= links: each old tab opens the section that now holds it", () => {
     expect(resolvePropertyTab("profile")).toBe("overview");
     expect(resolvePropertyTab("inventory")).toBe("stock");
-    for (const old of ["jobs", "checklist", "access", "billing"]) expect(resolvePropertyTab(old)).toBe(old);
+    expect(resolvePropertyTab("checklist")).toBe("forms");
+    expect(resolvePropertyTab("jobs")).toBe("history");
+    expect(resolvePropertyTab("care")).toBe("memory");
+    for (const kept of ["overview", "access", "stock", "billing"]) expect(resolvePropertyTab(kept)).toBe(kept);
+  });
+
+  it("every section sits under exactly one heading, What's here under The property", () => {
+    const seen = PROPERTY_SECTION_GROUPS.flatMap((group) => group.sections);
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).toEqual([...PROPERTY_TABS]);
+    expect(propertySectionGroup("here")).toBe("The property");
+    expect(propertySectionGroup("devices")).toBe("Care and devices");
+    expect(propertySectionGroup("overview")).toBeNull();
+    for (const tab of PROPERTY_TABS) expect(PROPERTY_TAB_LABEL[tab]).toBeTruthy();
   });
 
   it("opens Overview for a missing or unknown tab and accepts every drawn tab", () => {
