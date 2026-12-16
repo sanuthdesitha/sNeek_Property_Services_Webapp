@@ -63,7 +63,7 @@ export function DevicesAttentionList({ timeZone }: { timeZone: string }) {
           {load.rows.map((row) => (
             <li key={row.deviceId} className="flex flex-wrap items-start justify-between gap-2 border-t border-[hsl(var(--e-border))] py-2.5 first:border-t-0">
               <div className="min-w-0">
-                <Link href={`/v2/admin/properties/${row.propertyId}?tab=care`} className="break-words text-[0.875rem] font-[600] underline-offset-2 hover:underline">{row.propertyName} · {row.deviceName}</Link>
+                <Link href={`/v2/admin/properties/${row.propertyId}?tab=devices`} className="break-words text-[0.875rem] font-[600] underline-offset-2 hover:underline">{row.propertyName} · {row.deviceName}</Link>
                 <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
                   {PROVIDER_LABEL[row.provider]} · {batteryText(row.lastBatteryPercent)}
                   {row.lastReadingAt ? ` · read ${new Intl.DateTimeFormat("en-AU", { timeZone, dateStyle: "medium", timeStyle: "short" }).format(new Date(row.lastReadingAt))}` : " · no reading"}

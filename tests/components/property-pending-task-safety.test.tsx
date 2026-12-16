@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ fetch: vi.fn(), toast: vi.fn(), post: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/v2/admin/properties/property", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
@@ -27,7 +27,7 @@ beforeEach(() => {
  });
 });
 afterEach(() => vi.unstubAllGlobals());
-async function openTask() { render(<PropertyDetail propertyId="p" />); await screen.findByRole("heading", { level: 1, name: /Test home/ }); fireEvent.click(screen.getByRole("tab", { name: /^Checklist and forms/ })); fireEvent.click(screen.getByRole("button", { name: "Add task" })); }
+async function openTask() { render(<PropertyDetail propertyId="p" />); await screen.findByRole("heading", { level: 1, name: /Test home/ }); fireEvent.click(within(screen.getByRole("navigation", { name: "Property sections" })).getByRole("button", { name: /^Forms and checklist/ })); fireEvent.click(screen.getByRole("button", { name: "Add task" })); }
 const title = () => screen.getByPlaceholderText("e.g. Replace batteries in smoke alarm");
 const submit = () => fireEvent.click(screen.getAllByRole("button", { name: "Add task" }).at(-1)!);
 it("new tasks default to mandatory photo proof and opt-in conditional status; successful creation resets defaults", async () => {
@@ -48,11 +48,11 @@ it("HTTP failure keeps typed work and request identity; retry does not create a 
  expect(title()).toHaveValue("Skirting detail"); expect(screen.getByDisplayValue("Include behind door")).toBeInTheDocument();
  submit(); await waitFor(() => expect(m.post).toHaveBeenCalledTimes(2)); expect(m.post.mock.calls[1][0]).toEqual(m.post.mock.calls[0][0]);
 });
-it("Jobs and history mounts the read-only evidence ledger, Care and planning the deep-clean planning; task controls cannot submit an empty title", async () => {
+it("History and issues mounts the read-only evidence ledger, Deep-clean planning the deep-clean planning; task controls cannot submit an empty title", async () => {
  await openTask(); expect(screen.getAllByRole("button", { name: "Add task" }).at(-1)).toBeDisabled();
- fireEvent.click(screen.getByRole("button", { name: "Cancel" })); fireEvent.click(screen.getByRole("tab", { name: /^Jobs and history/ }));
+ fireEvent.click(screen.getByRole("button", { name: "Cancel" })); fireEvent.click(within(screen.getByRole("navigation", { name: "Property sections" })).getByRole("button", { name: /^History and issues/ }));
  expect(screen.getByText("Cadence ledger mounted")).toBeInTheDocument();
- // Deep-clean planning moved to the drawn "Care and planning" tab.
- fireEvent.click(screen.getByRole("tab", { name: /^Care and planning/ }));
+ // Deep-clean planning has its own section under Care and devices (2026-12-16).
+ fireEvent.click(within(screen.getByRole("navigation", { name: "Property sections" })).getByRole("button", { name: /^Deep-clean planning/ }));
  expect(screen.getByText("Deep-clean planning mounted")).toBeInTheDocument(); expect(m.post).not.toHaveBeenCalled();
 });

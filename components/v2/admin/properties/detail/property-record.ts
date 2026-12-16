@@ -58,7 +58,7 @@ export type PropertyRecord = {
   laundryBagColor: string | null;
   setupGuide: SetupGuideEntry[] | null;
   floorCount: number | null;
-  /** Amenity flags (lib/checklists/features.ts), edited in Checklist and forms › Amenities. */
+  /** Amenity flags (lib/checklists/features.ts), edited in The property › What's here (answered lines in amenitiesConfirmed). */
   features?: unknown;
   laundryDetail: unknown;
   recurringSchedule: unknown;

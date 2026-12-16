@@ -80,6 +80,7 @@ export const TOUR_TARGETS = {
   "cleaner.job.photoStrip": { page: "/v2/cleaner/jobs/practice", label: "Stamped photos", portal: "cleaner" },
   "cleaner.job.submit": { page: "/v2/cleaner/jobs/practice", label: "Submit job", portal: "cleaner" },
   "cleaner.job.extraPay": { page: "/v2/cleaner/jobs/practice", label: "Ask for extra pay", portal: "cleaner" },
+  "cleaner.job.quickActions": { page: "/v2/cleaner/jobs/practice", label: "Quick actions (+) button", portal: "cleaner" },
 
   // Cleaner · Pay requests (/v2/cleaner/pay-requests)
   "cleaner.payRequests.new": { page: "/v2/cleaner/pay", label: "New request button (Pay › Requests)", portal: "cleaner" },
