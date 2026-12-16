@@ -64,7 +64,7 @@ A switch that is not set is treated as "not there", so the question is hidden. C
 ## Before you publish
 
 1. **Dishwasher tablets stock item.** The count uses SKU `DEF-DISHTABS`, which is not in the default stock list. Add it in Inventory first, or the seeder refuses (use `--allow-missing-stock` only if you will bind it later in the builder).
-2. **Import.** Forms → Import the JSON, or run `npx tsx scripts/seed/airbnb-turnover-v5.ts` (dry run), then `--apply`. It is imported as an inactive Draft; you publish it.
+2. **Import.** Forms → Import the JSON, or run `npx tsx --tsconfig tsconfig.scripts.json scripts/seed/airbnb-turnover-v5.ts` (dry run), then the same with `--apply`. The `--tsconfig tsconfig.scripts.json` part is required: without it the script stops with "This module cannot be imported from a Client Component module". It is imported as an inactive Draft; you publish it.
 3. **Properties with their own form keep it.** A property override form still wins over a published global form. Remove the override on a property to move it to v5.
 4. **Guest count.** It is shown on the "This booking" card on the job's Set up step; the form points the cleaner there rather than repeating it.
 5. **Ring and Minut device checks** from v4 are not in v5 (not in the approved design). Keep v4 on properties that need them, or add the questions in the builder.
