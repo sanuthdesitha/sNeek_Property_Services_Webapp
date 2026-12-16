@@ -21,12 +21,37 @@ type FeatureFact = {
   feature: string;
 };
 
+/**
+ * Amenity switches a form may show or hide questions on (Airbnb general form
+ * v5, 2026-12-16). Each is true only when the property's switch is on; a
+ * property that never recorded the amenity does not get its questions.
+ */
 const FEATURE_FACTS: readonly FeatureFact[] = [
   { key: "hasLivePlants", feature: "livePlants" },
+  { key: "hasDishwasher", feature: "dishwasher" },
+  { key: "hasBbq", feature: "bbq" },
+  { key: "hasPool", feature: "pool" },
+  { key: "hasSpa", feature: "spa" },
+  { key: "hasGarden", feature: "garden" },
+  { key: "hasAirConditioner", feature: "airConditioner" },
+  { key: "isPetFriendly", feature: "petFriendly" },
+  { key: "hasHouseManual", feature: "houseManual" },
+  { key: "hasWifiCard", feature: "wifiCard" },
+  { key: "makeUpSofaBed", feature: "sofaBedMadeUp" },
+];
+
+/** Facts worked out from a visible number column (`hasSofaBed` from sofaBedCount). */
+type CountFact = {
+  key: string;
+  column: "sofaBedCount";
+};
+
+const COUNT_FACTS: readonly CountFact[] = [
+  { key: "hasSofaBed", column: "sofaBedCount" },
 ];
 
 function isFeatureFactKey(key: string): boolean {
-  return FEATURE_FACTS.some((fact) => fact.key === key);
+  return FEATURE_FACTS.some((fact) => fact.key === key) || COUNT_FACTS.some((fact) => fact.key === key);
 }
 
 /**
@@ -44,6 +69,20 @@ function readFeatureFact(property: Record<string, unknown>, fact: FeatureFact): 
   return typeof carried === "boolean" ? carried : undefined;
 }
 
+/**
+ * True when the count is a whole number above zero, false for zero. A missing
+ * or unreadable count is unknown: no fact, so the question stays hidden.
+ */
+function readCountFact(property: Record<string, unknown>, fact: CountFact): boolean | undefined {
+  if (Object.hasOwn(property, fact.column)) {
+    const count = property[fact.column];
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 0) return undefined;
+    return count > 0;
+  }
+  const carried = property[fact.key];
+  return typeof carried === "boolean" ? carried : undefined;
+}
+
 /** Prisma select for the cleaner-visible property: the columns plus the inputs of derived facts. */
 export const jobFormPropertySelect = { ...jobFormPropertyColumns, features: true } as const;
 
@@ -52,12 +91,16 @@ export function isJobFormPropertyKey(key: unknown): key is string {
   return typeof key === "string" && (Object.hasOwn(jobFormPropertyColumns, key) || isFeatureFactKey(key));
 }
 
-/** The derived facts of one property (`hasLivePlants`), omitted when the input is not known. */
+/** The derived facts of one property (`hasLivePlants`, `hasSofaBed`…), omitted when the input is not known. */
 export function deriveJobFormPropertyFacts(property: Record<string, unknown> | null | undefined): Record<string, boolean> {
   const facts: Record<string, boolean> = {};
   if (!property || typeof property !== "object") return facts;
   for (const fact of FEATURE_FACTS) {
     const value = readFeatureFact(property, fact);
+    if (value !== undefined) facts[fact.key] = value;
+  }
+  for (const fact of COUNT_FACTS) {
+    const value = readCountFact(property, fact);
     if (value !== undefined) facts[fact.key] = value;
   }
   return facts;

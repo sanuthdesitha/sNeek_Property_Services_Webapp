@@ -1,0 +1,2381 @@
+{
+  "format": "sneek.form-templates",
+  "formatVersion": 1,
+  "exportedAt": "2026-12-16T00:00:00.000Z",
+  "forms": [
+    {
+      "name": "Airbnb Turnover · General v5",
+      "serviceType": "AIRBNB_TURNOVER",
+      "tags": [
+        "v5",
+        "Airbnb",
+        "General"
+      ],
+      "source": "draft",
+      "sourceVersion": 1,
+      "schema": {
+        "standardSections": false,
+        "sections": [
+          {
+            "id": "v5-start",
+            "title": "Before you start",
+            "description": "At the door, before you touch anything.",
+            "fields": [
+              {
+                "id": "start-read-first",
+                "type": "instruction",
+                "label": "Read first",
+                "helpText": "Film first, then clean. The booked guest count is on This booking in Set up: lay out towels and beds for that many guests. If something looks wrong, tell the office before you start, not after."
+              },
+              {
+                "id": "start-access-ok",
+                "type": "yesno",
+                "label": "Got in with no access problem?",
+                "required": true,
+                "helpText": "Cannot get in? Call the office before you wait more than 10 minutes.",
+                "children": [
+                  {
+                    "id": "start-access-ok-detail",
+                    "type": "longtext",
+                    "label": "What happened at the door?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "start-access-ok",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ],
+                "locationTag": "Entry"
+              },
+              {
+                "id": "start-key-state",
+                "type": "select",
+                "label": "Guest lockbox or key when you arrived",
+                "required": true,
+                "options": [
+                  "Key inside, all good",
+                  "Key missing",
+                  "Lockbox open or damaged",
+                  "No lockbox here"
+                ],
+                "locationTag": "Entry",
+                "children": [
+                  {
+                    "id": "start-key-photo",
+                    "type": "photo",
+                    "label": "Photo of the lockbox or key spot as found",
+                    "required": true,
+                    "minPhotos": 1,
+                    "stampTag": "before",
+                    "evidenceCategory": "PROPERTY_CONFIRM",
+                    "conditional": {
+                      "fieldId": "start-key-state",
+                      "operator": "oneOf",
+                      "value": [
+                        "Key missing",
+                        "Lockbox open or damaged"
+                      ]
+                    }
+                  },
+                  {
+                    "id": "start-key-problem",
+                    "type": "longtext",
+                    "label": "What was wrong?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "start-key-state",
+                      "operator": "oneOf",
+                      "value": [
+                        "Key missing",
+                        "Lockbox open or damaged"
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "start-guest-present",
+                "type": "yesno",
+                "label": "Guest still inside, or their bags still here?",
+                "required": true,
+                "helpText": "Answer Yes even if they leave soon after.",
+                "children": [
+                  {
+                    "id": "start-guest-time",
+                    "type": "time",
+                    "label": "Time you saw them",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "start-guest-present",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  },
+                  {
+                    "id": "start-guest-what-to-do",
+                    "type": "instruction",
+                    "label": "Stop",
+                    "helpText": "Do not enter rooms in use. Use + → Pause or continue tomorrow, and call the office.",
+                    "conditional": {
+                      "fieldId": "start-guest-present",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "start-unused",
+                "type": "yesno",
+                "label": "Does it look like nobody stayed?",
+                "required": true,
+                "helpText": "Beds untouched, towels unused, bins empty.",
+                "children": [
+                  {
+                    "id": "start-unused-stop",
+                    "type": "instruction",
+                    "label": "Stop. Do not clean yet",
+                    "helpText": "Ask the office first: + → Looks unused — ask the office. Wait for the answer before you clean.",
+                    "conditional": {
+                      "fieldId": "start-unused",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  },
+                  {
+                    "id": "start-unused-photos",
+                    "type": "photo",
+                    "label": "Photos of the untouched beds and bathroom",
+                    "required": true,
+                    "minPhotos": 2,
+                    "stampTag": "before",
+                    "evidenceCategory": "PROPERTY_CONFIRM",
+                    "conditional": {
+                      "fieldId": "start-unused",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  },
+                  {
+                    "id": "start-unused-answer",
+                    "type": "select",
+                    "label": "What did the office say?",
+                    "required": true,
+                    "options": [
+                      "Clean as normal",
+                      "Light refresh only",
+                      "Do not clean",
+                      "No answer after 15 minutes (then call)"
+                    ],
+                    "conditional": {
+                      "fieldId": "start-unused",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  },
+                  {
+                    "id": "start-unused-who",
+                    "type": "text",
+                    "label": "Who answered (name, or “no answer”)",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "start-unused",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "v5-arrival",
+            "title": "Arrival evidence",
+            "description": "Shows the place exactly as the guest left it. Protects you and the company.",
+            "fields": [
+              {
+                "id": "arrival-walkthrough-video",
+                "type": "video",
+                "label": "Arrival walkthrough video",
+                "required": true,
+                "mediaMode": "video",
+                "walkthroughVideo": "arrival",
+                "evidenceCategory": "PROPERTY_CONFIRM",
+                "severity": "high",
+                "instructions": "Walk slowly through every room before you touch anything. Open the oven, fridge and microwave."
+              },
+              {
+                "id": "arrival-before-photos",
+                "type": "photo",
+                "label": "Before photos (optional)",
+                "minPhotos": 0,
+                "stampTag": "before",
+                "evidenceCategory": "PROPERTY_CONFIRM",
+                "helpText": "Optional. Useful when something looks wrong."
+              },
+              {
+                "id": "arrival-damage",
+                "type": "yesno",
+                "label": "Any damage, stains or broken items?",
+                "required": true,
+                "helpText": "Yes opens the damage report. Add the photos there.",
+                "effects": [
+                  {
+                    "kind": "damage-report",
+                    "when": "yes",
+                    "area": "Found on arrival"
+                  }
+                ]
+              },
+              {
+                "id": "arrival-left-items",
+                "type": "yesno",
+                "label": "Guest items left behind?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "arrival-left-items-how",
+                    "type": "instruction",
+                    "label": "Log each item",
+                    "helpText": "Use + → Lost item found for each one.",
+                    "conditional": {
+                      "fieldId": "arrival-left-items",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "arrival-mess-level",
+                "type": "select",
+                "label": "How messy was it?",
+                "required": true,
+                "options": [
+                  "Normal",
+                  "Messy",
+                  "Excessive"
+                ],
+                "children": [
+                  {
+                    "id": "arrival-mess-photos",
+                    "type": "photo",
+                    "label": "Photos of the extra mess",
+                    "required": true,
+                    "minPhotos": 3,
+                    "stampTag": "before",
+                    "evidenceCategory": "PROPERTY_CONFIRM",
+                    "conditional": {
+                      "fieldId": "arrival-mess-level",
+                      "operator": "equals",
+                      "value": "Excessive"
+                    }
+                  },
+                  {
+                    "id": "arrival-mess-extra-time",
+                    "type": "instruction",
+                    "label": "Ask for extra time now",
+                    "helpText": "Use + → Extra pay request before you finish, not after.",
+                    "conditional": {
+                      "fieldId": "arrival-mess-level",
+                      "operator": "equals",
+                      "value": "Excessive"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "arrival-signs",
+                "type": "multiselect",
+                "label": "Any of these when you arrived?",
+                "required": true,
+                "options": [
+                  "Smoke or vape smell",
+                  "Signs of a party",
+                  "Pet hair or pet mess",
+                  "Strong bad smell",
+                  "Pests (roaches, ants, mice)",
+                  "Mould",
+                  "None of these"
+                ],
+                "helpText": "Pick all that apply.",
+                "children": [
+                  {
+                    "id": "arrival-signs-photos",
+                    "type": "photo",
+                    "label": "Photos of what you found",
+                    "required": true,
+                    "minPhotos": 2,
+                    "stampTag": "before",
+                    "evidenceCategory": "PROPERTY_CONFIRM",
+                    "conditional": {
+                      "fieldId": "arrival-signs",
+                      "operator": "oneOf",
+                      "value": [
+                        "Smoke or vape smell",
+                        "Signs of a party",
+                        "Pet hair or pet mess",
+                        "Strong bad smell",
+                        "Pests (roaches, ants, mice)",
+                        "Mould"
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "arrival-extra-guests",
+                "type": "yesno",
+                "label": "Beds or towels used for more guests than booked?",
+                "required": true,
+                "helpText": "Compare with the guest count on This booking.",
+                "children": [
+                  {
+                    "id": "arrival-extra-guests-detail",
+                    "type": "longtext",
+                    "label": "What did you see? Beds and towels used.",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "arrival-extra-guests",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  },
+                  {
+                    "id": "arrival-extra-guests-photo",
+                    "type": "photo",
+                    "label": "Photo of the extra beds or towels used",
+                    "required": true,
+                    "minPhotos": 1,
+                    "stampTag": "before",
+                    "evidenceCategory": "PROPERTY_CONFIRM",
+                    "conditional": {
+                      "fieldId": "arrival-extra-guests",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "arrival-electronics-ok",
+                "type": "yesno",
+                "label": "TV, Wi-Fi and lights all working?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "arrival-electronics-ok-detail",
+                    "type": "longtext",
+                    "label": "What is not working?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "arrival-electronics-ok",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  },
+                  {
+                    "id": "arrival-electronics-report",
+                    "type": "instruction",
+                    "label": "Report it",
+                    "helpText": "Use + → Maintenance issue so it is tracked.",
+                    "conditional": {
+                      "fieldId": "arrival-electronics-ok",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "arrival-tv-on",
+                "type": "photo",
+                "label": "TV switched on (screen showing)",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "PROPERTY_CONFIRM",
+                "helpText": "Shows the screen and the remote work."
+              }
+            ]
+          },
+          {
+            "id": "v5-kitchen",
+            "title": "Kitchen",
+            "fields": [
+              {
+                "id": "kitchen-food-left",
+                "type": "yesno",
+                "label": "Food or drinks left in the fridge, freezer, pantry, oven or microwave?",
+                "required": true,
+                "helpText": "Freezer and ice trays included.",
+                "children": [
+                  {
+                    "id": "kitchen-food-left-detail",
+                    "type": "longtext",
+                    "label": "What was left, and was it removed?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "kitchen-food-left",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "kitchen-fridge-freezer",
+                "type": "photo",
+                "label": "Fridge and freezer, empty and wiped, drawers out",
+                "required": true,
+                "minPhotos": 2,
+                "stampTag": "after",
+                "evidenceCategory": "KITCHEN",
+                "severity": "high",
+                "locationTag": "Kitchen",
+                "aiCriteria": "Fridge and freezer doors open, drawers pulled out, shelves empty of guest food and wiped, no spills or ice build-up."
+              },
+              {
+                "id": "kitchen-oven-microwave",
+                "type": "photo",
+                "label": "Inside the oven and microwave, doors open",
+                "required": true,
+                "minPhotos": 2,
+                "stampTag": "after",
+                "evidenceCategory": "KITCHEN",
+                "severity": "high",
+                "locationTag": "Kitchen",
+                "helpText": "The oven photo shows its floor, back wall and racks.",
+                "aiCriteria": "Oven door open with its floor, back wall and racks visible, and the microwave inside visible: no grease, crumbs or food splashes."
+              },
+              {
+                "id": "kitchen-dishwasher",
+                "type": "select",
+                "label": "Dishwasher",
+                "required": true,
+                "options": [
+                  "Emptied, filter cleaned",
+                  "Still running — reported",
+                  "Not emptied (explain)"
+                ],
+                "conditional": {
+                  "propertyField": "hasDishwasher",
+                  "operator": "equals",
+                  "value": true
+                },
+                "locationTag": "Kitchen",
+                "children": [
+                  {
+                    "id": "kitchen-dishwasher-filter",
+                    "type": "photo",
+                    "label": "Dishwasher filter, cleaned",
+                    "required": true,
+                    "minPhotos": 1,
+                    "stampTag": "after",
+                    "evidenceCategory": "KITCHEN",
+                    "conditional": {
+                      "fieldId": "kitchen-dishwasher",
+                      "operator": "equals",
+                      "value": "Emptied, filter cleaned"
+                    }
+                  },
+                  {
+                    "id": "kitchen-dishwasher-why",
+                    "type": "longtext",
+                    "label": "Why was it not emptied?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "kitchen-dishwasher",
+                      "operator": "equals",
+                      "value": "Not emptied (explain)"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "kitchen-benches-sink",
+                "type": "photo",
+                "label": "Benches, sink, drain and tap base",
+                "required": true,
+                "minPhotos": 2,
+                "stampTag": "after",
+                "evidenceCategory": "KITCHEN",
+                "locationTag": "Kitchen"
+              },
+              {
+                "id": "kitchen-small-appliances",
+                "type": "photo",
+                "label": "Kettle empty, toaster crumb tray out, coffee machine pods out",
+                "required": true,
+                "minPhotos": 2,
+                "stampTag": "after",
+                "evidenceCategory": "KITCHEN",
+                "locationTag": "Kitchen"
+              },
+              {
+                "id": "kitchen-cupboards-cutlery",
+                "type": "photo",
+                "label": "Cupboards and cutlery drawer, set out neatly",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "KITCHEN",
+                "locationTag": "Kitchen"
+              },
+              {
+                "id": "kitchen-pantry",
+                "type": "select",
+                "label": "Pantry basics: salt, pepper, oil, sugar, tea and coffee",
+                "required": true,
+                "options": [
+                  "Stocked",
+                  "Low — reported",
+                  "Not supplied here"
+                ],
+                "children": [
+                  {
+                    "id": "kitchen-pantry-report",
+                    "type": "instruction",
+                    "label": "Report it now",
+                    "helpText": "Tell the office in the note at the end. Use + → Urgent stock only if guests arrive today without them.",
+                    "conditional": {
+                      "fieldId": "kitchen-pantry",
+                      "operator": "equals",
+                      "value": "Low — reported"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "kitchen-tea-towels",
+                "type": "counter",
+                "label": "Clean tea towels left out",
+                "required": true,
+                "min": 0,
+                "helpText": "Count the clean ones you left for the guests."
+              },
+              {
+                "id": "kitchen-hand-checked",
+                "type": "yesno",
+                "label": "Checked every pot, pan, glass, plate and cutlery piece by hand?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "kitchen-hand-checked-detail",
+                    "type": "longtext",
+                    "label": "What was not checked, and why?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "kitchen-hand-checked",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "kitchen-splashback",
+                "type": "checkbox",
+                "label": "Splashback and rangehood front wiped",
+                "required": true
+              },
+              {
+                "id": "kitchen-fronts",
+                "type": "checkbox",
+                "label": "Cupboard and drawer fronts and handles wiped; fridge outside wiped",
+                "required": true
+              },
+              {
+                "id": "kitchen-under-sink",
+                "type": "checkbox",
+                "label": "Under the sink checked: dry, no leak",
+                "required": true
+              },
+              {
+                "id": "kitchen-setout",
+                "type": "checkbox",
+                "label": "Dish liquid, sponge and paper towel set out as in the reference photos",
+                "required": true
+              },
+              {
+                "id": "kitchen-closeup-rangehood",
+                "type": "photo",
+                "label": "Close-up: rangehood filter",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "KITCHEN",
+                "frequency": "ROTATIONAL",
+                "rotationEveryNCleans": 3,
+                "locationTag": "Kitchen"
+              },
+              {
+                "id": "kitchen-closeup-under-toaster",
+                "type": "photo",
+                "label": "Close-up: under the kettle and toaster",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "KITCHEN",
+                "frequency": "ROTATIONAL",
+                "rotationEveryNCleans": 4,
+                "locationTag": "Kitchen"
+              }
+            ]
+          },
+          {
+            "id": "v5-bedroom",
+            "title": "Bedroom",
+            "repeatBy": "bedrooms",
+            "fields": [
+              {
+                "id": "bed-protector",
+                "type": "photo",
+                "label": "Mattress protector before the new sheets go on",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "before",
+                "evidenceCategory": "BEDROOM",
+                "severity": "high",
+                "locationTag": "Bedroom",
+                "aiCriteria": "Bare mattress protector on the bed before new sheets: the whole surface visible. Note any stain."
+              },
+              {
+                "id": "bed-stain",
+                "type": "yesno",
+                "label": "Any stains on the protector, pillows or doona insert?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "bed-stain-photo",
+                    "type": "photo",
+                    "label": "Photo of the stain",
+                    "required": true,
+                    "minPhotos": 1,
+                    "stampTag": "damage",
+                    "evidenceCategory": "BEDROOM",
+                    "conditional": {
+                      "fieldId": "bed-stain",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  },
+                  {
+                    "id": "bed-stain-how",
+                    "type": "instruction",
+                    "label": "Swap it",
+                    "helpText": "Swap it from the spare set and keep the stained one for the office. No spare? Say so in the note at the end.",
+                    "conditional": {
+                      "fieldId": "bed-stain",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "bed-linen-fresh",
+                "type": "yesno",
+                "label": "All linen fresh: sheets, pillowcases and doona cover?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "bed-linen-fresh-detail",
+                    "type": "longtext",
+                    "label": "What was not changed, and why?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "bed-linen-fresh",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "bed-made",
+                "type": "photo",
+                "label": "Bed made, two angles",
+                "required": true,
+                "minPhotos": 2,
+                "stampTag": "after",
+                "evidenceCategory": "BEDROOM",
+                "severity": "high",
+                "locationTag": "Bedroom",
+                "aiCriteria": "Bed made tight with fresh linen, pillows set as in the reference photos, no creases, hair or stains."
+              },
+              {
+                "id": "bed-under",
+                "type": "photo",
+                "label": "Under the bed, torch on",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "BEDROOM",
+                "locationTag": "Bedroom",
+                "aiCriteria": "Floor under the bed lit by torch, clean: no dust, rubbish or guest items."
+              },
+              {
+                "id": "bed-towel-sets",
+                "type": "counter",
+                "label": "Towel sets on the bed",
+                "required": true,
+                "min": 0,
+                "helpText": "One set for each guest sleeping in this room. The guest count is on This booking."
+              },
+              {
+                "id": "bed-wardrobe-here",
+                "type": "select",
+                "label": "Wardrobe in this room?",
+                "required": true,
+                "options": [
+                  "Wardrobe in this room",
+                  "No wardrobe in this room"
+                ],
+                "children": [
+                  {
+                    "id": "bed-wardrobe",
+                    "type": "photo",
+                    "label": "Inside the wardrobe: hangers lined up, nothing left behind",
+                    "required": true,
+                    "minPhotos": 1,
+                    "stampTag": "after",
+                    "evidenceCategory": "BEDROOM",
+                    "conditional": {
+                      "fieldId": "bed-wardrobe-here",
+                      "operator": "equals",
+                      "value": "Wardrobe in this room"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "bed-items-found",
+                "type": "yesno",
+                "label": "Anything left behind by guests in this room?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "bed-items-found-how",
+                    "type": "instruction",
+                    "label": "Log it",
+                    "helpText": "Use + → Lost item found for each item.",
+                    "conditional": {
+                      "fieldId": "bed-items-found",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "bed-bedside",
+                "type": "checkbox",
+                "label": "Bedside tables and lamps wiped, drawers checked",
+                "required": true
+              },
+              {
+                "id": "bed-switches",
+                "type": "checkbox",
+                "label": "Light switches, frames and mirrors wiped",
+                "required": true
+              },
+              {
+                "id": "bed-windows",
+                "type": "checkbox",
+                "label": "Window sills and tracks wiped",
+                "required": true
+              },
+              {
+                "id": "bed-skirting",
+                "type": "checkbox",
+                "label": "Skirting wiped where it looks dirty",
+                "required": true
+              },
+              {
+                "id": "bed-final-look",
+                "type": "photo",
+                "label": "Final look from the doorway",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "FINAL",
+                "locationTag": "Bedroom"
+              },
+              {
+                "id": "bed-closeup-wardrobe-top",
+                "type": "photo",
+                "label": "Close-up: top of the wardrobe or bedhead",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "BEDROOM",
+                "frequency": "ROTATIONAL",
+                "rotationEveryNCleans": 4,
+                "locationTag": "Bedroom"
+              }
+            ]
+          },
+          {
+            "id": "v5-bathroom",
+            "title": "Bathroom",
+            "repeatBy": "bathrooms",
+            "fields": [
+              {
+                "id": "bath-toilet",
+                "type": "photo",
+                "label": "Toilet: under the lid and around the base",
+                "required": true,
+                "minPhotos": 2,
+                "stampTag": "after",
+                "evidenceCategory": "BATHROOM",
+                "severity": "high",
+                "locationTag": "Bathroom",
+                "aiCriteria": "Toilet seat and lid up, bowl clean with no marks, and the base and floor corners around the toilet clean and dry."
+              },
+              {
+                "id": "bath-shower",
+                "type": "photo",
+                "label": "Shower or bath: glass dry, walls, drain clear",
+                "required": true,
+                "minPhotos": 2,
+                "stampTag": "after",
+                "evidenceCategory": "BATHROOM",
+                "severity": "high",
+                "locationTag": "Bathroom",
+                "aiCriteria": "Shower or bath glass dry and streak-free, walls and grout clean, drain clear of hair."
+              },
+              {
+                "id": "bath-basin-mirror",
+                "type": "photo",
+                "label": "Basin and mirror",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "BATHROOM",
+                "locationTag": "Bathroom"
+              },
+              {
+                "id": "bath-mould-gone",
+                "type": "yesno",
+                "label": "All mould gone from the shower seal, grout and corners?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "bath-mould-photo",
+                    "type": "photo",
+                    "label": "Photo of the mould that would not come off",
+                    "required": true,
+                    "minPhotos": 1,
+                    "stampTag": "damage",
+                    "evidenceCategory": "BATHROOM",
+                    "conditional": {
+                      "fieldId": "bath-mould-gone",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  },
+                  {
+                    "id": "bath-mould-detail",
+                    "type": "longtext",
+                    "label": "What would not come off, and where?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "bath-mould-gone",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "bath-leaks",
+                "type": "yesno",
+                "label": "Any leak, drip, slow drain or toilet that keeps running?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "bath-leaks-detail",
+                    "type": "longtext",
+                    "label": "What and where?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "bath-leaks",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "bath-mat-hand-towels",
+                "type": "select",
+                "label": "Bath mat and hand towels",
+                "required": true,
+                "options": [
+                  "Replaced",
+                  "Not supplied here"
+                ]
+              },
+              {
+                "id": "bath-amenities",
+                "type": "photo",
+                "label": "Bath mat, hand towels and amenities, as set out",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "BATHROOM",
+                "locationTag": "Bathroom",
+                "helpText": "Toilet paper is counted once, in Supplies."
+              },
+              {
+                "id": "bath-fan-bin",
+                "type": "checkbox",
+                "label": "Exhaust fan cover dust-free; bin emptied with a new liner",
+                "required": true
+              },
+              {
+                "id": "bath-floor",
+                "type": "checkbox",
+                "label": "Floor last: hair picked up, corners wiped, then mopped",
+                "required": true
+              },
+              {
+                "id": "bath-final",
+                "type": "photo",
+                "label": "Final bathroom photo, wide from the doorway",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "FINAL",
+                "locationTag": "Bathroom"
+              },
+              {
+                "id": "bath-closeup-grout",
+                "type": "photo",
+                "label": "Close-up: grout in the shower corner",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "BATHROOM",
+                "frequency": "ROTATIONAL",
+                "rotationEveryNCleans": 3,
+                "locationTag": "Bathroom"
+              }
+            ]
+          },
+          {
+            "id": "v5-living",
+            "title": "Living and dining",
+            "fields": [
+              {
+                "id": "living-under-cushions",
+                "type": "photo",
+                "label": "Sofa cushions lifted, and under the sofa",
+                "required": true,
+                "minPhotos": 2,
+                "stampTag": "after",
+                "evidenceCategory": "LIVING",
+                "severity": "high",
+                "locationTag": "Living",
+                "aiCriteria": "Sofa cushions lifted showing the base clean, and the floor under the sofa clean: no crumbs, coins or hair."
+              },
+              {
+                "id": "living-behind-tracks",
+                "type": "photo",
+                "label": "Behind the sofa, and the sliding door or window track",
+                "required": true,
+                "minPhotos": 2,
+                "stampTag": "after",
+                "evidenceCategory": "LIVING",
+                "locationTag": "Living"
+              },
+              {
+                "id": "living-sofa-bed-made",
+                "type": "photo",
+                "label": "Sofa bed made up",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "LIVING",
+                "conditional": {
+                  "propertyField": "makeUpSofaBed",
+                  "operator": "equals",
+                  "value": true
+                },
+                "locationTag": "Living",
+                "helpText": "Only at properties where the client wants the sofa bed made up."
+              },
+              {
+                "id": "living-sofa-bed-spares",
+                "type": "select",
+                "label": "Spare pillows and blanket for the sofa bed",
+                "required": true,
+                "options": [
+                  "In place",
+                  "Missing — reported",
+                  "Not supplied here"
+                ],
+                "conditional": {
+                  "propertyField": "hasSofaBed",
+                  "operator": "equals",
+                  "value": true
+                }
+              },
+              {
+                "id": "living-remotes",
+                "type": "yesno",
+                "label": "All TV and air-con remotes there and working?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "living-remotes-detail",
+                    "type": "longtext",
+                    "label": "Which remote, and what is wrong?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "living-remotes",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "living-house-manual",
+                "type": "yesno",
+                "label": "House manual out for the guests?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "living-house-manual-detail",
+                    "type": "longtext",
+                    "label": "Why is it not out?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "living-house-manual",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ],
+                "conditional": {
+                  "propertyField": "hasHouseManual",
+                  "operator": "equals",
+                  "value": true
+                }
+              },
+              {
+                "id": "living-wifi-card",
+                "type": "yesno",
+                "label": "Wi-Fi card out for the guests?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "living-wifi-card-detail",
+                    "type": "longtext",
+                    "label": "Why is it not out?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "living-wifi-card",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ],
+                "conditional": {
+                  "propertyField": "hasWifiCard",
+                  "operator": "equals",
+                  "value": true
+                }
+              },
+              {
+                "id": "living-pet-hair",
+                "type": "yesno",
+                "label": "Pet hair removed from the sofa, rugs and beds?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "living-pet-hair-detail",
+                    "type": "longtext",
+                    "label": "Where is pet hair still left?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "living-pet-hair",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ],
+                "conditional": {
+                  "fieldId": "arrival-signs",
+                  "operator": "contains",
+                  "value": "Pet hair or pet mess"
+                }
+              },
+              {
+                "id": "plants-soil",
+                "type": "select",
+                "label": "Plants: soil checked",
+                "required": true,
+                "options": [
+                  "Soil dry, watered",
+                  "Soil still damp, no water needed",
+                  "Plant looks unwell"
+                ],
+                "conditional": {
+                  "propertyField": "hasLivePlants",
+                  "operator": "equals",
+                  "value": true
+                },
+                "children": [
+                  {
+                    "id": "plants-unwell-photo",
+                    "type": "photo",
+                    "label": "Photo of the unwell plant",
+                    "required": true,
+                    "minPhotos": 1,
+                    "stampTag": "after",
+                    "evidenceCategory": "PROPERTY_CONFIRM",
+                    "conditional": {
+                      "fieldId": "plants-soil",
+                      "operator": "equals",
+                      "value": "Plant looks unwell"
+                    }
+                  },
+                  {
+                    "id": "plants-unwell-note",
+                    "type": "longtext",
+                    "label": "What looks wrong?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "plants-soil",
+                      "operator": "equals",
+                      "value": "Plant looks unwell"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "living-dining",
+                "type": "select",
+                "label": "Dining table and chairs",
+                "required": true,
+                "options": [
+                  "Dining table here",
+                  "No dining table here"
+                ],
+                "children": [
+                  {
+                    "id": "living-dining-chairs",
+                    "type": "checkbox",
+                    "label": "Dining table, chairs and legs wiped, chairs tucked in",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "living-dining",
+                      "operator": "equals",
+                      "value": "Dining table here"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "living-corners",
+                "type": "checkbox",
+                "label": "Hard-to-reach corners wiped by hand",
+                "required": true
+              },
+              {
+                "id": "living-glass",
+                "type": "checkbox",
+                "label": "Mirrors, glass panels and handrails spot-cleaned",
+                "required": true
+              },
+              {
+                "id": "living-storage",
+                "type": "checkbox",
+                "label": "Every cupboard and storage space opened and checked",
+                "required": true
+              },
+              {
+                "id": "living-closeup-tv-unit",
+                "type": "photo",
+                "label": "Close-up: top of the TV unit and behind the TV",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "LIVING",
+                "frequency": "ROTATIONAL",
+                "rotationEveryNCleans": 4,
+                "locationTag": "Living"
+              }
+            ]
+          },
+          {
+            "id": "v5-entry",
+            "title": "Entry, hallway and stairs",
+            "fields": [
+              {
+                "id": "entry-hallway",
+                "type": "photo",
+                "label": "Entry and hallway",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "LIVING",
+                "locationTag": "Entry"
+              },
+              {
+                "id": "entry-stairs",
+                "type": "select",
+                "label": "Stairs",
+                "required": true,
+                "options": [
+                  "Stairs vacuumed, banister wiped",
+                  "No stairs"
+                ]
+              },
+              {
+                "id": "entry-mat",
+                "type": "checkbox",
+                "label": "Entrance mat shaken and straight",
+                "required": true
+              }
+            ]
+          },
+          {
+            "id": "v5-utility",
+            "title": "Laundry area and cupboard",
+            "description": "The bag count and pickup photo go in Wrap up.",
+            "fields": [
+              {
+                "id": "laundry-area-evidence-status",
+                "type": "select",
+                "label": "Laundry-area evidence",
+                "required": true,
+                "options": [
+                  "Photo supplied",
+                  "Photo not taken",
+                  "Not applicable — no laundry area or appliances"
+                ]
+              },
+              {
+                "id": "laundry-area-appliance-photo",
+                "type": "photo",
+                "label": "Laundry area, washing machine and dryer: doors open, lint filter clean",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "PROPERTY_CONFIRM",
+                "locationTag": "Laundry area",
+                "conditional": {
+                  "fieldId": "laundry-area-evidence-status",
+                  "operator": "equals",
+                  "value": "Photo supplied"
+                }
+              },
+              {
+                "id": "laundry-area-photo-not-taken-reason",
+                "type": "longtext",
+                "label": "Why was the laundry-area photo not taken?",
+                "required": true,
+                "helpText": "Record what actually happened. This records missing evidence; it does not claim a photo was supplied.",
+                "conditional": {
+                  "fieldId": "laundry-area-evidence-status",
+                  "operator": "equals",
+                  "value": "Photo not taken"
+                }
+              },
+              {
+                "id": "utility-detergent",
+                "type": "select",
+                "label": "Guest laundry detergent",
+                "required": true,
+                "options": [
+                  "Enough for the next guests",
+                  "Low — reported",
+                  "None — reported",
+                  "Not supplied here"
+                ],
+                "children": [
+                  {
+                    "id": "utility-detergent-report",
+                    "type": "instruction",
+                    "label": "Report it now",
+                    "helpText": "Tell the office in the note at the end.",
+                    "conditional": {
+                      "fieldId": "utility-detergent",
+                      "operator": "oneOf",
+                      "value": [
+                        "Low — reported",
+                        "None — reported"
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "utility-dirty-left",
+                "type": "yesno",
+                "label": "Any dirty linen or towels left in rooms, the washer or the dryer?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "utility-dirty-left-detail",
+                    "type": "longtext",
+                    "label": "What was left and why?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "utility-dirty-left",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "utility-linen-bin",
+                "type": "select",
+                "label": "Laundry bin for the dirty linen bags",
+                "required": true,
+                "options": [
+                  "Locked bin here",
+                  "No laundry bin here"
+                ],
+                "conditional": {
+                  "propertyField": "laundryEnabled",
+                  "operator": "equals",
+                  "value": true
+                },
+                "children": [
+                  {
+                    "id": "utility-linen-bin-photo",
+                    "type": "photo",
+                    "label": "Laundry bin closed and locked",
+                    "required": true,
+                    "minPhotos": 1,
+                    "stampTag": "after",
+                    "evidenceCategory": "PROPERTY_CONFIRM",
+                    "conditional": {
+                      "fieldId": "utility-linen-bin",
+                      "operator": "equals",
+                      "value": "Locked bin here"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "utility-cupboard",
+                "type": "photo",
+                "label": "Linen and cleaner's cupboard: tidy, products upright, then locked",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "PROPERTY_CONFIRM",
+                "locationTag": "Laundry area"
+              },
+              {
+                "id": "utility-vacuum",
+                "type": "checkbox",
+                "label": "Vacuum emptied and the filter cleaned",
+                "required": true
+              }
+            ]
+          },
+          {
+            "id": "v5-balcony",
+            "title": "Balcony",
+            "conditional": {
+              "propertyField": "hasBalcony",
+              "operator": "equals",
+              "value": true
+            },
+            "fields": [
+              {
+                "id": "balcony-area",
+                "type": "photo",
+                "label": "Balcony floor, furniture and glass",
+                "required": true,
+                "minPhotos": 2,
+                "stampTag": "after",
+                "evidenceCategory": "OUTDOOR",
+                "locationTag": "Balcony"
+              },
+              {
+                "id": "balcony-swept",
+                "type": "checkbox",
+                "label": "Balcony swept: corners, edges and the drain",
+                "required": true
+              },
+              {
+                "id": "balcony-butts-bottles",
+                "type": "yesno",
+                "label": "Cigarette butts, vape items or bottles outside?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "balcony-butts-bottles-photo",
+                    "type": "photo",
+                    "label": "Photo before you cleared them",
+                    "required": true,
+                    "minPhotos": 1,
+                    "stampTag": "before",
+                    "evidenceCategory": "OUTDOOR",
+                    "conditional": {
+                      "fieldId": "balcony-butts-bottles",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "v5-garden",
+            "title": "Garden or patio",
+            "conditional": {
+              "propertyField": "hasGarden",
+              "operator": "equals",
+              "value": true
+            },
+            "fields": [
+              {
+                "id": "garden-area",
+                "type": "photo",
+                "label": "Garden or patio, outdoor furniture",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "OUTDOOR",
+                "locationTag": "Outdoor"
+              },
+              {
+                "id": "garden-furniture",
+                "type": "checkbox",
+                "label": "Outdoor furniture wiped and set out",
+                "required": true
+              }
+            ]
+          },
+          {
+            "id": "v5-bbq",
+            "title": "BBQ",
+            "conditional": {
+              "propertyField": "hasBbq",
+              "operator": "equals",
+              "value": true
+            },
+            "fields": [
+              {
+                "id": "bbq-state",
+                "type": "select",
+                "label": "BBQ",
+                "required": true,
+                "options": [
+                  "Cleaned — grill and drip tray",
+                  "Not used, left clean",
+                  "Not cleaned (explain)"
+                ],
+                "children": [
+                  {
+                    "id": "bbq-photo",
+                    "type": "photo",
+                    "label": "BBQ grill and drip tray",
+                    "required": true,
+                    "minPhotos": 1,
+                    "stampTag": "after",
+                    "evidenceCategory": "OUTDOOR",
+                    "conditional": {
+                      "fieldId": "bbq-state",
+                      "operator": "equals",
+                      "value": "Cleaned — grill and drip tray"
+                    }
+                  },
+                  {
+                    "id": "bbq-why",
+                    "type": "longtext",
+                    "label": "Why was the BBQ not cleaned?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "bbq-state",
+                      "operator": "equals",
+                      "value": "Not cleaned (explain)"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "v5-pool",
+            "title": "Pool",
+            "conditional": {
+              "propertyField": "hasPool",
+              "operator": "equals",
+              "value": true
+            },
+            "fields": [
+              {
+                "id": "pool-area",
+                "type": "photo",
+                "label": "Pool, surrounds and gate",
+                "required": true,
+                "minPhotos": 2,
+                "stampTag": "after",
+                "evidenceCategory": "OUTDOOR",
+                "locationTag": "Outdoor",
+                "aiCriteria": "Pool surface clear of debris, surrounds tidy, the pool gate shut."
+              },
+              {
+                "id": "pool-gate-latch",
+                "type": "yesno",
+                "label": "Pool gate swings shut and latches by itself?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "pool-gate-latch-detail",
+                    "type": "longtext",
+                    "label": "What is wrong with the gate? Call the office now.",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "pool-gate-latch",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ],
+                "severity": "high"
+              }
+            ]
+          },
+          {
+            "id": "v5-spa",
+            "title": "Spa or hot tub",
+            "conditional": {
+              "propertyField": "hasSpa",
+              "operator": "equals",
+              "value": true
+            },
+            "fields": [
+              {
+                "id": "spa-area",
+                "type": "photo",
+                "label": "Spa or hot tub, cover on",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "OUTDOOR",
+                "locationTag": "Outdoor"
+              },
+              {
+                "id": "spa-cover",
+                "type": "yesno",
+                "label": "Cover on and locked?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "spa-cover-detail",
+                    "type": "longtext",
+                    "label": "What is wrong with the cover?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "spa-cover",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "v5-rubbish",
+            "title": "Rubbish and recycling",
+            "fields": [
+              {
+                "id": "rubbish-inside-bins",
+                "type": "photo",
+                "label": "Inside bins emptied and relined",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "PROPERTY_CONFIRM",
+                "locationTag": "Rubbish"
+              },
+              {
+                "id": "rubbish-outside-bins",
+                "type": "select",
+                "label": "Outside bins",
+                "required": true,
+                "options": [
+                  "Taken out for bin day",
+                  "Not bin day, bins tidy",
+                  "No outside bins here",
+                  "Bins full — reported"
+                ],
+                "children": [
+                  {
+                    "id": "rubbish-outside-full",
+                    "type": "longtext",
+                    "label": "Which bins are full?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "rubbish-outside-bins",
+                      "operator": "equals",
+                      "value": "Bins full — reported"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "rubbish-recycling",
+                "type": "yesno",
+                "label": "Recycling sorted into the right bin?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "rubbish-recycling-detail",
+                    "type": "longtext",
+                    "label": "What was not sorted, and why?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "rubbish-recycling",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "v5-supplies",
+            "title": "Supplies",
+            "description": "Counted at every clean. A count below the line tells the office straight away.",
+            "fields": [
+              {
+                "id": "stock-how",
+                "type": "instruction",
+                "label": "How to count",
+                "helpText": "Count what is left for the next guests, not what you used. Open packs count as one."
+              },
+              {
+                "id": "stock-toilet-paper",
+                "type": "stock_count",
+                "label": "Toilet paper rolls left",
+                "required": true,
+                "stockItemId": "DEF-TP",
+                "stockItemName": "Toilet Paper [DEF-TP: pick item]",
+                "unit": "roll",
+                "helpText": "Count what is left for the next guests.",
+                "effects": [
+                  {
+                    "kind": "urgent-stock-below",
+                    "threshold": 4
+                  }
+                ]
+              },
+              {
+                "id": "stock-bin-liners",
+                "type": "stock_count",
+                "label": "Bin liners left",
+                "required": true,
+                "stockItemId": "DEF-BINBAG-S",
+                "stockItemName": "Bin Bags (Small) [DEF-BINBAG-S: pick item]",
+                "unit": "bag",
+                "helpText": "Count what is left for the next guests.",
+                "effects": [
+                  {
+                    "kind": "urgent-stock-below",
+                    "threshold": 5
+                  }
+                ]
+              },
+              {
+                "id": "stock-paper-towel",
+                "type": "stock_count",
+                "label": "Paper towel rolls left",
+                "required": true,
+                "stockItemId": "DEF-PAPERTOWEL",
+                "stockItemName": "Paper Towel [DEF-PAPERTOWEL: pick item]",
+                "unit": "roll",
+                "helpText": "Count what is left for the next guests.",
+                "effects": [
+                  {
+                    "kind": "urgent-stock-below",
+                    "threshold": 2
+                  }
+                ]
+              },
+              {
+                "id": "stock-dishwasher-tabs",
+                "type": "stock_count",
+                "label": "Dishwasher tablets left",
+                "required": true,
+                "stockItemId": "DEF-DISHTABS",
+                "stockItemName": "Dishwasher Tablets [DEF-DISHTABS: pick item]",
+                "unit": "tablet",
+                "helpText": "Count what is left for the next guests.",
+                "effects": [
+                  {
+                    "kind": "urgent-stock-below",
+                    "threshold": 10
+                  }
+                ],
+                "conditional": {
+                  "propertyField": "hasDishwasher",
+                  "operator": "equals",
+                  "value": true
+                }
+              },
+              {
+                "id": "stock-hand-soap",
+                "type": "stock_count",
+                "label": "Hand soap left",
+                "required": true,
+                "stockItemId": "DEF-HANDSOAP",
+                "stockItemName": "Hand Soap [DEF-HANDSOAP: pick item]",
+                "unit": "bottle",
+                "helpText": "Count what is left for the next guests.",
+                "effects": [
+                  {
+                    "kind": "urgent-stock-below",
+                    "threshold": 1
+                  }
+                ],
+                "conditional": {
+                  "propertyField": "inventoryEnabled",
+                  "operator": "equals",
+                  "value": true
+                }
+              },
+              {
+                "id": "stock-shampoo",
+                "type": "stock_count",
+                "label": "Shampoo left",
+                "required": true,
+                "stockItemId": "DEF-SHAMPOO",
+                "stockItemName": "Shampoo [DEF-SHAMPOO: pick item]",
+                "unit": "bottle",
+                "helpText": "Count what is left for the next guests.",
+                "effects": [
+                  {
+                    "kind": "urgent-stock-below",
+                    "threshold": 1
+                  }
+                ],
+                "conditional": {
+                  "propertyField": "inventoryEnabled",
+                  "operator": "equals",
+                  "value": true
+                }
+              },
+              {
+                "id": "stock-conditioner",
+                "type": "stock_count",
+                "label": "Conditioner left",
+                "required": true,
+                "stockItemId": "DEF-CONDITIONER",
+                "stockItemName": "Conditioner [DEF-CONDITIONER: pick item]",
+                "unit": "bottle",
+                "helpText": "Count what is left for the next guests.",
+                "effects": [
+                  {
+                    "kind": "urgent-stock-below",
+                    "threshold": 1
+                  }
+                ],
+                "conditional": {
+                  "propertyField": "inventoryEnabled",
+                  "operator": "equals",
+                  "value": true
+                }
+              },
+              {
+                "id": "stock-body-wash",
+                "type": "stock_count",
+                "label": "Body wash left",
+                "required": true,
+                "stockItemId": "DEF-BODYWASH",
+                "stockItemName": "Body Wash [DEF-BODYWASH: pick item]",
+                "unit": "bottle",
+                "helpText": "Count what is left for the next guests.",
+                "effects": [
+                  {
+                    "kind": "urgent-stock-below",
+                    "threshold": 1
+                  }
+                ],
+                "conditional": {
+                  "propertyField": "inventoryEnabled",
+                  "operator": "equals",
+                  "value": true
+                }
+              },
+              {
+                "id": "stock-coffee",
+                "type": "stock_count",
+                "label": "Coffee pods left",
+                "required": true,
+                "stockItemId": "DEF-COFFEECAPS",
+                "stockItemName": "Coffee Capsules [DEF-COFFEECAPS: pick item]",
+                "unit": "pod",
+                "helpText": "Count what is left for the next guests.",
+                "effects": [
+                  {
+                    "kind": "urgent-stock-below",
+                    "threshold": 10
+                  }
+                ],
+                "conditional": {
+                  "propertyField": "inventoryEnabled",
+                  "operator": "equals",
+                  "value": true
+                }
+              },
+              {
+                "id": "stock-tea",
+                "type": "stock_count",
+                "label": "Tea bags left",
+                "required": true,
+                "stockItemId": "DEF-TEABAG",
+                "stockItemName": "Tea Bags [DEF-TEABAG: pick item]",
+                "unit": "bag",
+                "helpText": "Count what is left for the next guests.",
+                "effects": [
+                  {
+                    "kind": "urgent-stock-below",
+                    "threshold": 10
+                  }
+                ],
+                "conditional": {
+                  "propertyField": "inventoryEnabled",
+                  "operator": "equals",
+                  "value": true
+                }
+              },
+              {
+                "id": "stock-dish-liquid",
+                "type": "stock_count",
+                "label": "Dish liquid left",
+                "required": true,
+                "stockItemId": "DEF-DISHLIQUID",
+                "stockItemName": "Dishwashing Liquid [DEF-DISHLIQUID: pick item]",
+                "unit": "bottle",
+                "helpText": "Count what is left for the next guests.",
+                "effects": [
+                  {
+                    "kind": "urgent-stock-below",
+                    "threshold": 1
+                  }
+                ],
+                "conditional": {
+                  "propertyField": "inventoryEnabled",
+                  "operator": "equals",
+                  "value": true
+                }
+              },
+              {
+                "id": "supplies-low",
+                "type": "yesno",
+                "label": "Is anything else low or run out?",
+                "required": true,
+                "conditional": {
+                  "propertyField": "inventoryEnabled",
+                  "operator": "equals",
+                  "value": false
+                },
+                "children": [
+                  {
+                    "id": "supplies-low-which",
+                    "type": "multiselect",
+                    "label": "What is low or out?",
+                    "required": true,
+                    "options": [
+                      "Toilet paper",
+                      "Bin liners",
+                      "Paper towel",
+                      "Hand soap",
+                      "Shampoo or conditioner",
+                      "Body wash",
+                      "Dish liquid",
+                      "Coffee or tea",
+                      "Something else"
+                    ],
+                    "conditional": {
+                      "fieldId": "supplies-low",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "v5-safety",
+            "title": "Safety and amenities",
+            "fields": [
+              {
+                "id": "safety-smoke-alarm",
+                "type": "yesno",
+                "label": "Smoke alarm quiet, no chirping? (optional)",
+                "helpText": "Optional. Cleaners do not test smoke alarms; leave blank if you did not notice."
+              },
+              {
+                "id": "safety-fire-blanket",
+                "type": "select",
+                "label": "Fire blanket or extinguisher",
+                "required": true,
+                "options": [
+                  "In place",
+                  "Missing — reported",
+                  "Not supplied here"
+                ]
+              },
+              {
+                "id": "safety-first-aid",
+                "type": "select",
+                "label": "First-aid kit",
+                "required": true,
+                "options": [
+                  "In place",
+                  "Missing — reported",
+                  "Not supplied here"
+                ]
+              },
+              {
+                "id": "safety-missing-amenities",
+                "type": "multiselect",
+                "label": "Anything from the listing missing?",
+                "required": true,
+                "options": [
+                  "Hairdryer",
+                  "Iron and board",
+                  "Kettle",
+                  "Toaster",
+                  "Coffee machine",
+                  "Umbrella",
+                  "Beach gear",
+                  "Something else",
+                  "Nothing missing"
+                ],
+                "helpText": "Pick all that are missing.",
+                "children": [
+                  {
+                    "id": "safety-missing-detail",
+                    "type": "longtext",
+                    "label": "What is missing, and where should it be?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "safety-missing-amenities",
+                      "operator": "oneOf",
+                      "value": [
+                        "Hairdryer",
+                        "Iron and board",
+                        "Kettle",
+                        "Toaster",
+                        "Coffee machine",
+                        "Umbrella",
+                        "Beach gear",
+                        "Something else"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "v5-final",
+            "title": "Final walk and staging",
+            "fields": [
+              {
+                "id": "final-how",
+                "type": "instruction",
+                "label": "Walk it like a guest",
+                "helpText": "Start at the front door. Look at every room the way the guest will see it."
+              },
+              {
+                "id": "floors-order",
+                "type": "yesno",
+                "label": "Vacuumed first, then mopped, working back to the door?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "floors-order-detail",
+                    "type": "longtext",
+                    "label": "What was done differently?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "floors-order",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "final-walked",
+                "type": "yesno",
+                "label": "Walked every room again after the final mop and fixed what you found?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "final-walked-detail",
+                    "type": "longtext",
+                    "label": "Which rooms were not checked again, and why?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "final-walked",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "final-mismatch",
+                "type": "yesno",
+                "label": "Anything not like the reference photos?",
+                "required": true,
+                "helpText": "Compare with Property guide → Reference photos.",
+                "children": [
+                  {
+                    "id": "final-mismatch-detail",
+                    "type": "longtext",
+                    "label": "What is different?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "final-mismatch",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "final-no-hair",
+                "type": "checkbox",
+                "label": "No hair anywhere: floors, bathroom, beds, cupboards",
+                "required": true
+              },
+              {
+                "id": "final-staging",
+                "type": "checkbox",
+                "label": "Beds smooth, cushions straight, towels even, blinds set as in the reference photos",
+                "required": true
+              },
+              {
+                "id": "final-living",
+                "type": "photo",
+                "label": "Final look: living area from the listing angle",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "FINAL",
+                "severity": "high",
+                "aiCriteria": "Living area from the listing angle: tidy, cushions straight, blinds set, floor clean, nothing left by guests."
+              },
+              {
+                "id": "final-kitchen",
+                "type": "photo",
+                "label": "Final look: kitchen from the listing angle",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "FINAL"
+              },
+              {
+                "id": "final-welcome",
+                "type": "photo",
+                "label": "Welcome items placed",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "FINAL"
+              },
+              {
+                "id": "lockup-aircon",
+                "type": "select",
+                "label": "Air con and heating",
+                "required": true,
+                "options": [
+                  "Off",
+                  "Set as the host asks"
+                ],
+                "conditional": {
+                  "propertyField": "hasAirConditioner",
+                  "operator": "equals",
+                  "value": true
+                }
+              }
+            ]
+          },
+          {
+            "id": "v5-leave",
+            "title": "Lock up and leave",
+            "fields": [
+              {
+                "id": "lockup-windows",
+                "type": "yesno",
+                "label": "Every window closed and locked?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "lockup-windows-detail",
+                    "type": "longtext",
+                    "label": "Which window, and why?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "lockup-windows",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ],
+                "severity": "high"
+              },
+              {
+                "id": "lockup-balcony-door",
+                "type": "yesno",
+                "label": "Balcony door locked, bar or pin in?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "lockup-balcony-door-detail",
+                    "type": "longtext",
+                    "label": "What is wrong with the balcony door?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "lockup-balcony-door",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ],
+                "conditional": {
+                  "propertyField": "hasBalcony",
+                  "operator": "equals",
+                  "value": true
+                },
+                "severity": "high"
+              },
+              {
+                "id": "lockup-taps",
+                "type": "yesno",
+                "label": "Taps off, nothing dripping or leaking?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "lockup-taps-detail",
+                    "type": "longtext",
+                    "label": "Which tap, and what is wrong?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "lockup-taps",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "lockup-appliances-off",
+                "type": "yesno",
+                "label": "Oven, cooktop, iron and heaters off?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "lockup-appliances-off-detail",
+                    "type": "longtext",
+                    "label": "What could not be turned off?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "lockup-appliances-off",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ],
+                "severity": "high"
+              },
+              {
+                "id": "lockup-lights",
+                "type": "yesno",
+                "label": "All lights off, except any the host asks to leave on?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "lockup-lights-detail",
+                    "type": "longtext",
+                    "label": "Which lights are on, and why?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "lockup-lights",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "lockup-keys-count",
+                "type": "counter",
+                "label": "Keys and remotes left for the guests",
+                "required": true,
+                "min": 0,
+                "helpText": "Count the keys, fobs and remotes you leave in their place."
+              },
+              {
+                "id": "lockup-keys-remotes",
+                "type": "photo",
+                "label": "Keys, fobs and remotes in their place",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "PROPERTY_CONFIRM",
+                "severity": "high",
+                "aiCriteria": "Keys, fobs and remotes in their usual place, all visible."
+              },
+              {
+                "id": "lockup-key-returned",
+                "type": "select",
+                "label": "How did you return the key?",
+                "required": true,
+                "options": [
+                  "Lockbox — code scrambled",
+                  "Smart lock or keypad — locked",
+                  "Handed to the host or manager",
+                  "Other (explain)"
+                ],
+                "children": [
+                  {
+                    "id": "lockup-lockbox-video",
+                    "type": "video",
+                    "label": "Video: key going in, lockbox closed, code scrambled",
+                    "required": true,
+                    "mediaMode": "video",
+                    "evidenceCategory": "PROPERTY_CONFIRM",
+                    "conditional": {
+                      "fieldId": "lockup-key-returned",
+                      "operator": "equals",
+                      "value": "Lockbox — code scrambled"
+                    }
+                  },
+                  {
+                    "id": "lockup-key-other",
+                    "type": "longtext",
+                    "label": "Where is the key?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "lockup-key-returned",
+                      "operator": "equals",
+                      "value": "Other (explain)"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "exit-walkthrough-video",
+                "type": "video",
+                "label": "Walkthrough video as you leave",
+                "required": true,
+                "mediaMode": "video",
+                "walkthroughVideo": "exit",
+                "evidenceCategory": "FINAL"
+              },
+              {
+                "id": "exit-door-locked",
+                "type": "photo",
+                "label": "Front door locked, from outside",
+                "required": true,
+                "minPhotos": 1,
+                "stampTag": "after",
+                "evidenceCategory": "FINAL",
+                "severity": "high",
+                "aiCriteria": "Front door shut from outside with the lock engaged."
+              },
+              {
+                "id": "exit-maintenance",
+                "type": "yesno",
+                "label": "Anything that needs fixing?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "exit-maintenance-detail",
+                    "type": "longtext",
+                    "label": "What and where?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "exit-maintenance",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  },
+                  {
+                    "id": "exit-maintenance-log",
+                    "type": "instruction",
+                    "label": "Log it so it is tracked",
+                    "helpText": "Use + → Maintenance issue.",
+                    "conditional": {
+                      "fieldId": "exit-maintenance",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "exit-office-note",
+                "type": "yesno",
+                "label": "Anything unfinished, or anything the office must know?",
+                "required": true,
+                "children": [
+                  {
+                    "id": "exit-office-note-detail",
+                    "type": "longtext",
+                    "label": "Tell the office",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "exit-office-note",
+                      "operator": "equals",
+                      "value": true
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "exit-declaration",
+                "type": "yesno",
+                "label": "I did the work shown. Every photo and video is from this clean, at this property, today.",
+                "required": true,
+                "children": [
+                  {
+                    "id": "exit-declaration-detail",
+                    "type": "longtext",
+                    "label": "What was not done?",
+                    "required": true,
+                    "conditional": {
+                      "fieldId": "exit-declaration",
+                      "operator": "equals",
+                      "value": false
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "exit-signature",
+                "type": "signature",
+                "label": "Cleaner signature",
+                "required": true
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

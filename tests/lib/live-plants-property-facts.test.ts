@@ -38,6 +38,13 @@ import type { FormSchema } from "@/lib/forms/types";
 const PLANTS = { features: { livePlants: true } };
 const NO_PLANTS = { features: { livePlants: false, dishwasher: true } };
 
+/** The amenity facts a property with features recorded always gets (Airbnb general form v5): false unless switched on. */
+const NO_AMENITIES = {
+  hasDishwasher: false, hasBbq: false, hasPool: false, hasSpa: false, hasGarden: false, hasAirConditioner: false,
+  isPetFriendly: false, hasHouseManual: false, hasWifiCard: false, makeUpSofaBed: false,
+};
+const facts = (values: Record<string, boolean>) => ({ ...NO_AMENITIES, hasLivePlants: false, ...values });
+
 const meta = () => ({ earlyCheckin: { enabled: false, preset: "none" }, lateCheckout: { enabled: false, preset: "none" }, internalNoteText: "", specialRequestTasks: [] }) as never;
 
 const plantSchema: FormSchema = {
@@ -75,11 +82,11 @@ describe("hasLivePlants — a derived property fact for form rules", () => {
   });
 
   it("is true only for livePlants === true, false for any other stored value, and unknown without features", () => {
-    expect(deriveJobFormPropertyFacts(PLANTS)).toEqual({ hasLivePlants: true });
-    expect(deriveJobFormPropertyFacts(NO_PLANTS)).toEqual({ hasLivePlants: false });
-    expect(deriveJobFormPropertyFacts({ features: { livePlants: "true" } })).toEqual({ hasLivePlants: false });
-    expect(deriveJobFormPropertyFacts({ features: null })).toEqual({ hasLivePlants: false });
-    expect(deriveJobFormPropertyFacts({ features: [] })).toEqual({ hasLivePlants: false });
+    expect(deriveJobFormPropertyFacts(PLANTS)).toEqual(facts({ hasLivePlants: true }));
+    expect(deriveJobFormPropertyFacts(NO_PLANTS)).toEqual(facts({ hasDishwasher: true }));
+    expect(deriveJobFormPropertyFacts({ features: { livePlants: "true" } })).toEqual(facts({}));
+    expect(deriveJobFormPropertyFacts({ features: null })).toEqual(facts({}));
+    expect(deriveJobFormPropertyFacts({ features: [] })).toEqual(facts({}));
     // Loaded without its features: unknown, so no fact at all (fail closed).
     expect(deriveJobFormPropertyFacts({ bedrooms: 2 })).toEqual({});
     expect(deriveJobFormPropertyFacts(null)).toEqual({});
@@ -89,7 +96,7 @@ describe("hasLivePlants — a derived property fact for form rules", () => {
 
   it("replaces the amenity JSON with the fact in the cleaner payload", () => {
     const projected = withJobFormPropertyFacts({ name: "Unit 4", bedrooms: 2, features: { livePlants: true, dishwasher: true } });
-    expect(projected).toEqual({ name: "Unit 4", bedrooms: 2, hasLivePlants: true });
+    expect(projected).toEqual({ name: "Unit 4", bedrooms: 2, ...facts({ hasLivePlants: true, hasDishwasher: true }) });
     expect(Object.hasOwn(projected, "features")).toBe(false);
   });
 
@@ -108,7 +115,7 @@ describe("hasLivePlants — a derived property fact for form rules", () => {
     expect(visible({ features: { livePlants: false } })).not.toContain("plants-photo");
     // Not known: hidden, never assumed.
     expect(visible({ bedrooms: 2 })).not.toContain("plants-photo");
-    expect(sampleProperty({ features: { livePlants: true }, clientId: "secret" })).toEqual({ hasLivePlants: true });
+    expect(sampleProperty({ features: { livePlants: true }, clientId: "secret" })).toEqual(facts({ hasLivePlants: true }));
   });
 
   it("labels the amenity switch plainly and says what it does", () => {

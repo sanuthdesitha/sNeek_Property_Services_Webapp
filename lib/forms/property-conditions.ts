@@ -29,6 +29,19 @@ export const PROPERTY_CONDITION_KEYS: readonly PropertyConditionKey[] = [
   { key: "laundryEnabled", label: "Has laundry service", kind: "boolean", phrase: yesNo("has laundry service", "has no laundry service") },
   // Derived from Property.features.livePlants (lib/forms/job-form-property.ts).
   { key: "hasLivePlants", label: "Has live plants", kind: "boolean", phrase: yesNo("has live plants", "has no live plants") },
+  // Amenity switches (Property.features), for the Airbnb general form v5.
+  { key: "hasDishwasher", label: "Has a dishwasher", kind: "boolean", phrase: yesNo("has a dishwasher", "has no dishwasher") },
+  { key: "hasBbq", label: "Has a BBQ", kind: "boolean", phrase: yesNo("has a BBQ", "has no BBQ") },
+  { key: "hasPool", label: "Has a pool", kind: "boolean", phrase: yesNo("has a pool", "has no pool") },
+  { key: "hasSpa", label: "Has a spa or hot tub", kind: "boolean", phrase: yesNo("has a spa or hot tub", "has no spa or hot tub") },
+  { key: "hasGarden", label: "Has a garden or patio", kind: "boolean", phrase: yesNo("has a garden or patio", "has no garden or patio") },
+  { key: "hasAirConditioner", label: "Has air conditioning", kind: "boolean", phrase: yesNo("has air conditioning", "has no air conditioning") },
+  { key: "isPetFriendly", label: "Is pet-friendly", kind: "boolean", phrase: yesNo("is pet-friendly", "is not pet-friendly") },
+  { key: "hasHouseManual", label: "Has a house manual for guests", kind: "boolean", phrase: yesNo("has a house manual", "has no house manual") },
+  { key: "hasWifiCard", label: "Has a Wi-Fi card for guests", kind: "boolean", phrase: yesNo("has a Wi-Fi card", "has no Wi-Fi card") },
+  { key: "makeUpSofaBed", label: "Client wants the sofa bed made up", kind: "boolean", phrase: yesNo("wants the sofa bed made up", "does not want the sofa bed made up") },
+  // Worked out from the number of sofa beds (more than 0).
+  { key: "hasSofaBed", label: "Has a sofa bed", kind: "boolean", phrase: yesNo("has a sofa bed", "has no sofa bed") },
   { key: "bedrooms", label: "Number of bedrooms", kind: "number", phrase: count("bedrooms") },
   { key: "bathrooms", label: "Number of bathrooms", kind: "number", phrase: count("bathrooms") },
   { key: "sofaBedCount", label: "Number of sofa beds", kind: "number", phrase: count("sofa beds") },
