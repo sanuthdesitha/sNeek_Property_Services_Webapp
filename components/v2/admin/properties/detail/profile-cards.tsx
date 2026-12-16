@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * Overview's "Details" and "Cleaning standard and pay" cards: the old Profile
- * form split into sections with their own Edit. Each sends only its own keys
- * (same PATCH, same field rules as before).
+ * The property's "Details", "Rooms and beds" and "Cleaning standard and pay"
+ * cards: the old Profile form split into sections with their own Edit. Each
+ * sends only its own keys (same PATCH, same field rules as before). Rooms
+ * and beds also holds the sofa bed answer from What's here (2026-12-16).
  */
 import { EField, EInput } from "@/components/v2/admin/estate-kit";
 import { EAddressInput } from "@/components/v2/admin/onboarding/address-input";
@@ -11,24 +12,23 @@ import { EPill } from "@/components/v2/ui/pill";
 import { formatCurrency } from "@/lib/utils";
 import { PropertyCoverImage } from "../property-cover-image";
 import { KeyValues, Muted, SectionCard } from "./section-card";
-import { hasLivePlants, optionalNumber, type PropertyRecord } from "./property-record";
+import { optionalNumber, type PropertyRecord } from "./property-record";
 import type { SaveResult } from "./use-property-record";
 
 type Save = (patch: Record<string, unknown>) => Promise<SaveResult>;
 
 type DetailsDraft = {
   name: string; address: string; suburb: string; state: string; postcode: string;
-  latitude: number | null; longitude: number | null; placeId: string | null;
-  bedrooms: string; bathrooms: string; sofaBedCount: string; checkin: string; checkout: string; imageUrl: string;
+  latitude: number | null; longitude: number | null; placeId: string | null; imageUrl: string;
 };
 
-function roomsText(property: PropertyRecord): string {
-  return [
-    `${property.bedrooms} bed`,
-    `${property.bathrooms} bath`,
-    property.sofaBedCount > 0 ? `${property.sofaBedCount} sofa bed` : null,
-    property.hasBalcony ? "balcony" : null,
-  ].filter(Boolean).join(" · ");
+type RoomsDraft = { bedrooms: string; bathrooms: string; sofaBedCount: string; checkin: string; checkout: string };
+
+/** A whole number of rooms, or null when the box is empty or not a whole number. */
+export function roomCount(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  return Number(trimmed);
 }
 
 export function DetailsCard({ property, save }: { property: PropertyRecord; save: Save }) {
@@ -50,9 +50,6 @@ export function DetailsCard({ property, save }: { property: PropertyRecord; save
               rows={[
                 ["Name", property.name],
                 ["Address", <>{[property.address, property.suburb, property.state, property.postcode].filter(Boolean).join(", ")} {hasPin ? <EPill tone="ok">Map pin set</EPill> : <EPill tone="warn">No map pin</EPill>}</>],
-                ["Rooms", roomsText(property)],
-                ["Plants", <>{hasLivePlants(property) ? "Live plants — cleaners get a soil check reminder" : <Muted>No live plants marked</Muted>} <Muted>Change it in Checklist and forms › Amenities</Muted></>],
-                ["Times", `Check-in ${property.defaultCheckinTime ?? "not set"} · checkout ${property.defaultCheckoutTime ?? "not set"}`],
               ]}
             />
           </div>
@@ -61,8 +58,7 @@ export function DetailsCard({ property, save }: { property: PropertyRecord; save
       initialDraft={() => ({
         name: property.name ?? "", address: property.address ?? "", suburb: property.suburb ?? "", state: property.state ?? "NSW", postcode: property.postcode ?? "",
         latitude: property.latitude ?? null, longitude: property.longitude ?? null, placeId: property.placeId ?? null,
-        bedrooms: String(property.bedrooms ?? 1), bathrooms: String(property.bathrooms ?? 1), sofaBedCount: String(property.sofaBedCount ?? 0),
-        checkin: property.defaultCheckinTime ?? "14:00", checkout: property.defaultCheckoutTime ?? "10:00", imageUrl: property.imageUrl ?? "",
+        imageUrl: property.imageUrl ?? "",
       })}
       form={(draft, setDraft) => (
         <>
@@ -78,16 +74,9 @@ export function DetailsCard({ property, save }: { property: PropertyRecord; save
               onSelect={(r) => setDraft({ address: r.formattedAddress, suburb: r.suburb ?? draft.suburb, state: r.state ?? draft.state, postcode: r.postcode ?? draft.postcode, latitude: r.lat, longitude: r.lng, placeId: r.placeId })}
             />
           </EField>
-          <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <EField label="State"><EInput maxLength={3} value={draft.state} onChange={(e) => setDraft({ state: e.target.value.toUpperCase() })} /></EField>
             <EField label="Postcode"><EInput inputMode="numeric" maxLength={4} value={draft.postcode} onChange={(e) => setDraft({ postcode: e.target.value })} /></EField>
-            <EField label="Sofa beds"><EInput type="number" min="0" value={draft.sofaBedCount} onChange={(e) => setDraft({ sofaBedCount: e.target.value })} /></EField>
-            <EField label="Bedrooms"><EInput type="number" min="0" value={draft.bedrooms} onChange={(e) => setDraft({ bedrooms: e.target.value })} /></EField>
-            <EField label="Bathrooms"><EInput type="number" min="0" value={draft.bathrooms} onChange={(e) => setDraft({ bathrooms: e.target.value })} /></EField>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <EField label="Check-in time"><EInput type="time" value={draft.checkin} onChange={(e) => setDraft({ checkin: e.target.value })} /></EField>
-            <EField label="Checkout time"><EInput type="time" value={draft.checkout} onChange={(e) => setDraft({ checkout: e.target.value })} /></EField>
           </div>
           <EField label="Cover photo"><PropertyCoverImage value={draft.imageUrl} onChange={(url) => setDraft({ imageUrl: url })} /></EField>
         </>
@@ -103,13 +92,63 @@ export function DetailsCard({ property, save }: { property: PropertyRecord; save
           longitude: draft.longitude ?? undefined,
           placeId: draft.placeId ?? undefined,
           imageUrl: draft.imageUrl.trim() || null,
-          bedrooms: Number(draft.bedrooms || 0),
-          bathrooms: Number(draft.bathrooms || 0),
-          sofaBedCount: Number(draft.sofaBedCount || 0),
-          defaultCheckinTime: draft.checkin,
-          defaultCheckoutTime: draft.checkout,
         })
       }
+    />
+  );
+}
+
+/**
+ * Rooms and beds: the counts the form repeats sections by, and the guest
+ * times. A box left empty or not a whole number is refused, never saved as 0.
+ */
+export function RoomsCard({ property, save }: { property: PropertyRecord; save: Save }) {
+  return (
+    <SectionCard<RoomsDraft>
+      title="Rooms and beds"
+      view={
+        <KeyValues
+          rows={[
+            ["Bedrooms", <>{property.bedrooms} <Muted>Bedroom section × {property.bedrooms}</Muted></>],
+            ["Bathrooms", <>{property.bathrooms} <Muted>Bathroom section × {property.bathrooms}</Muted></>],
+            ["Sofa beds", property.sofaBedCount > 0 ? <>{property.sofaBedCount} <Muted>spare pillows and blanket are asked</Muted></> : <>0 <Muted>no sofa bed questions</Muted></>],
+            ["Check-in", property.defaultCheckinTime ?? <Muted>Not set</Muted>],
+            ["Checkout", property.defaultCheckoutTime ?? <Muted>Not set</Muted>],
+          ]}
+        />
+      }
+      initialDraft={() => ({
+        bedrooms: String(property.bedrooms ?? ""), bathrooms: String(property.bathrooms ?? ""), sofaBedCount: String(property.sofaBedCount ?? ""),
+        checkin: property.defaultCheckinTime ?? "", checkout: property.defaultCheckoutTime ?? "",
+      })}
+      form={(draft, setDraft) => (
+        <>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <EField label="Bedrooms"><EInput type="number" min="0" step="1" inputMode="numeric" value={draft.bedrooms} onChange={(e) => setDraft({ bedrooms: e.target.value })} /></EField>
+            <EField label="Bathrooms"><EInput type="number" min="0" step="1" inputMode="numeric" value={draft.bathrooms} onChange={(e) => setDraft({ bathrooms: e.target.value })} /></EField>
+            <EField label="Sofa beds"><EInput type="number" min="0" step="1" inputMode="numeric" value={draft.sofaBedCount} onChange={(e) => setDraft({ sofaBedCount: e.target.value })} /></EField>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <EField label="Check-in time"><EInput type="time" value={draft.checkin} onChange={(e) => setDraft({ checkin: e.target.value })} /></EField>
+            <EField label="Checkout time"><EInput type="time" value={draft.checkout} onChange={(e) => setDraft({ checkout: e.target.value })} /></EField>
+          </div>
+        </>
+      )}
+      onSave={async (draft) => {
+        const bedrooms = roomCount(draft.bedrooms);
+        const bathrooms = roomCount(draft.bathrooms);
+        const sofaBedCount = roomCount(draft.sofaBedCount);
+        if (bedrooms === null || bathrooms === null || sofaBedCount === null) {
+          return { ok: false, error: "Enter whole numbers for bedrooms, bathrooms and sofa beds (0 for none)." };
+        }
+        return save({
+          bedrooms,
+          bathrooms,
+          sofaBedCount,
+          ...(draft.checkin ? { defaultCheckinTime: draft.checkin } : {}),
+          ...(draft.checkout ? { defaultCheckoutTime: draft.checkout } : {}),
+        });
+      }}
     />
   );
 }

@@ -11,6 +11,7 @@ import {
   sanitizeSelections,
 } from "@/lib/checklists/compose";
 import { FEATURE_DEFS, sanitizeFeatures } from "@/lib/checklists/features";
+import { saveAmenityAnswers } from "@/lib/properties/amenities-server";
 
 const PROPERTY_RULE_FIELDS = {
   hasBalcony: true,
@@ -99,10 +100,13 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 
     const selections = sanitizeSelections(body.selections);
     if (body.features) {
-      await db.property.update({
-        where: { id: params.id },
-        data: { features: sanitizeFeatures(body.features) as any },
-      });
+      // Since 2026-12-16 What's here owns amenities. Switches sent from the classic
+      // editor are saved as office answers, merged over what is stored, never a
+      // wholesale replacement that could undo answers saved there since.
+      const answers = sanitizeFeatures(body.features);
+      if (Object.keys(answers).length > 0) {
+        await saveAmenityAnswers(params.id, answers, { id: session.user.id, role: session.user.role });
+      }
     }
     const profile = await db.propertyChecklistProfile.upsert({
       where: { propertyId: params.id },

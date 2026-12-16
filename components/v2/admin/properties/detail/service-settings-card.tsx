@@ -14,10 +14,10 @@ import { CardHead, Muted } from "./section-card";
 import type { PropertyRecord } from "./property-record";
 import type { SaveResult } from "./use-property-record";
 
-type ToggleKey = "hasBalcony" | "inventoryEnabled" | "laundryEnabled" | "keyLostMode" | "showCleanerContactToClient";
+// Balcony moved to The property › What's here (2026-12-16), with the other amenities.
+type ToggleKey = "inventoryEnabled" | "laundryEnabled" | "keyLostMode" | "showCleanerContactToClient";
 
 const TOGGLES: Array<{ key: ToggleKey; label: string; hint?: string }> = [
-  { key: "hasBalcony", label: "Has balcony", hint: "balcony checklist fields" },
   { key: "inventoryEnabled", label: "Inventory tracked" },
   { key: "laundryEnabled", label: "Laundry service", hint: "off = left out of laundry scheduling" },
   { key: "keyLostMode", label: "Key lost mode", hint: "asks to confirm" },
@@ -48,7 +48,7 @@ export function ServiceSettingsCard({ property, save }: { property: PropertyReco
   }
 
   return (
-    <ECard className="flex w-full flex-col gap-1 p-4 lg:w-[300px] lg:flex-none">
+    <ECard className="flex w-full flex-col gap-1 p-4">
       <CardHead title="Service settings" action={<Muted><span className="text-[0.75rem]">Saves on change</span></Muted>} />
       {TOGGLES.map((toggle) => {
         const checked = saving === toggle.key && pendingValue !== null ? pendingValue : valueOf(property, toggle.key);
