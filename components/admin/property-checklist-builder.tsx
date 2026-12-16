@@ -125,6 +125,8 @@ export function PropertyChecklistBuilder({
   const [data, setData] = useState<BuilderData | null>(null);
   const [selections, setSelections] = useState<Selections>({ modules: {}, customItems: [] });
   const [features, setFeatures] = useState<Record<string, boolean>>({});
+  // Property mode sends only switches changed here (What's here owns the rest).
+  const [touchedFeatures, setTouchedFeatures] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -147,6 +149,7 @@ export function PropertyChecklistBuilder({
       setData(body);
       setSelections(body.selections ?? { modules: {}, customItems: [] });
       setFeatures(body.features ?? {});
+      setTouchedFeatures(new Set());
       const firstJobTypes =
         defaultJobTypes && defaultJobTypes.length > 0
           ? defaultJobTypes
@@ -249,6 +252,7 @@ export function PropertyChecklistBuilder({
 
   const toggleFeature = (key: string) => {
     setFeatures((prev) => ({ ...prev, [key]: !prev[key] }));
+    setTouchedFeatures((prev) => new Set(prev).add(key));
     setDirty(true);
   };
 
@@ -283,11 +287,16 @@ export function PropertyChecklistBuilder({
       const res = await fetch(apiBase, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ selections, features }),
+        body: JSON.stringify(
+          mode === "survey"
+            ? { selections, features }
+            : { selections, features: Object.fromEntries(Object.entries(features).filter(([key]) => touchedFeatures.has(key))) },
+        ),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not save.");
       setDirty(false);
+      setTouchedFeatures(new Set());
       if (!silent) toast({ title: "Checklist draft saved" });
       return true;
     } catch (err: any) {

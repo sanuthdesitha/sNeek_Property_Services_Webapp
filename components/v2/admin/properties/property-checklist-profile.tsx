@@ -131,6 +131,8 @@ export function PropertyChecklistProfile({
   propertyId,
   apiBase: apiBaseOverride,
   mode = "property",
+  onOpenWhatsHere,
+  onSaved,
 }: {
   propertyId: string;
   /**
@@ -145,6 +147,13 @@ export function PropertyChecklistProfile({
    * real form templates when the onboarding survey itself is approved.
    */
   mode?: "property" | "survey";
+  /**
+   * Property mode (2026-12-16): amenities live in The property › What's here,
+   * so this editor shows a link there and never sends features.
+   */
+  onOpenWhatsHere?: () => void;
+  /** Called after a draft save or approval, so other sections re-read. */
+  onSaved?: () => void;
 }) {
   const apiBase = apiBaseOverride ?? `/api/admin/properties/${propertyId}/checklist-profile`;
   const isSurvey = mode === "survey";
@@ -357,11 +366,14 @@ export function PropertyChecklistProfile({
       const res = await fetch(apiBase, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ selections, features }),
+        // Property mode never sends features: What's here owns them, and sending the
+        // copy loaded with this editor would undo answers saved there since.
+        body: JSON.stringify(isSurvey ? { selections, features } : { selections }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not save.");
       setDirty(false);
+      onSaved?.();
       if (!silent) toast({ title: "Checklist draft saved" });
       return true;
     } catch (err: any) {
@@ -393,6 +405,7 @@ export function PropertyChecklistProfile({
         description: `Generated ${Object.keys(body.generated ?? {}).length} property-specific form(s). They are now this property's forms.`,
       });
       await load();
+      onSaved?.();
     } catch (err: any) {
       toast({ title: "Approve failed", description: err.message, variant: "destructive" });
     } finally {
@@ -572,6 +585,18 @@ export function PropertyChecklistProfile({
       <div className="grid gap-4 lg:grid-cols-2">
         {/* ── Left: amenities + modules + custom items ── */}
         <div className="space-y-4">
+          {!isSurvey ? (
+            <ECard>
+              <ECardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <p className="min-w-0 flex-1 text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">
+                  Balcony, garden, BBQ, pool and the other amenities that switch tasks on or off are set in The property › What&apos;s here.
+                </p>
+                {onOpenWhatsHere ? (
+                  <EButton size="sm" variant="outline" onClick={onOpenWhatsHere}>Open What&apos;s here</EButton>
+                ) : null}
+              </ECardBody>
+            </ECard>
+          ) : (
           <ECard>
             <ECardHeader className="pb-2">
               <ECardTitle className="flex items-center gap-2 text-[0.875rem]">
@@ -617,6 +642,7 @@ export function PropertyChecklistProfile({
               ))}
             </ECardBody>
           </ECard>
+          )}
 
           <ECard>
             <ECardHeader className="pb-2">

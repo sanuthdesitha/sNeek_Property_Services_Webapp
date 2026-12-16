@@ -1256,6 +1256,14 @@ model Property {
   ///   pool, spa, garage, garden, petFriendly, fireplace, ... }: boolean.
   /// Copied from the onboarding survey on approval; editable on the property.
   features                   Json?
+  /// Amenity answers the office confirmed in The property › What's here
+  /// (keys from lib/properties/amenities.ts; "balcony" is the hasBalcony
+  /// column). A key not listed is shown as "Not answered", whatever an older
+  /// editor stored in `features`.
+  amenitiesConfirmed         String[] @default([])
+  amenitiesConfirmedAt       DateTime?
+  amenitiesConfirmedById     String?
+  amenitySuggestions         PropertyAmenitySuggestion[]
   /// Values for admin-defined custom intake fields — { [customFieldId]: value }.
   /// Field DEFINITIONS live in the `propertyFormConfig` AppSetting; this column
   /// only stores the captured values (text/number/select/yesno, or {url,key}
@@ -1760,6 +1768,7 @@ model Job {
   urgentStockAsks        UrgentStockPurchaseAsk[]
   stockCountObservations StockCountObservation[]
   unusedChecks           JobUnusedCheck[]
+  amenitySuggestions     PropertyAmenitySuggestion[]
   evidenceOverrides      JobEvidenceOverride[]
 
   // Hot-path indexes: job lists, payroll, invoicing, and dashboards filter/sort
@@ -6822,6 +6831,44 @@ model JobUnusedCheck {
   @@unique([requestedById, requestKey])
   @@index([jobId, createdAt])
   @@index([decidedAt, createdAt])
+}
+
+enum PropertyAmenitySuggestionStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+/// A cleaner's suggestion that a property's What's here answer is wrong
+/// ("there is a BBQ here"), sent from a job. Changes nothing until the office
+/// accepts it (2026-12-16).
+model PropertyAmenitySuggestion {
+  id             String                          @id @default(cuid())
+  propertyId     String
+  /// The job it was sent from (kept as history if the job is deleted).
+  jobId          String?
+  /// Key from lib/properties/amenities.ts, e.g. "bbq" or "balcony".
+  amenityKey     String
+  suggestedValue Boolean
+  note           String?                         @db.Text
+  /// The cleaner who sent it (actual actor; impersonated sessions are refused).
+  requestedById  String
+  /// The cleaner's idempotency key: a double tap or a retry returns the same row.
+  requestKey     String
+  status         PropertyAmenitySuggestionStatus @default(PENDING)
+  /// The person who decided (actual actor) and the role they decided as.
+  decidedById    String?
+  decidedByRole  String?
+  decidedAt      DateTime?
+  createdAt      DateTime                        @default(now())
+  updatedAt      DateTime                        @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  job      Job?     @relation(fields: [jobId], references: [id], onDelete: SetNull)
+
+  @@unique([requestedById, requestKey])
+  @@index([propertyId, status, createdAt])
+  @@index([jobId])
 }
 
 /// When a property reminder is shown to the cleaner (smart property reminders, 2026-11-28).
