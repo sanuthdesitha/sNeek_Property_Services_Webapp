@@ -4,7 +4,7 @@ import { requireSession } from "@/lib/auth/session";
 import { presignUploadPartUrl, resolveS3, publicUrl } from "@/lib/s3";
 import { allowedUploadKind, isAllowedUploadContentType } from "@/lib/uploads/validate";
 import { DECLARED_BYTES_METADATA, checkDeclaredSize, multipartKeyRefusal } from "@/lib/uploads/multipart-scope";
-import { MULTIPART_MAX_PART_BYTES, MULTIPART_MIN_PART_BYTES, multipartPartBytes, videoCeilingMessage, videoUploadCeilingBytes } from "@/lib/uploads/video-limits";
+import { MULTIPART_MAX_PART_BYTES, MULTIPART_MIN_PART_BYTES, videoCeilingMessage, videoUploadCeilingBytes } from "@/lib/uploads/video-limits";
 import { UploadRequestRefused, uploadRouteErrorResponse } from "@/lib/uploads/route-errors";
 import { wasCompressedFrom } from "@/lib/media/video-compression-queue";
 
@@ -88,11 +88,8 @@ export async function POST(req: NextRequest) {
     }
     const partUrls: string[] = [];
     for (let number = 1; number <= count; number++) {
-      // Each URL is signed for its part's exact size (security review 2026-12-14).
-      partUrls.push(await presignUploadPartUrl(storage, {
-        key: Key, uploadId, partNumber: number,
-        contentLength: multipartPartBytes(data.size, data.partSize, number),
-      }));
+      // Completion checks the stored size against the declared size.
+      partUrls.push(await presignUploadPartUrl(storage, { key: Key, uploadId, partNumber: number }));
     }
     return NextResponse.json({ key: Key, uploadId, partUrls, uploadedParts });
   } catch (error: unknown) {

@@ -9,7 +9,6 @@ import { sanitizeUploadFolder, isAllowedUploadContentType, allowedUploadKind } f
 import {
   MULTIPART_MAX_FILE_BYTES,
   chooseMultipartPartSize,
-  multipartPartBytes,
   videoCeilingMessage,
   videoUploadCeilingBytes,
 } from "@/lib/uploads/video-limits";
@@ -90,7 +89,6 @@ export async function POST(req: NextRequest) {
         key,
         uploadId: created.UploadId,
         partNumber,
-        contentLength: multipartPartBytes(size, partSize, partNumber),
       }));
     }
 

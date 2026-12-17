@@ -435,6 +435,21 @@ describe("XHR part transfers", () => {
     expect(proxied()[0].requestHeaders["x-upload-size"]).toBe("1000");
   });
 
+  it("streams through the application when storage refuses a fully sent part without CORS headers", async () => {
+    // 2026-12-17: a signature or policy refusal from the bucket arrives after the
+    // whole body left, and the browser sees only a network error.
+    control();
+    FakeXhr.onSend = xhr => {
+      if (xhr.url.startsWith("https://storage.test/")) { xhr.progress(1_000); xhr.fail(); return; }
+      xhr.respond(200, {}, JSON.stringify({ etag: "receipt" }));
+    };
+    const result = uploadMultipart(new Blob([new Uint8Array(1_000)]), "clip.mp4", "video/mp4", undefined, undefined, "jobs", async () => {});
+    await vi.runAllTimersAsync();
+    await expect(result).resolves.toHaveProperty("key", KEY);
+    expect(directUrls()).toHaveLength(1);
+    expect(proxied()).toHaveLength(1);
+  });
+
   it("retries a drop after bytes moved on the same route", async () => {
     control();
     FakeXhr.onSend = xhr => {
