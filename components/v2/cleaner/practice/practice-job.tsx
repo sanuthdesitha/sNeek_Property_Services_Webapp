@@ -233,6 +233,7 @@ export function PracticeJob() {
     load: () => undefined,
     openInfoDrawer: () => flash("info", "Practice: Demo Cottage has no property guide."),
     openContactSheet: () => flash("info", "Practice: there is nobody to call for a practice job."),
+    openQuickActions: () => flash("info", "Practice: on a real job, + opens Quick actions: damage, urgent stock, lost items, extra pay and more. Nothing is sent here."),
   };
 
   function submitPractice() {

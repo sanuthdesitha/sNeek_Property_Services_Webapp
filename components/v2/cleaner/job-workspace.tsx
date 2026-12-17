@@ -432,6 +432,8 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
   }, [stageMemoryPath, stageMemoryKey]);
   const [infoDrawerOpen, setInfoDrawerOpen] = React.useState(false);
   const [contactSheetOpen, setContactSheetOpen] = React.useState(false);
+  // The dock's + opens the Quick actions sheet (batch A replaced the floating button).
+  const [quickActionsOpen, setQuickActionsOpen] = React.useState(false);
   const stageInitRef = React.useRef(false);
   const prevStartedRef = React.useRef(false);
   const prevLockedRef = React.useRef(false);
@@ -1895,6 +1897,7 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
     load,
     openInfoDrawer: () => setInfoDrawerOpen(true),
     openContactSheet: () => setContactSheetOpen(true),
+    openQuickActions: () => setQuickActionsOpen(true),
   };
 
   return (
@@ -2006,7 +2009,12 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
           }).catch(error => flash("danger", error instanceof Error ? error.message : "Removal failed."));
         }}>Remove {media.name || "photo"}</button>)}
       </EAlert> : null}
-      <ActionFab api={api} onUnusedCheckChanged={() => setUnusedCheckRevision((value) => value + 1)} />
+      <ActionFab
+        api={api}
+        open={quickActionsOpen}
+        onOpenChange={setQuickActionsOpen}
+        onUnusedCheckChanged={() => setUnusedCheckRevision((value) => value + 1)}
+      />
 
       {/* One-time attention popup for client / admin requests on this job. */}
       <EModal

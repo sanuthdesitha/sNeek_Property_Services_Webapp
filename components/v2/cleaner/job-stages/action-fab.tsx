@@ -1,14 +1,15 @@
 "use client";
 
 /**
- * Floating "+" action button (stages 2–5, while unlocked). Opens a bottom sheet
- * of quick actions. Each row renders the EXISTING JobActions body standalone
+ * Quick actions sheet (stages 2–5, while unlocked). Since batch A
+ * (2026-12-17) the + that opens it sits in the bottom dock (stage-footer.tsx,
+ * QuickActionsButton); this component owns only the sheet, controlled by the
+ * workspace. Each row renders the EXISTING JobActions body standalone
  * (embedded mode) or routes to the right place — nothing here re-implements a
  * request flow.
  */
 import * as React from "react";
 import {
-  Plus,
   X,
   ChevronLeft,
   AlertTriangle,
@@ -37,7 +38,6 @@ import { UrgentStockWorkspace } from "@/components/inventory/urgent-stock-worksp
 import { UnusedCheckRequest } from "@/components/v2/cleaner/unused-check";
 import { AttendanceNoticeForm } from "@/components/v2/cleaner/attendance-notice-form";
 import { PropertyDetailsReport } from "@/components/v2/cleaner/property-details-report";
-import { tourTarget } from "@/lib/tutorials/targets";
 import type { WorkspaceApi } from "@/components/v2/cleaner/job-stages/shared";
 
 type ActionKey =
@@ -65,18 +65,26 @@ interface Row {
   show: boolean;
 }
 
-export function ActionFab({
-  api,
-  onUnusedCheckChanged,
-}: {
+export interface ActionFabProps {
   api: WorkspaceApi;
+  /** Whether the sheet is showing; the dock's + opens it through the workspace. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   /** "Looks unused — ask the office" was asked, so the job screen re-reads its answer. */
   onUnusedCheckChanged?: () => void;
-}) {
-  const [open, setOpen] = React.useState(false);
+}
+
+export function ActionFab({ api, open, onOpenChange, onUnusedCheckChanged }: ActionFabProps) {
   const [active, setActive] = React.useState<ActionKey | null>(null);
-  const fabRef = React.useRef<HTMLButtonElement>(null);
+  // Whatever had focus when the sheet opened (the dock's +) gets it back on close.
+  const returnFocusRef = React.useRef<HTMLElement | null>(null);
   const sheetRef = React.useRef<HTMLDivElement>(null);
+
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    const focused = document.activeElement;
+    returnFocusRef.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+  }, [open]);
 
   // Escape (F16, walk 2026-12-03): from an open action, back to the list; from
   // the list, close the sheet and return focus to the + button. A key pressed
@@ -88,19 +96,19 @@ export function ActionFab({
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const target = event.target instanceof Node ? event.target : null;
       const sheet = sheetRef.current;
-      const outsideEverything = !target || target === document.body || target === fabRef.current;
+      const outsideEverything = !target || target === document.body || target === returnFocusRef.current;
       if (!outsideEverything && !(sheet && sheet.contains(target))) return;
       event.preventDefault();
       if (active) {
         setActive(null);
         return;
       }
-      setOpen(false);
-      fabRef.current?.focus();
+      onOpenChange(false);
+      returnFocusRef.current?.focus();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, active]);
+  }, [open, active, onOpenChange]);
 
   const visible = !api.locked && !api.needsAcceptance && api.activeStage >= 2;
   if (!visible) return null;
@@ -136,9 +144,9 @@ export function ActionFab({
   const rows = allRows.filter((r) => r.show);
 
   function close() {
-    setOpen(false);
+    onOpenChange(false);
     setActive(null);
-    fabRef.current?.focus();
+    returnFocusRef.current?.focus();
   }
 
   function choose(key: ActionKey) {
@@ -158,17 +166,6 @@ export function ActionFab({
 
   return (
     <>
-      <button
-        ref={fabRef}
-        {...tourTarget("cleaner.job.quickActions")}
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label="Quick actions"
-        className="fixed bottom-36 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[hsl(var(--e-gold))] text-[hsl(var(--e-gold-foreground))] shadow-[var(--e-elevation-gold)] transition-transform active:scale-95 lg:bottom-8 lg:right-8"
-      >
-        <Plus className="h-6 w-6" />
-      </button>
-
       {open ? (
         <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Quick actions">
           <div className="fixed inset-0 bg-[hsl(160_18%_8%/0.45)] backdrop-blur-[2px]" onClick={close} />
