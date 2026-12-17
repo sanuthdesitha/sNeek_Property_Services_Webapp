@@ -24,6 +24,16 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.17-job-page-shell",
+    date: "2026-12-17",
+    author: "Job page shell: hero, progress and dock",
+    items: [
+      { change: "The cleaner job screen's five stage pills become a progress bar: the stage name, Step N of 5 and five segments (done green, current gold). Tapping a finished segment goes back; the dock has no Back button.", covered: { tourKey: "cleaner.job.practice", version: 6, stepIds: ["progress"] } },
+      { change: "The floating + moves into one bottom dock with the timer, Pause or Resume and the stage's next step (Clock in, Next, Submit). The practice job now shows the + too.", covered: { tourKey: "cleaner.job.practice", version: 6, stepIds: ["plusExtraPay"] } },
+      { change: "The job header becomes a gold hero card (time block, job type and length, property name, date, address, guest countdown, Navigate, Call, Info) that goes compact once the clean has started.", noVisibleChange: "No tour step points at the header; Navigate, Call, Info and the copyable address keep their names and behaviour." },
+    ],
+  },
+  {
     release: "2026.12.17-extra-payments",
     date: "2026-12-17",
     author: "Extra payments: tracking and client invoices",

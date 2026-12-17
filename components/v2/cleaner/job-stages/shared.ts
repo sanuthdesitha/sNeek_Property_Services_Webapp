@@ -226,9 +226,11 @@ export interface WorkspaceApi {
   requestSubmit: () => void;
   load: () => void;
 
-  /* ── Drawers / sheets opened from the header + FAB ───────────────────── */
+  /* ── Drawers / sheets opened from the hero + dock ────────────────────── */
   openInfoDrawer: () => void;
   openContactSheet: () => void;
+  /** The dock's + : opens the Quick actions sheet (the practice job only explains it). */
+  openQuickActions: () => void;
 }
 
 /**

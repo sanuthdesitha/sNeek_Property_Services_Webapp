@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * The five-step journey rail (board "One job, four moments": "✓ Accept ✓ Get
- * there 3 Set up 4 Clean 5 Wrap up"). Done steps show a tick, the current step
- * is highlighted and every reachable step is tappable (you can always go back).
+ * The five-step progress bar (batch A, 2026-12-17): the current stage name and
+ * "Step N of 5" above five segments — done green, current gold, still to come
+ * grey — each labelled underneath. Every reachable segment is tappable, which
+ * is also how a cleaner goes back a stage (the dock no longer has Back).
  *
  * Reachability is unchanged: stages 4/5 need the cleaner to have clocked in,
  * nothing past Accept opens before the job is accepted, and once accepted the
@@ -12,6 +13,7 @@
 import * as React from "react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { tourTarget } from "@/lib/tutorials/targets";
 import { JOB_STAGE_LABELS, type JobStage } from "@/lib/cleaner/job-stage";
 import type { WorkspaceApi } from "@/components/v2/cleaner/job-stages/shared";
 
@@ -37,8 +39,12 @@ export function StageNav({ api }: { api: WorkspaceApi }) {
   const flags = { needsAcceptance, hasStarted, locked };
 
   return (
-    <nav aria-label="Job progress" className="-mx-1 overflow-x-auto px-1 pb-1">
-      <ol className="flex min-w-max gap-1.5">
+    <nav {...tourTarget("cleaner.job.progress")} aria-label="Job progress" className="space-y-1.5">
+      <p className="flex items-baseline justify-between gap-2 text-[0.8125rem]">
+        <span className="font-[650] text-[hsl(var(--e-foreground))]">{JOB_STAGE_LABELS[activeStage]}</span>
+        <span className="tabular-nums text-[hsl(var(--e-muted-foreground))]">Step {activeStage} of {STAGES.length}</span>
+      </p>
+      <ol className="grid grid-cols-5 gap-1">
         {STAGES.map((stage) => {
           const active = stage === activeStage;
           const complete = stageComplete(stage, flags);
@@ -46,25 +52,41 @@ export function StageNav({ api }: { api: WorkspaceApi }) {
           const reachable = stageReachable(stage, flags) && !(stage === 1 && complete);
           const label = JOB_STAGE_LABELS[stage];
           return (
-            <li key={stage}>
+            <li key={stage} className="min-w-0">
               <button
                 type="button"
                 disabled={!reachable}
                 onClick={() => reachable && setActiveStage(stage)}
                 aria-current={active ? "step" : undefined}
                 aria-label={`${label}${complete ? ", done" : active ? ", current step" : ""}`}
-                className={cn(
-                  "inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-[var(--e-radius-pill)] border px-3 text-[0.8125rem] font-[550] transition-colors focus-visible:outline focus-visible:outline-2",
-                  active
-                    ? "border-[hsl(var(--e-gold))] bg-[hsl(var(--e-gold-soft))] text-[hsl(var(--e-foreground))]"
-                    : complete
-                      ? "border-[hsl(var(--e-success)/0.4)] bg-[hsl(var(--e-surface))] text-[hsl(var(--e-success))]"
-                      : "border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] text-[hsl(var(--e-muted-foreground))]",
-                  !reachable && !complete && "opacity-50",
-                )}
+                className="group flex min-h-11 w-full flex-col items-stretch gap-1 rounded-[var(--e-radius-sm)] pt-1 text-left focus-visible:outline focus-visible:outline-2 disabled:cursor-default"
               >
-                {complete && !active ? <Check className="h-3.5 w-3.5" aria-hidden /> : <span aria-hidden className="tabular-nums">{stage}</span>}
-                {label}
+                <span
+                  aria-hidden
+                  className={cn(
+                    "block h-1.5 w-full rounded-full transition-colors",
+                    active
+                      ? "bg-[hsl(var(--e-gold))]"
+                      : complete
+                        ? "bg-[hsl(var(--e-success))]"
+                        : "bg-[hsl(var(--e-border-strong))]",
+                  )}
+                />
+                <span
+                  aria-hidden
+                  className={cn(
+                    "flex items-center gap-0.5 truncate text-[0.6875rem] leading-tight",
+                    active
+                      ? "font-[700] text-[hsl(var(--e-foreground))]"
+                      : complete
+                        ? "font-[550] text-[hsl(var(--e-success))]"
+                        : "text-[hsl(var(--e-muted-foreground))]",
+                    !reachable && !complete && !active && "opacity-70",
+                  )}
+                >
+                  {complete && !active ? <Check className="h-3 w-3 shrink-0" /> : null}
+                  <span className="truncate">{label}</span>
+                </span>
               </button>
             </li>
           );
