@@ -15,6 +15,7 @@ import { PayRequestDetails } from "@/components/v2/shared/pay-request-details";
  *   escalate → POST   /api/admin/pay-adjustments/[id]/send-to-client { amount, title, description?, currency }
  *   recall   → DELETE /api/admin/pay-adjustments/[id]/send-to-client
  */
+import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { format } from "date-fns";
 import { cleanerPayFieldDefault, cleanerRequestedAmount, clientChargeView } from "@/lib/payroll/cleaner-pay-amount";
@@ -23,6 +24,14 @@ import { toast } from "@/hooks/use-toast";
 import { EBadge, EButton, ECard, EEmptyState } from "@/components/v2/ui/primitives";
 import { ERowMenu, type ERowMenuItem } from "@/components/v2/ui/row-menu";
 import { useIsPhone } from "@/components/v2/ui/use-phone";
+import {
+  clientBillingOutcomeText,
+  matchesBillingFilter,
+  type ClientBillingOutcomeLike,
+  type ExtraBillingFilter,
+  type ExtraBillingKey,
+  type ExtraBillingSummary,
+} from "@/lib/pay-adjustments/billing-summary";
 import {
   adjustmentSettlement,
   deriveAdjustmentOrigin,
@@ -58,10 +67,19 @@ type PayAdjustmentRow = {
   cleaner: { id: string; name: string | null; email: string };
   job: {
     id: string;
+    jobNumber: string | null;
     jobType: string;
     scheduledDate: string;
-    property: { id: string; name: string; suburb: string };
+    property: { id: string; name: string; suburb: string; clientId?: string | null };
   } | null;
+  reviewedAt?: string | null;
+  reviewedBy?: { id: string; name: string | null; email: string } | null;
+  billToClient?: boolean;
+  clientAmount?: number | null;
+  /** Where the client billing stands (lib/pay-adjustments/billing-summary.ts). */
+  clientBilling?: ExtraBillingSummary;
+  /** The bill-to-client choice an approval starts from. */
+  clientBillingDefault?: boolean;
   property?: { id: string; name: string; suburb: string | null } | null;
   // Which amount `primaryDisplayAmount` reflects — set server-side by
   // normalizePayAdjustmentAmounts so the label always matches the number.
@@ -99,6 +117,43 @@ const STATUS_TONE: Record<PayStatus, "warning" | "success" | "danger"> = {
 };
 
 const money = (v: number | null | undefined) => `$${Number(v ?? 0).toFixed(2)}`;
+
+const BILLING_TONE: Record<ExtraBillingKey, "success" | "info" | "warning" | "neutral"> = {
+  ON_INVOICE: "success",
+  ON_DRAFT: "info",
+  WAITING: "info",
+  NOT_CHARGED: "warning",
+  NOT_APPROVED: "neutral",
+};
+
+const BILLING_FILTERS: Array<{ value: ExtraBillingFilter; label: string }> = [
+  { value: "ALL", label: "Any client billing" },
+  { value: "BILLED", label: "On a client invoice" },
+  { value: "WAITING", label: "Waiting for an invoice" },
+  { value: "NOT_CHARGED", label: "Not charged to client" },
+];
+
+/** Case-insensitive search over what the office knows a request by. */
+function matchesSearch(row: PayAdjustmentRow, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const haystack = [
+    row.title,
+    row.cleaner?.name,
+    row.cleaner?.email,
+    row.job?.jobNumber,
+    row.job?.property?.name,
+    row.property?.name,
+    row.cleanerNote,
+    row.adminNote,
+  ];
+  return haystack.some((value) => typeof value === "string" && value.toLowerCase().includes(needle));
+}
+
+/** Whether the property behind this request has a client to bill. */
+function hasClient(row: PayAdjustmentRow): boolean {
+  return Boolean(row.job?.property?.clientId ?? (row.property as { clientId?: string | null } | null | undefined)?.clientId);
+}
 
 /**
  * The cleaner's requested amount — the default for the cleaner pay field
@@ -143,12 +198,22 @@ function DetailTile({ label, children }: { label: string; children: ReactNode })
   );
 }
 
-type PhoneRowHandlers = { details: () => void; reopen: () => void; edit: () => void; link: () => void; recall: () => void; send: () => void; remove: () => void };
+type PhoneRowHandlers = {
+  details: () => void;
+  reopen: () => void;
+  edit: () => void;
+  link: () => void;
+  recall: () => void;
+  send: () => void;
+  charge: () => void;
+  remove: () => void;
+};
 
 /** Phones: the row's secondary actions, the same buttons the desktop row shows. */
 function phoneRowMenu(row: PayAdjustmentRow, settled: boolean, on: PhoneRowHandlers): ERowMenuItem[] {
   const items: ERowMenuItem[] = [{ key: "details", label: `Details${(row.attachmentUrls?.length ?? 0) > 0 ? ` · ${row.attachmentUrls?.length} receipts` : ""}`, onSelect: on.details }];
   if (!settled && row.status !== "PENDING") items.push({ key: "reopen", label: "Reopen", onSelect: on.reopen });
+  if (row.clientBilling?.canCharge) items.push({ key: "charge", label: "Charge client…", onSelect: on.charge });
   items.push({ key: "edit", label: "Edit", onSelect: on.edit });
   items.push({ key: "link", label: "Link to a property", onSelect: on.link });
   items.push(row.clientApproval?.status === "PENDING"
@@ -158,13 +223,24 @@ function phoneRowMenu(row: PayAdjustmentRow, settled: boolean, on: PhoneRowHandl
   return items;
 }
 
-export function EstatePayAdjustments() {
+/** `initialSearch` comes from `?q=` (the job page's "All extras" link) and opens every status. */
+export function EstatePayAdjustments({ initialSearch }: { initialSearch?: string } = {}) {
   // Phones (below 640px): each row keeps Approve… / Reject… on the card and
   // moves Details, Edit, Link, client approval, Reopen and Delete into ⋯.
   const phone = useIsPhone();
   const [rows, setRows] = useState<PayAdjustmentRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [search, setSearch] = useState(initialSearch?.trim() ?? "");
+  const [billingFilter, setBillingFilter] = useRestorableState<ExtraBillingFilter>("pay-adjustments:billing", "ALL");
   const [tab, setTab] = useRestorableState<"PENDING" | "APPROVED" | "REJECTED" | "ALL">("pay-adjustments:tab", "PENDING");
+  // A deep link to one job's extras shows them at every status.
+  useEffect(() => {
+    if (!initialSearch?.trim()) return;
+    setTab("ALL");
+    setBillingFilter("ALL");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSearch]);
   const [cleaners, setCleaners] = useState<Cleaner[]>([]);
 
   // Detail modal — the full v1 detail set (amount trail, notes, property,
@@ -176,7 +252,14 @@ export function EstatePayAdjustments() {
   const [reviewAction, setReviewAction] = useState<"APPROVED" | "REJECTED">("APPROVED");
   const [approvedAmount, setApprovedAmount] = useState("");
   const [adminNote, setAdminNote] = useState("");
+  const [reviewBillClient, setReviewBillClient] = useState(false);
+  const [reviewClientAmount, setReviewClientAmount] = useState("");
   const [reviewSaving, setReviewSaving] = useState(false);
+
+  // Charge an approved extra to the client (PATCH { billToClient, clientAmount }).
+  const [chargeFor, setChargeFor] = useState<PayAdjustmentRow | null>(null);
+  const [chargeAmount, setChargeAmount] = useState("");
+  const [charging, setCharging] = useState(false);
 
   // Add payment modal
   const [addOpen, setAddOpen] = useState(false);
@@ -186,6 +269,7 @@ export function EstatePayAdjustments() {
   const [addNote, setAddNote] = useState("");
   const [addJobNumber, setAddJobNumber] = useState("");
   const [addAutoApprove, setAddAutoApprove] = useState(true);
+  const [addBillClient, setAddBillClient] = useState(true);
   const [addSaving, setAddSaving] = useState(false);
 
   // Reverse / delete
@@ -222,10 +306,17 @@ export function EstatePayAdjustments() {
 
   async function load() {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await fetch("/api/admin/pay-adjustments", { cache: "no-store" });
-      const body = await res.json().catch(() => []);
-      setRows(Array.isArray(body) ? body : []);
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !Array.isArray(body)) {
+        throw new Error((body && typeof body.error === "string" && body.error) || "Pay adjustments could not be loaded.");
+      }
+      setRows(body);
+    } catch (err: any) {
+      // Keep the last good list; say it could not be refreshed.
+      setLoadError(err?.message ?? "Pay adjustments could not be loaded.");
     } finally {
       setLoading(false);
     }
@@ -240,8 +331,17 @@ export function EstatePayAdjustments() {
   }, []);
 
   const filtered = useMemo(
-    () => (tab === "ALL" ? rows : rows.filter((row) => row.status === tab)),
-    [rows, tab]
+    () =>
+      rows.filter((row) => {
+        if (tab !== "ALL" && row.status !== tab) return false;
+        if (billingFilter !== "ALL" && (!row.clientBilling || !matchesBillingFilter(row.clientBilling.key, billingFilter))) return false;
+        return matchesSearch(row, search);
+      }),
+    [rows, tab, billingFilter, search]
+  );
+  const notChargedCount = useMemo(
+    () => rows.filter((row) => row.clientBilling?.key === "NOT_CHARGED" && row.clientBilling.canCharge).length,
+    [rows]
   );
   const pendingCount = useMemo(() => rows.filter((row) => row.status === "PENDING").length, [rows]);
 
@@ -250,6 +350,44 @@ export function EstatePayAdjustments() {
     setReviewAction(action);
     setApprovedAmount(cleanerPayFieldDefault(row));
     setAdminNote("");
+    setReviewBillClient(hasClient(row) && Boolean(row.clientBillingDefault));
+    setReviewClientAmount(row.clientAmount != null ? String(row.clientAmount) : "");
+  }
+
+  function openCharge(row: PayAdjustmentRow) {
+    setChargeFor(row);
+    const fallback = row.clientAmount ?? row.approvedAmount ?? primaryAmount(row);
+    setChargeAmount(fallback != null && Number(fallback) > 0 ? String(fallback) : "");
+  }
+
+  async function submitCharge() {
+    if (!chargeFor) return;
+    const amount = Number(chargeAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast({ title: "Enter the amount to charge the client.", variant: "destructive" });
+      return;
+    }
+    setCharging(true);
+    try {
+      const res = await fetch(`/api/admin/pay-adjustments/${chargeFor.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ billToClient: true, clientAmount: amount }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "Could not charge the client.");
+      toast({
+        title: "Charged to the client",
+        description: clientBillingOutcomeText(body.clientBilling as ClientBillingOutcomeLike | undefined) ?? undefined,
+      });
+      setChargeFor(null);
+      await load();
+    } catch (err: any) {
+      // The modal stays open with the amount, so the office can retry.
+      toast({ title: "Could not charge the client", description: err?.message, variant: "destructive" });
+    } finally {
+      setCharging(false);
+    }
   }
 
   async function submitReview() {
@@ -260,6 +398,13 @@ export function EstatePayAdjustments() {
         toast({ title: "A valid amount greater than zero is required.", variant: "destructive" });
         return;
       }
+      if (reviewBillClient && reviewClientAmount.trim()) {
+        const clientAmount = Number(reviewClientAmount);
+        if (!Number.isFinite(clientAmount) || clientAmount <= 0) {
+          toast({ title: "Enter a valid client amount, or leave it empty to charge the approved amount.", variant: "destructive" });
+          return;
+        }
+      }
     }
     setReviewSaving(true);
     try {
@@ -267,7 +412,13 @@ export function EstatePayAdjustments() {
         status: reviewAction,
         adminNote: adminNote.trim() || undefined,
       };
-      if (reviewAction === "APPROVED") payload.approvedAmount = Number(approvedAmount);
+      if (reviewAction === "APPROVED") {
+        payload.approvedAmount = Number(approvedAmount);
+        if (hasClient(reviewing)) {
+          payload.billToClient = reviewBillClient;
+          if (reviewBillClient && reviewClientAmount.trim()) payload.clientAmount = Number(reviewClientAmount);
+        }
+      }
       const res = await fetch(`/api/admin/pay-adjustments/${reviewing.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -275,7 +426,13 @@ export function EstatePayAdjustments() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? "Could not review request.");
-      toast({ title: reviewAction === "APPROVED" ? "Request approved" : "Request rejected" });
+      toast({
+        title: reviewAction === "APPROVED" ? "Request approved" : "Request rejected",
+        description:
+          reviewAction === "APPROVED"
+            ? clientBillingOutcomeText(body.clientBilling as ClientBillingOutcomeLike | undefined) ?? undefined
+            : undefined,
+      });
       setReviewing(null);
       await load();
     } catch (err: any) {
@@ -302,11 +459,15 @@ export function EstatePayAdjustments() {
           note: addNote.trim() || undefined,
           jobNumber: addJobNumber.trim() || undefined,
           autoApprove: addAutoApprove,
+          ...(addAutoApprove && addJobNumber.trim() ? { billToClient: addBillClient } : {}),
         }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? "Request failed.");
-      toast({ title: addAutoApprove ? "Extra payment added & approved" : "Extra payment added (pending review)" });
+      toast({
+        title: addAutoApprove ? "Extra payment added & approved" : "Extra payment added (pending review)",
+        description: clientBillingOutcomeText(body.clientBilling as ClientBillingOutcomeLike | undefined) ?? undefined,
+      });
       setAddOpen(false);
       setAddCleanerId("");
       setAddTitle("");
@@ -553,15 +714,57 @@ export function EstatePayAdjustments() {
         </div>
       </div>
 
-      {loading ? (
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
+        <EInput
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search cleaner, job number, property or title"
+          aria-label="Search extra payments"
+        />
+        <ESelect
+          value={billingFilter}
+          onChange={(e) => setBillingFilter(e.target.value as ExtraBillingFilter)}
+          aria-label="Client billing"
+        >
+          {BILLING_FILTERS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.value === "NOT_CHARGED" && notChargedCount > 0 ? `${option.label} (${notChargedCount})` : option.label}
+            </option>
+          ))}
+        </ESelect>
+      </div>
+
+      {loadError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--e-radius)] border border-[hsl(var(--e-danger)/0.4)] bg-[hsl(var(--e-danger)/0.08)] px-3 py-2.5 text-[0.8125rem]"
+        >
+          <span>
+            {loadError}
+            {rows.length > 0 ? " The list below is from the last successful load." : ""}
+          </span>
+          <EButton size="sm" variant="outline" onClick={() => void load()}>
+            Try again
+          </EButton>
+        </div>
+      ) : null}
+
+      {loading && rows.length === 0 ? (
         <ECard className="px-6 py-14 text-center text-[0.875rem] text-[hsl(var(--e-muted-foreground))]">
           Loading pay adjustments…
         </ECard>
-      ) : filtered.length === 0 ? (
+      ) : loadError && rows.length === 0 ? null : filtered.length === 0 ? (
         <EEmptyState
           eyebrow="Payroll"
           title="Nothing here"
-          description={tab === "PENDING" ? "No pay requests are waiting for review." : "No pay adjustments match this filter."}
+          description={
+            search.trim() || billingFilter !== "ALL"
+              ? "No pay adjustments match this search or client billing filter."
+              : tab === "PENDING"
+                ? "No pay requests are waiting for review."
+                : "No pay adjustments match this filter."
+          }
         />
       ) : (
         <ECard className="overflow-hidden">
@@ -610,9 +813,29 @@ export function EstatePayAdjustments() {
                       ) : null}
                     </div>
                     <p className="mt-0.5 text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">
-                      {cleanerName} · {context} · {dateSafe(row.requestedAt)}
+                      {cleanerName} ·{" "}
+                      {row.job ? (
+                        <>
+                          <Link
+                            href={`/v2/admin/jobs/${row.job.id}`}
+                            className="font-[550] text-[hsl(var(--e-foreground))] underline-offset-2 hover:underline"
+                          >
+                            {row.job.jobNumber ?? "Job"}
+                          </Link>{" "}
+                          ·{" "}
+                        </>
+                      ) : null}
+                      {context} · {dateSafe(row.requestedAt)}
                       {row.type === "HOURLY" ? ` · ${row.requestedHours ?? 0}h × ${money(row.requestedRate)}` : ""}
                     </p>
+                    {row.clientBilling && row.clientBilling.key !== "NOT_APPROVED" ? (
+                      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
+                        <EBadge tone={BILLING_TONE[row.clientBilling.key]} soft>
+                          {row.clientBilling.label}
+                        </EBadge>
+                        <span>{row.clientBilling.sentence}</span>
+                      </p>
+                    ) : null}
                     {row.cleanerNote ? (
                       <p className="mt-0.5 text-[0.75rem] text-[hsl(var(--e-text-faint))]">“{row.cleanerNote}”</p>
                     ) : null}
@@ -648,6 +871,7 @@ export function EstatePayAdjustments() {
                             link: () => openLinkProperty(row),
                             recall: () => setRecallFor(row),
                             send: () => openSendToClient(row),
+                            charge: () => openCharge(row),
                             remove: () => setDeleteFor(row),
                           })}
                         />
@@ -695,6 +919,12 @@ export function EstatePayAdjustments() {
                           Reopen
                         </EButton>
                       )}
+                      {row.clientBilling?.canCharge ? (
+                        <EButton size="sm" variant="outline" onClick={() => openCharge(row)} title="Add this approved extra to the client's invoice">
+                          <BadgeDollarSign className="h-3.5 w-3.5" />
+                          Charge client…
+                        </EButton>
+                      ) : null}
                       <EButton size="sm" variant="ghost" onClick={() => openEditRequest(row)} title="Edit the underlying request">
                         <Pencil className="h-3.5 w-3.5" />
                         Edit
@@ -946,8 +1176,47 @@ export function EstatePayAdjustments() {
                 reviewing && clientChargeView(reviewing.clientApproval) ? ` ${clientChargeView(reviewing.clientApproval)!.label} — what the client is charged, not the cleaner's pay.` : ""
               }`}
             >
-              <EInput type="number" min="0" step="0.01" value={approvedAmount} onChange={(e) => setApprovedAmount(e.target.value)} />
+              <EInput
+                type="number"
+                min="0"
+                step="0.01"
+                value={approvedAmount}
+                disabled={reviewSaving}
+                onChange={(e) => setApprovedAmount(e.target.value)}
+              />
             </EField>
+          ) : null}
+          {reviewAction === "APPROVED" && reviewing && hasClient(reviewing) ? (
+            <div className="space-y-3 rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] px-3 py-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[0.875rem] font-[550]">Charge the client</p>
+                  <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
+                    {reviewing.job
+                      ? "Adds it to the job's line on a draft client invoice, or the client's next invoice."
+                      : "Adds it as its own line on the client's next invoice."}
+                  </p>
+                </div>
+                <ESwitch
+                  checked={reviewBillClient}
+                  onCheckedChange={setReviewBillClient}
+                  disabled={reviewSaving}
+                  label={<span className="sr-only">Charge the client</span>}
+                />
+              </div>
+              {reviewBillClient ? (
+                <EField label="Client amount (AUD)" hint="Leave empty to charge the approved amount.">
+                  <EInput
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={reviewClientAmount}
+                    disabled={reviewSaving}
+                    onChange={(e) => setReviewClientAmount(e.target.value)}
+                  />
+                </EField>
+              ) : null}
+            </div>
           ) : null}
           <EField label="Admin note" hint="Visible to the cleaner alongside the decision.">
             <ETextarea value={adminNote} onChange={(e) => setAdminNote(e.target.value)} placeholder="Optional" />
@@ -963,6 +1232,47 @@ export function EstatePayAdjustments() {
               disabled={reviewSaving}
             >
               {reviewSaving ? "Saving…" : reviewAction === "APPROVED" ? "Approve" : "Reject"}
+            </EButton>
+          </div>
+        </div>
+      </EModal>
+
+      {/* Charge an approved extra to the client */}
+      <EModal open={Boolean(chargeFor)} onClose={() => (charging ? undefined : setChargeFor(null))} eyebrow="Client billing" title="Charge the client">
+        <div className="space-y-4">
+          {chargeFor ? (
+            <div className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-muted)/0.5)] px-3 py-2.5 text-[0.8125rem]">
+              <p className="font-[550]">{chargeFor.title || "Pay request"}</p>
+              <p className="text-[hsl(var(--e-muted-foreground))]">
+                {chargeFor.job?.jobNumber ? `${chargeFor.job.jobNumber} · ` : ""}
+                {chargeFor.job?.property?.name ?? chargeFor.property?.name ?? "No property"} · cleaner paid{" "}
+                {money(chargeFor.approvedAmount ?? primaryAmount(chargeFor))}
+              </p>
+            </div>
+          ) : null}
+          <EField
+            label="Charge the client (AUD)"
+            hint={
+              chargeFor?.job
+                ? "Goes on the job's line if a draft client invoice holds the job, otherwise on the client's next invoice. Issued invoices are not changed."
+                : "Goes as its own line on the client's next invoice. Issued invoices are not changed."
+            }
+          >
+            <EInput
+              type="number"
+              min="0"
+              step="0.01"
+              value={chargeAmount}
+              disabled={charging}
+              onChange={(e) => setChargeAmount(e.target.value)}
+            />
+          </EField>
+          <div className="flex justify-end gap-2 border-t border-[hsl(var(--e-border))] pt-4">
+            <EButton variant="outline" size="sm" onClick={() => setChargeFor(null)} disabled={charging}>
+              Cancel
+            </EButton>
+            <EButton variant="gold" size="sm" onClick={submitCharge} disabled={charging}>
+              {charging ? "Charging…" : "Charge client"}
             </EButton>
           </div>
         </div>
@@ -1004,6 +1314,21 @@ export function EstatePayAdjustments() {
             </div>
             <ESwitch checked={addAutoApprove} onCheckedChange={setAddAutoApprove} />
           </div>
+          {addAutoApprove && addJobNumber.trim() ? (
+            <div className="flex items-center justify-between rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] px-3 py-2.5">
+              <div>
+                <p className="text-[0.875rem] font-[550]">Charge the client</p>
+                <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
+                  Adds the same amount to this job on the client&apos;s invoice. Ignored when the property has no client.
+                </p>
+              </div>
+              <ESwitch
+                checked={addBillClient}
+                onCheckedChange={setAddBillClient}
+                label={<span className="sr-only">Charge the client</span>}
+              />
+            </div>
+          ) : null}
           <div className="flex justify-end gap-2 border-t border-[hsl(var(--e-border))] pt-4">
             <EButton variant="outline" size="sm" onClick={() => setAddOpen(false)} disabled={addSaving}>
               Cancel
