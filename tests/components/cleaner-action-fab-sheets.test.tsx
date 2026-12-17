@@ -23,6 +23,7 @@ vi.mock("@/components/v2/cleaner/attendance-notice-form", () => ({ AttendanceNot
 vi.mock("@/components/v2/cleaner/job-actions", () => ({ ExtraPayRequest: () => <p>Pay form</p>, ContinuationRequest: () => null, SafetyCheckin: () => null }));
 
 import { ActionFab, SHEET_ENTRANCE_STYLE } from "@/components/v2/cleaner/job-stages/action-fab";
+import { QuickActionsButton } from "@/components/v2/cleaner/job-stages/stage-footer";
 import { ReportMaintenance } from "@/components/v2/cleaner/report-maintenance";
 
 const formPayload = { job: { propertyId: "property-1", jobType: "AIRBNB_TURNOVER", property: { address: "42 Campbell Parade", suburb: "Bondi Beach" } } };
@@ -34,6 +35,18 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+/** The workspace's wiring: the dock's + opens the controlled sheet (batch A). */
+function QuickActionsHarness() {
+  const [open, setOpen] = React.useState(false);
+  const api = { ...(fabApi() as object), openQuickActions: () => setOpen(true) } as never;
+  return (
+    <>
+      <QuickActionsButton api={api} />
+      <ActionFab api={api} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
 
 function fabApi() {
   return {
@@ -51,7 +64,7 @@ function fabApi() {
 
 describe("job + menu: Maintenance issue", () => {
   it("shows the whole form inline in the sheet, from the first field to Submit report, with no second dialog", async () => {
-    render(<ActionFab api={fabApi()} />);
+    render(<QuickActionsHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Quick actions" }));
     fireEvent.click(screen.getByRole("button", { name: /Maintenance issue/ }));
     const sheet = screen.getByRole("dialog", { name: "Quick actions" });
@@ -65,7 +78,7 @@ describe("job + menu: Maintenance issue", () => {
   });
 
   it("the sheet animates in without keeping a transform (no containing block for fixed dialogs)", () => {
-    render(<ActionFab api={fabApi()} />);
+    render(<QuickActionsHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Quick actions" }));
     const panel = screen.getByRole("dialog", { name: "Quick actions" }).querySelector(".e-rise") as HTMLElement;
     expect(SHEET_ENTRANCE_STYLE.animationFillMode).toBe("backwards");
@@ -73,7 +86,7 @@ describe("job + menu: Maintenance issue", () => {
   });
 
   it("the neighbouring sheets still render their forms inline", () => {
-    render(<ActionFab api={fabApi()} />);
+    render(<QuickActionsHarness />);
     for (const [row, text] of [[/Report damage/, "Damage form"], [/Lost item found/, "Lost form"], [/Extra pay request/, "Pay form"]] as const) {
       fireEvent.click(screen.getByRole("button", { name: "Quick actions" }));
       fireEvent.click(screen.getByRole("button", { name: row }));
@@ -123,7 +136,7 @@ describe("ReportMaintenance outside the sheet", () => {
 
 describe("job + menu: Escape (F16, walk 2026-12-03)", () => {
   it("goes back from an open action to the list, then closes and returns focus to the + button", () => {
-    render(<ActionFab api={fabApi()} />);
+    render(<QuickActionsHarness />);
     const fab = screen.getByRole("button", { name: "Quick actions" });
     fireEvent.click(fab);
     fireEvent.click(screen.getByRole("button", { name: /Lost item found/ }));
@@ -137,12 +150,37 @@ describe("job + menu: Escape (F16, walk 2026-12-03)", () => {
     expect(document.activeElement).toBe(fab);
   });
   it("leaves an Escape pressed inside a dialog opened outside the sheet to that dialog", () => {
-    render(<ActionFab api={fabApi()} />);
+    render(<QuickActionsHarness />);
     fireEvent.click(screen.getByRole("button", { name: "Quick actions" }));
     const outside = document.createElement("button");
     document.body.appendChild(outside);
     fireEvent.keyDown(outside, { key: "Escape" });
     expect(screen.getByRole("dialog", { name: "Quick actions" })).toBeInTheDocument();
     outside.remove();
+  });
+});
+
+describe("job + in the dock (batch A, 2026-12-17)", () => {
+  it("the sheet is closed until the dock's + opens it, and the + carries the tour target", () => {
+    render(<QuickActionsHarness />);
+    expect(screen.queryByRole("dialog", { name: "Quick actions" })).toBeNull();
+    const plus = screen.getByRole("button", { name: "Quick actions" });
+    expect(plus).toHaveAttribute("data-tour", "cleaner.job.quickActions");
+    expect(plus).toHaveAttribute("aria-haspopup", "dialog");
+    expect(plus.className).not.toMatch(/\bfixed\b/);
+    fireEvent.click(plus);
+    expect(screen.getByRole("dialog", { name: "Quick actions" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Quick actions" })).toBeNull();
+    expect(document.activeElement).toBe(plus);
+  });
+
+  it("no + before the job is accepted, on Accept, or once the job is locked", () => {
+    for (const patch of [{ needsAcceptance: true }, { activeStage: 1 }, { locked: true }]) {
+      const api = { ...(fabApi() as object), ...patch, openQuickActions: vi.fn() } as never;
+      const { unmount } = render(<QuickActionsButton api={api} />);
+      expect(screen.queryByRole("button", { name: "Quick actions" })).toBeNull();
+      unmount();
+    }
   });
 });

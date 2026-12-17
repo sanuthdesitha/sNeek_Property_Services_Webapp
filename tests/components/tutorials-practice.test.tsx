@@ -147,6 +147,12 @@ describe("practice job, offer to submit", () => {
         await act(async () => { fireEvent.click(checkIn!); });
         expect(await screen.findByText(/Practice: the clock did not start/)).toBeInTheDocument();
       }
+      if (title === "Extra work?") {
+        // Batch A: the + sits in the practice dock now, and only explains itself.
+        const plus = document.querySelector<HTMLButtonElement>('[data-tour="cleaner.job.quickActions"]');
+        await act(async () => { fireEvent.click(plus!); });
+        expect(await screen.findByText(/Practice: on a real job, \+ opens Quick actions/)).toBeInTheDocument();
+      }
       if (title === "Submit and wait for the receipt") {
         const submit = document.querySelector<HTMLButtonElement>('[data-tour="cleaner.job.submit"]');
         await act(async () => { fireEvent.click(submit!); });
@@ -158,9 +164,10 @@ describe("practice job, offer to submit", () => {
       if (done) break;
       await waitFor(() => expect(screen.queryByRole("dialog", { name: new RegExp(`Tour step ${guard + 1} of`) })).toBeNull());
     }
+    // Batch A gave the practice job the dock's +, so the two + steps are no longer skipped.
     expect(seenTitles).toEqual([
-      "Accept the job", "On your way", "Check in on site", "No location fix?", "Any order",
-      "Photos are stamped", "Submit and wait for the receipt", "Took longer?",
+      "Accept the job", "On your way", "Five steps", "Check in on site", "No location fix?", "Any order",
+      "Photos are stamped", "Property details wrong?", "Extra work?", "Submit and wait for the receipt", "Took longer?",
     ]);
     const writes = mutatingCalls().filter(([input]) => !String(input).startsWith("/api/me/tours"));
     expect(writes).toEqual([]);
