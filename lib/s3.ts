@@ -128,20 +128,28 @@ export type UploadPartUrlInput = {
   key: string;
   uploadId: string;
   partNumber: number;
-  /** Exact bytes of this part; storage refuses any other body size. */
-  contentLength: number;
   expiresSeconds?: number;
 };
 
-/** Presigned URL for one multipart part of exactly `contentLength` bytes. */
+/**
+ * Presigned URL for one multipart part, signing only the host (2026-12-17).
+ *
+ * Part URLs briefly signed the part's Content-Length as well (security review
+ * 2026-12-14). Cloudflare R2 does not document that header as signable, and
+ * every form photo and video goes through multipart, so those uploads stopped
+ * while single uploads (laundry photos) kept working. The size stays bounded
+ * without it: the allocation records the declared total size, the proxy route
+ * refuses a part larger than it says, and completion deletes any stored object
+ * larger than the declaration (`checkDeclaredSize`).
+ */
 export function presignUploadPartUrl(storage: ResolvedS3, input: UploadPartUrlInput): Promise<string> {
-  return presignWithContentLength(
-    storage.client,
-    "uploadPart",
-    { Bucket: storage.bucket, Key: input.key, UploadId: input.uploadId, PartNumber: input.partNumber },
-    input.contentLength,
-    input.expiresSeconds ?? 3600,
-  );
+  return storage.client.getSignedUrlPromise("uploadPart", {
+    Bucket: storage.bucket,
+    Key: input.key,
+    UploadId: input.uploadId,
+    PartNumber: input.partNumber,
+    Expires: input.expiresSeconds ?? 3600,
+  });
 }
 
 /** Generate a presigned GET URL for temporary access. */
