@@ -12,12 +12,19 @@ vi.mock("@/lib/security/admin-verification", () => ({ verifySensitiveAction: m.v
 vi.mock("@/lib/admin/approval-history-write", () => ({ recordApprovalDecision: m.record }));
 vi.mock("@/lib/notifications/pay-adjustments", () => ({ notifyPayAdjustmentOutcome: vi.fn(async () => undefined) }));
 vi.mock("@/lib/commercial/client-approvals", () => ({ deleteClientApprovalById: vi.fn(), getClientApprovalById: vi.fn(), updateClientApprovalById: vi.fn() }));
-vi.mock("@/lib/db", () => ({
-  db: {
+vi.mock("@/lib/billing/pay-request-client-billing", () => ({
+  clientLineFacts: vi.fn(async () => null),
+  consentForPayRequest: vi.fn(async () => "NOT_ASKED"),
+  reconcilePayRequestClientBilling: vi.fn(async () => ({ state: "NOT_BILLED", reason: "Not billed." })),
+}));
+vi.mock("@/lib/db", () => {
+  const db: Record<string, unknown> = {
     auditLog: { findUnique: m.findUnique },
     cleanerPayAdjustment: { findUnique: m.payFind, delete: m.payDelete, update: m.payUpdate },
-  },
-}));
+  };
+  db.$transaction = async (fn: (tx: unknown) => unknown) => fn(db);
+  return { db };
+});
 
 import { POST } from "@/app/api/admin/approvals/history/[id]/route";
 

@@ -289,7 +289,7 @@ export const TOURS: readonly TourDefinition[] = [
     roles: ["CLEANER"],
     route: "/v2/cleaner/jobs/practice",
     title: "Practice job, offer to submit",
-    version: 4,
+    version: 5,
     practice: { banner: "Practice · nothing is sent", exitHref: "/v2/cleaner" },
     steps: [
       { id: "accept", target: "cleaner.offer.accept", since: 1, practice: true, practiceState: "accept", title: "Accept the job", body: "Accepting adds the job to your day. Access details unlock once you accept." },
@@ -299,6 +299,7 @@ export const TOURS: readonly TourDefinition[] = [
       { id: "checklist", target: "cleaner.job.checklistItem", since: 3, practice: true, practiceState: "clean", title: "Any order", body: "Any order: take photos whenever it suits you; the app shows what is still missing. High-priority tasks need a photo or a reason before submitting." },
       { id: "photos", target: "cleaner.job.photoStrip", since: 1, practice: true, practiceState: "clean", title: "Photos are stamped", body: "The app stamps each photo with the time and place. Take them in good light, whole room in view." },
       { id: "quickActions", target: "cleaner.job.quickActions", since: 4, practice: true, practiceState: "clean", title: "Property details wrong?", body: "No BBQ, or a pool nobody listed? Tap + and tell the office. Nothing changes until they accept." },
+      { id: "plusExtraPay", target: "cleaner.job.quickActions", since: 5, practice: true, practiceState: "clean", title: "Extra work?", body: "Extra work? Tap +, then Extra pay request: add photos and the amount. It's linked to this job; the office decides." },
       { id: "submit", target: "cleaner.job.submit", since: 1, practice: true, practiceState: "wrapup", title: "Submit and wait for the receipt", body: "Submit sends everything. Wait for the receipt number: that's your proof the office has it." },
       { id: "extraPay", target: "cleaner.job.extraPay", since: 1, practice: true, practiceState: "submitted", title: "Took longer?", body: "Took longer for a real reason? Ask for extra pay here, with a note and a photo." },
     ],
