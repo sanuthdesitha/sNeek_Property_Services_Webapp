@@ -36,7 +36,7 @@ import { isTemplateNodeVisible } from "@/lib/forms/visibility";
 import { FOCUS_PROOF_CARD_ID, FocusProofCard, focusProofMissing } from "@/components/v2/cleaner/cleaning-focus";
 import type { JumpBlocker } from "@/components/v2/cleaner/job-stages/submit-blockers";
 import { stripHtmlToText } from "@/lib/forms/sanitize";
-import { StickyActionBar } from "@/components/v2/cleaner/job-stages/stage-footer";
+import { JobDock } from "@/components/v2/cleaner/job-stages/stage-footer";
 import { EvidenceOverrideRequest } from "@/components/v2/cleaner/evidence-override-request";
 import { officeAllowedFieldIds, uploadFieldIdsOf, withoutAllowedUploads, type EvidenceOverrideField } from "@/lib/jobs/evidence-override-rules";
 
@@ -312,25 +312,30 @@ export function StageWrapup({ api }: { api: WorkspaceApi }) {
         </ECardBody>
       </ECard>
 
-      {/* One primary action, in thumb reach: Submit. Clock out & finish later
-          (admin-allowlisted only) is the secondary choice beside it. */}
-      <StickyActionBar>
-        <EButton
-          {...tourTarget("cleaner.job.submit")}
-          variant="gold"
-          className="min-h-11 w-full"
-          disabled={submitDisabled}
-          aria-describedby={blockerCount > 0 ? "wrapup-submit-hint" : undefined}
-          onClick={() => api.requestSubmit()}
-        >
-          {busy === "submit" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-          {api.timeState?.isRunning ? "Submit & clock out" : "Submit form"}
-        </EButton>
-        {blockerCount > 0 ? (
+      {/* One primary action, in thumb reach: Submit, in the job dock beside the
+          timer and +. Clock out & finish later (admin-allowlisted only) is the
+          secondary choice under it. */}
+      <JobDock
+        api={api}
+        hint={blockerCount > 0 ? (
           <p id="wrapup-submit-hint" className="text-center text-[0.75rem] text-[hsl(var(--e-danger))]">
             Fix {blockerCount} item{blockerCount === 1 ? "" : "s"} first — listed under Before you submit.
           </p>
         ) : null}
+        primary={
+          <EButton
+            {...tourTarget("cleaner.job.submit")}
+            variant="gold"
+            className="min-h-11 w-full"
+            disabled={submitDisabled}
+            aria-describedby={blockerCount > 0 ? "wrapup-submit-hint" : undefined}
+            onClick={() => api.requestSubmit()}
+          >
+            {busy === "submit" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+            {api.timeState?.isRunning ? "Submit & clock out" : "Submit form"}
+          </EButton>
+        }
+      >
         {api.payload?.canClockOutWithoutForm && api.hasStarted ? (
           <div className="space-y-1">
             <EButton
@@ -347,7 +352,7 @@ export function StageWrapup({ api }: { api: WorkspaceApi }) {
             </p>
           </div>
         ) : null}
-      </StickyActionBar>
+      </JobDock>
     </div>
   );
 }
