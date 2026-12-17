@@ -4,6 +4,12 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { listClientApprovals } from "@/lib/commercial/client-approvals";
+import { getAppSettings } from "@/lib/settings";
+import { invoiceContentLock } from "@/lib/billing/client-invoice-guards";
+import { latestApprovalByPayRequest, reconcilePayRequestClientBilling } from "@/lib/billing/pay-request-client-billing";
+import { clientConsentState, defaultBillToClient } from "@/lib/pay-adjustments/lifecycle";
+import { summarizeExtraBilling } from "@/lib/pay-adjustments/billing-summary";
+import { roundCents } from "@/lib/finance/job-money";
 import { publicUrl } from "@/lib/s3";
 import { normalizePayAdjustmentAmounts } from "@/lib/pay-adjustments/display";
 import {
@@ -36,7 +42,25 @@ const createSchema = z.object({
   // server-side rather than accepted, so the pair can never contradict each
   // other on the payee's invoice.
   category: z.enum(PAY_ADJUSTMENT_CATEGORY_VALUES).optional(),
+  /**
+   * Charge an approved addition to the client (2026-12-17). Left out, the same
+   * default an approval uses applies: on for a job-linked SERVICE payment at a
+   * property with a client, when the organisation setting is on.
+   */
+  billToClient: z.boolean().optional(),
+  clientAmount: z.number().positive().optional(),
 });
+
+/** The client of the job's property, else of the given property; null when none. */
+async function propertyClientId(jobId: string | null, propertyId: string | null): Promise<string | null> {
+  if (jobId) {
+    const job = await db.job.findUnique({ where: { id: jobId }, select: { property: { select: { clientId: true } } } });
+    return job?.property?.clientId ?? null;
+  }
+  if (!propertyId) return null;
+  const property = await db.property.findUnique({ where: { id: propertyId }, select: { clientId: true } });
+  return property?.clientId ?? null;
+}
 
 // Admin adds an extra payment for a cleaner (linked to a job or standalone).
 export async function POST(req: NextRequest) {
@@ -85,27 +109,55 @@ export async function POST(req: NextRequest) {
     // Signed at the row level: a deduction is stored negative (canonical rule
     // in lib/finance/pay-adjustments.ts — nothing downstream may re-sign it).
     const signedAmount = body.direction === "DEDUCTION" ? -Math.abs(body.amount) : Math.abs(body.amount);
-    const created = await db.cleanerPayAdjustment.create({
-      data: {
-        cleanerId: body.cleanerId,
+    const category = body.category ?? "SERVICE";
+
+    // Client billing for an approved addition: the office's choice, else the
+    // organisation default an approval uses. Deductions are never billed.
+    let billToClient = false;
+    let clientAmount: number | null = null;
+    if (approved && signedAmount > 0) {
+      const clientId = await propertyClientId(jobId, propertyId);
+      const settings = await getAppSettings();
+      billToClient = Boolean(clientId) && (body.billToClient ?? defaultBillToClient({
+        settingOn: settings.invoicing?.payRequestsBillClientByDefault === true,
         jobId,
-        propertyId,
-        scope: jobId ? "JOB" : "STANDALONE",
-        title: body.title.trim(),
-        type: body.type ?? PayAdjustmentType.FIXED,
-        requestedAmount: signedAmount,
-        approvedAmount: approved ? signedAmount : null,
-        status: approved ? PayAdjustmentStatus.APPROVED : PayAdjustmentStatus.PENDING,
-        adminNote: body.note?.trim() || null,
-        cleanerNote: "Added by admin.",
-        reviewedById: approved ? session.user.id : null,
-        reviewedAt: approved ? new Date() : null,
-        category: body.category ?? "SERVICE",
-        taxable: isTaxableCategory(body.category),
-        ...(correctionOf
-          ? { source: "ADMIN_CORRECTION", sourceKey: `correction:${correctionOf.id}` }
-          : {}),
-      },
+        category,
+        propertyHasClient: Boolean(clientId),
+      }));
+      if (billToClient) clientAmount = roundCents(body.clientAmount ?? signedAmount);
+    }
+    const clientDecided = approved && signedAmount > 0 && body.billToClient !== undefined;
+
+    const { created, clientBilling } = await db.$transaction(async (tx) => {
+      const row = await tx.cleanerPayAdjustment.create({
+        data: {
+          cleanerId: body.cleanerId,
+          jobId,
+          propertyId,
+          scope: jobId ? "JOB" : "STANDALONE",
+          title: body.title.trim(),
+          type: body.type ?? PayAdjustmentType.FIXED,
+          requestedAmount: signedAmount,
+          approvedAmount: approved ? signedAmount : null,
+          status: approved ? PayAdjustmentStatus.APPROVED : PayAdjustmentStatus.PENDING,
+          adminNote: body.note?.trim() || null,
+          cleanerNote: "Added by admin.",
+          reviewedById: approved ? session.user.id : null,
+          reviewedAt: approved ? new Date() : null,
+          category,
+          taxable: isTaxableCategory(body.category),
+          // Only an approved addition carries a client billing choice; a pending
+          // row is written exactly as before and decided at approval.
+          ...(approved && signedAmount > 0 ? { billToClient, clientAmount } : {}),
+          ...(clientDecided ? { clientBillingDecidedAt: new Date(), clientBillingDecidedById: session.user.id } : {}),
+          ...(correctionOf
+            ? { source: "ADMIN_CORRECTION", sourceKey: `correction:${correctionOf.id}` }
+            : {}),
+        },
+      });
+      // A new row has no client approval of its own, so consent is NOT_ASKED.
+      const outcome = billToClient ? await reconcilePayRequestClientBilling(tx, row.id, "NOT_ASKED") : null;
+      return { created: row, clientBilling: outcome };
     });
 
     await db.auditLog.create({
@@ -122,17 +174,34 @@ export async function POST(req: NextRequest) {
           jobId,
           cleanerId: body.cleanerId,
           correctionOfId: correctionOf?.id ?? null,
+          billToClient,
+          clientAmount,
         } as any,
       },
     });
 
-    return NextResponse.json({ ok: true, id: created.id }, { status: 201 });
+    return NextResponse.json({ ok: true, id: created.id, clientBilling }, { status: 201 });
   } catch (err: any) {
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message ?? "Could not add payment." }, { status });
   }
 }
 
+const LIST_LINE_SELECT = {
+  id: true,
+  jobId: true,
+  invoiceId: true,
+  invoice: {
+    select: { invoiceNumber: true, status: true, kind: true, metadata: true, xeroInvoiceId: true, paidAt: true, paidAmount: true },
+  },
+} as const;
+
+/**
+ * Every request the office can see, with what the list needs to track it:
+ * the job number, where the client billing stands (`clientBilling`) and the
+ * bill-to-client default an approval would start from. `?jobId=` narrows the
+ * list to one job (the admin job page).
+ */
 export async function GET(req: NextRequest) {
   try {
     await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
@@ -141,18 +210,20 @@ export async function GET(req: NextRequest) {
     const status = statusRaw && Object.values(PayAdjustmentStatus).includes(statusRaw as PayAdjustmentStatus)
       ? (statusRaw as PayAdjustmentStatus)
       : undefined;
+    const jobId = searchParams.get("jobId")?.trim() || undefined;
 
     const rows = await db.cleanerPayAdjustment.findMany({
-      where: status ? { status } : undefined,
+      where: { ...(status ? { status } : {}), ...(jobId ? { jobId } : {}) },
       include: {
         cleaner: { select: { id: true, name: true, email: true } },
         reviewedBy: { select: { id: true, name: true, email: true } },
         job: {
           select: {
             id: true,
+            jobNumber: true,
             jobType: true,
             scheduledDate: true,
-            property: { select: { id: true, name: true, suburb: true } },
+            property: { select: { id: true, name: true, suburb: true, clientId: true } },
           },
         },
         property: {
@@ -164,33 +235,44 @@ export async function GET(req: NextRequest) {
             client: { select: { email: true } },
           },
         },
+        clientInvoiceLine: { select: LIST_LINE_SELECT },
       },
       orderBy: [{ status: "asc" }, { requestedAt: "desc" }],
     });
 
-    const approvals = await listClientApprovals();
-    const approvalByAdjustmentId = new Map<string, (typeof approvals)[number]>();
-    for (const approval of approvals) {
-      const payAdjustmentId =
-        approval.metadata &&
-        typeof approval.metadata === "object" &&
-        typeof (approval.metadata as any).payAdjustmentId === "string"
-          ? String((approval.metadata as any).payAdjustmentId)
-          : null;
-      if (!payAdjustmentId) continue;
-      const existing = approvalByAdjustmentId.get(payAdjustmentId);
-      if (!existing || new Date(approval.updatedAt).getTime() > new Date(existing.updatedAt).getTime()) {
-        approvalByAdjustmentId.set(payAdjustmentId, approval);
-      }
-    }
+    const [approvals, settings] = await Promise.all([listClientApprovals(), getAppSettings()]);
+    const latestByRequest = latestApprovalByPayRequest(approvals);
+    const billDefaultOn = settings.invoicing?.payRequestsBillClientByDefault === true;
 
     return NextResponse.json(
-      rows.map((row) => {
-        const clientApproval = approvalByAdjustmentId.get(row.id) ?? null;
+      rows.map(({ clientInvoiceLine, ...row }) => {
+        const clientApproval = latestByRequest.get(row.id) ?? null;
+        const clientId = row.job?.property?.clientId ?? row.property?.clientId ?? null;
+        const clientBilling = summarizeExtraBilling({
+          status: row.status,
+          jobId: row.jobId,
+          billToClient: row.billToClient,
+          clientAmount: row.clientAmount,
+          consent: clientConsentState(clientApproval),
+          propertyHasClient: Boolean(clientId),
+          line: clientInvoiceLine
+            ? {
+                invoiceId: clientInvoiceLine.invoiceId,
+                invoiceNumber: clientInvoiceLine.invoice.invoiceNumber,
+                invoiceStatus: clientInvoiceLine.invoice.status,
+                contentEditable: invoiceContentLock(clientInvoiceLine.invoice).editable,
+                folded: Boolean(clientInvoiceLine.jobId),
+              }
+            : null,
+        });
         return {
           ...row,
           ...normalizePayAdjustmentAmounts(row, clientApproval),
           clientApproval,
+          clientBilling,
+          clientBillingDefault: row.clientBillingDecidedAt
+            ? row.billToClient
+            : defaultBillToClient({ settingOn: billDefaultOn, jobId: row.jobId, category: row.category, propertyHasClient: Boolean(clientId) }),
           attachmentUrls: Array.isArray(row.attachmentKeys)
             ? row.attachmentKeys
                 .filter((item): item is string => typeof item === "string" && item.trim().length > 0)

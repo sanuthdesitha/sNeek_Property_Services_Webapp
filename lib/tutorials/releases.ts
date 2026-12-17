@@ -24,6 +24,16 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.17-extra-payments",
+    date: "2026-12-17",
+    author: "Extra payments: tracking and client invoices",
+    items: [
+      { change: "The job's + Extra pay request takes photos, says the request is linked to the job number, and lists what the cleaner sent for this job with the office's decision.", covered: { tourKey: "cleaner.job.practice", version: 5, stepIds: ["plusExtraPay"] } },
+      { change: "Finance › Adjustments adds search, a client billing filter, the job number link, where each extra's client billing stands, Charge client…, and a Charge the client choice when approving or adding.", noVisibleChange: "The Adjustments tab has no tour; the invoice Send tour's steps and targets are unchanged." },
+      { change: "The admin job page adds an Extra payments card listing the job's extras, their status and client billing, with full details.", noVisibleChange: "The admin job detail page has no tour." },
+    ],
+  },
+  {
     release: "2026.12.16-property-whats-here",
     date: "2026-12-16",
     author: "Property page sections, What's here and cleaner suggestions",

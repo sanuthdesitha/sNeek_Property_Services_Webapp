@@ -12,6 +12,7 @@ import { messagesHref } from "@/lib/jobs/job-page/primary-action";
 import { formatMoney, moneyText, type MoneyFigure } from "@/lib/jobs/job-page/money";
 import { PhoneFold } from "@/components/v2/admin/phone-fold";
 import { JobLinkedActions } from "./job-linked-actions";
+import { JobExtraPayments } from "./job-extra-payments";
 import { titleCase, type JobPageData } from "./job-page-data";
 import { isFallbackClientName } from "@/lib/jobs/service-site";
 import { isOneOffSite } from "@/lib/properties/portfolio-rules";
@@ -214,6 +215,20 @@ function LinkedCard({ data }: { data: JobPageData }) {
   );
 }
 
+function ExtraPaymentsCard({ data }: { data: JobPageData }) {
+  const href = `/v2/admin/finance?tab=adjustments&q=${encodeURIComponent(data.job.jobNumber ?? "")}`;
+  return (
+    <RailCard
+      title="Extra payments"
+      id="extra-payments"
+      fold
+      action={<Link href={href} className="text-[hsl(var(--e-accent-portal))] hover:underline">All extras</Link>}
+    >
+      <JobExtraPayments jobId={data.job.id} />
+    </RailCard>
+  );
+}
+
 function MessagesCard({ data }: { data: JobPageData }) {
   const latest = data.related.latestClientMessage;
   return (
@@ -239,6 +254,7 @@ export function JobRail({ data }: { data: JobPageData }) {
       <PeopleCard data={data} />
       <AccessCard data={data} />
       <MoneyCard data={data} />
+      <ExtraPaymentsCard data={data} />
       <LinkedCard data={data} />
       <MessagesCard data={data} />
     </aside>

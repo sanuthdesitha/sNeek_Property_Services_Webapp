@@ -5,12 +5,15 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
+import { findForeignUploadKeys } from "@/lib/uploads/ownership-server";
 
 const schema = z.object({
   title: z.string().trim().min(1).max(160),
   description: z.string().trim().max(6000).default(""),
   amount: z.number().min(0),
   currency: z.string().trim().max(8).optional(),
+  /** Photos or receipts the cleaner uploaded with the request (their own uploads only). */
+  attachmentKeys: z.array(z.string().trim().min(1).max(300)).max(8).optional(),
 });
 
 export async function POST(
@@ -20,10 +23,15 @@ export async function POST(
   try {
     const session = await requireRole([Role.CLEANER]);
     const body = schema.parse(await req.json().catch(() => ({})));
+    const foreignKeys = await findForeignUploadKeys({ keys: body.attachmentKeys ?? [], callerId: session.user.id });
+    if (foreignKeys.length > 0) {
+      return NextResponse.json({ error: "One of the photos was not uploaded by you. Remove it and add it again." }, { status: 403 });
+    }
     const job = await db.job.findUnique({
       where: { id: params.id },
       select: {
         id: true,
+        jobNumber: true,
         status: true,
         propertyId: true,
         assignments: {
@@ -60,7 +68,9 @@ export async function POST(
       return NextResponse.json({ error: "Requested amount must be greater than 0." }, { status: 400 });
     }
 
-    const cleanerNote = [body.title, body.description].filter(Boolean).join("\n\n").trim();
+    // The title is stored on its own; the note is the cleaner's explanation
+    // (2026-12-17: the title was repeated in the note).
+    const cleanerNote = body.description.trim();
     const created = await db.cleanerPayAdjustment.create({
       data: {
         // Linked to the job it was raised from, and to that job's property, so
@@ -74,6 +84,8 @@ export async function POST(
         type: PayAdjustmentType.FIXED,
         requestedAmount,
         cleanerNote: cleanerNote || undefined,
+        category: "SERVICE",
+        attachmentKeys: body.attachmentKeys?.length ? body.attachmentKeys : undefined,
       },
       select: { id: true, requestedAmount: true },
     });
@@ -123,9 +135,10 @@ export async function POST(
       {
         ok: true,
         payRequestId: created.id,
+        jobNumber: job.jobNumber,
         routedTo: "PAY_REQUESTS_QUEUE",
         message:
-          "Pay request sent to admin. Clients are not contacted directly from cleaner actions.",
+          "Pay request sent to the office, linked to this job. Clients are not contacted directly from cleaner actions.",
       },
       { status: 201 }
     );
@@ -133,5 +146,35 @@ export async function POST(
     const status =
       err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message ?? "Could not create approval request." }, { status });
+  }
+}
+
+/**
+ * The calling cleaner's own extra pay requests on this job (2026-12-17), so
+ * the + sheet shows what was sent and where it stands. Only the cleaner's
+ * rows: never another cleaner's, never the office's note or client billing.
+ */
+export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const session = await requireRole([Role.CLEANER]);
+    const rows = await db.cleanerPayAdjustment.findMany({
+      where: { jobId: params.id, cleanerId: session.user.id },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        requestedAmount: true,
+        approvedAmount: true,
+        decisionMessage: true,
+        requestedAt: true,
+        reviewedAt: true,
+      },
+      orderBy: { requestedAt: "desc" },
+      take: 50,
+    });
+    return NextResponse.json({ requests: rows }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (err: any) {
+    const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
+    return NextResponse.json({ error: err.message ?? "Could not load requests." }, { status });
   }
 }

@@ -120,7 +120,7 @@ async function OverviewTab({ canReviewCosts }: { canReviewCosts: boolean }) {
   );
 }
 
-function AdjustmentsTab({ view }: { view: AdjustmentsView }) {
+function AdjustmentsTab({ view, initialSearch }: { view: AdjustmentsView; initialSearch?: string }) {
   const links: Array<{ key: AdjustmentsView; label: string; tab: string }> = [
     { key: "pay", label: "Pay adjustments", tab: "adjustments" },
     { key: "time", label: "Time adjustments", tab: "time" },
@@ -145,12 +145,12 @@ function AdjustmentsTab({ view }: { view: AdjustmentsView }) {
           </Link>
         ))}
       </nav>
-      {view === "time" ? <EstateTimeAdjustments /> : <EstatePayAdjustments />}
+      {view === "time" ? <EstateTimeAdjustments /> : <EstatePayAdjustments initialSearch={initialSearch} />}
     </div>
   );
 }
 
-export default async function AdminFinancePage({ searchParams }: { searchParams?: { tab?: string } }) {
+export default async function AdminFinancePage({ searchParams }: { searchParams?: { tab?: string; q?: string } }) {
   const session = await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
 
   // ADMIN: full rights. OPS_MANAGER: only the tabs their packs allow, using
@@ -201,7 +201,7 @@ export default async function AdminFinancePage({ searchParams }: { searchParams?
           </div>
         ) : null}
         {tab === "payroll" ? <PayRunsTab /> : null}
-        {tab === "adjustments" ? <AdjustmentsTab view={requested.adjustments} /> : null}
+        {tab === "adjustments" ? <AdjustmentsTab view={requested.adjustments} initialSearch={typeof searchParams?.q === "string" ? searchParams.q.slice(0, 80) : undefined} /> : null}
         {tab === "overview" ? <OverviewTab canReviewCosts={session.user.role === Role.ADMIN} /> : null}
       </div>
     </div>
