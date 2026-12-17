@@ -95,12 +95,13 @@ describe("part / complete / abort use the allocation's key scope", () => {
   });
 });
 
-describe("multipart allocation signs each part for its size", () => {
-  it("signs every part URL with its exact byte count and records the declared size", async () => {
+describe("multipart allocation records the declared size", () => {
+  it("signs plain part URLs (no Content-Length, which R2 refused) and records the declared size", async () => {
     const size = 12 * MIB + 7;
     const response = await presignMultipart(json("/api/uploads/presign-multipart", { filename: "walk.mp4", contentType: "video/mp4", partsCount: 3, size, folder: "jobs/job-1" }));
     expect(response.status).toBe(200);
-    expect(mocks.signPart.mock.calls.map(([input]) => input.contentLength)).toEqual([5 * MIB, 5 * MIB, 2 * MIB + 7]);
+    expect(mocks.signPart.mock.calls.map(([input]) => input.partNumber)).toEqual([1, 2, 3]);
+    expect(mocks.signPart.mock.calls.every(([input]) => !("contentLength" in input))).toBe(true);
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ Metadata: { "declared-bytes": String(size) } }));
   });
 

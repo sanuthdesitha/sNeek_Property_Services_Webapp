@@ -54,14 +54,16 @@ describe("presigned upload size bound", () => {
     expect(signatureMatches(url, "PUT", { "content-length": "999999999" })).toBe(false);
   });
 
-  it("binds each multipart part URL to its own size", async () => {
-    const url = await presignUploadPartUrl({ client, bucket: "bucket" }, { key: "uploads/u1/a.mp4", uploadId: "up", partNumber: 3, contentLength: 5 * 1024 * 1024 });
+  it("signs multipart part URLs for the host only, so any browser body size is accepted by storage", async () => {
+    // 2026-12-17: part URLs signed Content-Length and form photo/video uploads
+    // to R2 failed. Completion bounds the size against the declaration instead.
+    const url = await presignUploadPartUrl({ client, bucket: "bucket" }, { key: "uploads/u1/a.mp4", uploadId: "up", partNumber: 3 });
     const query = new URL(url).searchParams;
     expect(query.get("partNumber")).toBe("3");
     expect(query.get("uploadId")).toBe("up");
     expect(query.get("X-Amz-Expires")).toBe("3600");
-    expect(signatureMatches(url, "PUT", { "content-length": String(5 * 1024 * 1024) })).toBe(true);
-    expect(signatureMatches(url, "PUT", { "content-length": String(5 * 1024 * 1024 + 1) })).toBe(false);
+    expect(query.get("X-Amz-SignedHeaders")).toBe("host");
+    expect(signatureMatches(url, "PUT", {})).toBe(true);
   });
 
   it("does not change how the shared client signs other requests", async () => {
