@@ -350,7 +350,12 @@ export async function uploadMultipart(
       // An immediate failure with no bytes sent while online looks like a CORS
       // or blocked-host refusal: stream through the application instead. A
       // stall, a timeout or a drop after bytes moved is retried on this route.
-      if (error instanceof PartTransferError && error.kind === "network" && error.bytesSent === 0 && !browserIsOffline()) {
+      // A network error after the whole part left is storage answering without
+      // CORS headers (a refused signature or policy): the bytes reached it and
+      // were turned away, so the same URL will fail again (2026-12-17).
+      const unreadableRefusal = error instanceof PartTransferError && error.kind === "network"
+        && (error.bytesSent === 0 || error.bytesSent >= slice.size) && !browserIsOffline();
+      if (unreadableRefusal) {
         useProxy = true;
         return proxyAttempt(index, slice);
       }
