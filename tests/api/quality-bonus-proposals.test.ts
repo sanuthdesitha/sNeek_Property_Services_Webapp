@@ -165,9 +165,11 @@ describe("lands in the existing approvals queue, written as the create route wri
       }),
     );
     expect(routeResponse.status).toBe(201);
-    const routeData = m.routeCreate.mock.calls[0][0].data;
+    // The create route writes inside a transaction (2026-12-17), so both rows
+    // arrive through the transaction client: the route's first, ours second.
+    const routeData = m.tx.cleanerPayAdjustment.create.mock.calls[0][0].data;
     await post(body);
-    const ours = m.tx.cleanerPayAdjustment.create.mock.calls[0][0].data;
+    const ours = m.tx.cleanerPayAdjustment.create.mock.calls[1][0].data;
     const { adminNote: _a, sourceKey, ...oursRest } = ours;
     const { adminNote: _b, ...routeRest } = routeData;
     expect(oursRest).toEqual(routeRest);

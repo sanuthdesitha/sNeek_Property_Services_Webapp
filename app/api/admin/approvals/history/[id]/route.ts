@@ -22,6 +22,8 @@ import { recordApprovalDecision } from "@/lib/admin/approval-history-write";
 import { verifySensitiveAction } from "@/lib/security/admin-verification";
 import { isAdministrator } from "@/lib/rbac/access-evaluator";
 import { decideCleanerPayAmount } from "@/lib/payroll/cleaner-pay-amount";
+import { clientLineFacts, consentForPayRequest, reconcilePayRequestClientBilling } from "@/lib/billing/pay-request-client-billing";
+import { clientBillingLock } from "@/lib/pay-adjustments/lifecycle";
 
 /**
  * POST /api/admin/approvals/history/[id]
@@ -162,8 +164,21 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         return NextResponse.json({ error: "The underlying request no longer exists." }, { status: 404 });
       }
 
+      // The client side follows the decision (2026-12-17): an extra on an issued
+      // client invoice keeps its decision; on a draft it is taken off with it.
+      if (existing.clientInvoiceLineId && body.action !== "edit") {
+        const lock = clientBillingLock(await clientLineFacts(existing.clientInvoiceLineId));
+        if (!lock.editable) return NextResponse.json({ error: lock.reason, code: "CLIENT_BILLING_LOCKED" }, { status: 409 });
+      }
+
       if (body.action === "delete") {
-        await db.cleanerPayAdjustment.delete({ where: { id: entityId } });
+        await db.$transaction(async (tx) => {
+          if (existing.clientInvoiceLineId) {
+            await tx.cleanerPayAdjustment.update({ where: { id: entityId }, data: { billToClient: false } });
+            await reconcilePayRequestClientBilling(tx, entityId, "NOT_ASKED");
+          }
+          await tx.cleanerPayAdjustment.delete({ where: { id: entityId } });
+        });
         await recordApprovalDecision({
           queue,
           decision: "DELETED",
@@ -209,7 +224,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         }
       }
 
-      const updated = await db.cleanerPayAdjustment.update({
+      // Only an extra that is billed (or was put on an invoice) has a client
+      // side to follow the decision; for the rest reconcile would be a no-op.
+      const hasClientSide = existing.billToClient || Boolean(existing.clientInvoiceLineId);
+      const consent = hasClientSide ? await consentForPayRequest(entityId) : null;
+      const updated = await db.$transaction(async (tx) => {
+      const row = await tx.cleanerPayAdjustment.update({
         where: { id: entityId },
         data:
           body.action === "undo"
@@ -226,6 +246,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
                 reviewedById: session.user.id,
                 ...(body.note ? { adminNote: body.note } : {}),
               },
+      });
+      // Undo takes the extra off a draft client invoice; an edit leaves the
+      // client amount as decided but re-checks it (2026-12-17).
+      if (consent) await reconcilePayRequestClientBilling(tx, row.id, consent);
+      return row;
       });
 
       // The person whose pay just changed must hear about it — this is the same

@@ -385,6 +385,87 @@ export function ContinuationRequest({
 }
 
 /* ── Extra pay request ───────────────────────────────────────────────────── */
+type SentExtraPay = {
+  id: string;
+  title: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  requestedAmount: number;
+  approvedAmount: number | null;
+  decisionMessage: string | null;
+  requestedAt: string;
+};
+
+type SentExtraPayState =
+  | { kind: "loading" }
+  | { kind: "failed" }
+  | { kind: "ready"; requests: SentExtraPay[] };
+
+const SENT_STATUS: Record<SentExtraPay["status"], { label: string; tone: "warning" | "success" | "danger" }> = {
+  PENDING: { label: "Waiting for the office", tone: "warning" },
+  APPROVED: { label: "Approved", tone: "success" },
+  REJECTED: { label: "Declined", tone: "danger" },
+};
+
+function formatAud(value: number): string {
+  return `$${value.toFixed(2)}`;
+}
+
+/** This cleaner's extra pay requests on this job, newest first. */
+function SentExtraPayList({ jobId, reloadKey }: { jobId: string; reloadKey: number }) {
+  const [state, setState] = React.useState<SentExtraPayState>({ kind: "loading" });
+  React.useEffect(() => {
+    const controller = new AbortController();
+    setState({ kind: "loading" });
+    (async () => {
+      try {
+        const res = await fetch(`/api/cleaner/jobs/${encodeURIComponent(jobId)}/approval-request`, { signal: controller.signal, cache: "no-store" });
+        const body = (await res.json().catch(() => null)) as { requests?: SentExtraPay[] } | null;
+        if (controller.signal.aborted) return;
+        if (!res.ok || !body || !Array.isArray(body.requests)) {
+          setState({ kind: "failed" });
+          return;
+        }
+        setState({ kind: "ready", requests: body.requests });
+      } catch {
+        if (!controller.signal.aborted) setState({ kind: "failed" });
+      }
+    })();
+    return () => controller.abort();
+  }, [jobId, reloadKey]);
+
+  if (state.kind === "loading") return <p className="text-[0.75rem] text-[hsl(var(--e-text-faint))]">Loading your requests for this job…</p>;
+  if (state.kind === "failed") return <p className="text-[0.75rem] text-[hsl(var(--e-text-faint))]">Your requests for this job could not be loaded. They are still in Pay requests.</p>;
+  if (state.requests.length === 0) return null;
+  return (
+    <div className="space-y-1.5">
+      <p className="text-[0.75rem] font-[600] text-[hsl(var(--e-muted-foreground))]">Sent for this job</p>
+      <ul className="space-y-1.5">
+        {state.requests.map((request) => {
+          const status = SENT_STATUS[request.status] ?? SENT_STATUS.PENDING;
+          const amount = request.status === "APPROVED" && request.approvedAmount != null ? request.approvedAmount : request.requestedAmount;
+          return (
+            <li key={request.id} className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] px-3 py-2 text-[0.8125rem]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 font-[550] [overflow-wrap:anywhere]">{request.title || "Extra pay"}</span>
+                <span className="e-numeral">{formatAud(amount)}</span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <EBadge tone={status.tone} soft>{status.label}</EBadge>
+                {request.status === "APPROVED" && request.approvedAmount != null && request.approvedAmount !== request.requestedAmount ? (
+                  <span className="text-[0.75rem] text-[hsl(var(--e-text-faint))]">asked {formatAud(request.requestedAmount)}</span>
+                ) : null}
+              </div>
+              {request.decisionMessage ? (
+                <p className="mt-1 text-[0.75rem] text-[hsl(var(--e-muted-foreground))] [overflow-wrap:anywhere]">Office: {request.decisionMessage}</p>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 export function ExtraPayRequest({
   jobId,
   onChanged,
@@ -398,9 +479,20 @@ export function ExtraPayRequest({
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [amount, setAmount] = React.useState("");
+  const [photos, setPhotos] = React.useState<CapturedMedia[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [notice, setNotice] = React.useState<Notice>(null);
+  const [sentReload, setSentReload] = React.useState(0);
   const showForm = embedded || open;
+
+  // A different job starts with an empty form.
+  React.useEffect(() => {
+    setTitle("");
+    setDescription("");
+    setAmount("");
+    setPhotos([]);
+    setNotice(null);
+  }, [jobId]);
 
   async function submit() {
     setNotice(null);
@@ -415,18 +507,23 @@ export function ExtraPayRequest({
     }
     setBusy(true);
     try {
-      await postJson(`/api/cleaner/jobs/${jobId}/approval-request`, {
+      const sent = await postJson(`/api/cleaner/jobs/${jobId}/approval-request`, {
         title: title.trim(),
         description: description.trim(),
         amount: amt,
+        attachmentKeys: photos.map((photo) => photo.key),
       });
-      setNotice({ tone: "success", text: "Pay request sent to admin for approval." });
+      const jobRef = typeof sent?.jobNumber === "string" && sent.jobNumber ? ` (job ${sent.jobNumber})` : "";
+      setNotice({ tone: "success", text: `Pay request sent to the office, linked to this job${jobRef}.` });
       setOpen(false);
       setTitle("");
       setDescription("");
       setAmount("");
+      setPhotos([]);
+      setSentReload((value) => value + 1);
       onChanged?.();
     } catch (e: any) {
+      // The draft stays as typed so the cleaner can send it again.
       setNotice({ tone: "danger", text: e.message });
     } finally {
       setBusy(false);
@@ -448,7 +545,7 @@ export function ExtraPayRequest({
           </EButton>
         </>
       ) : (
-        <div className="space-y-3">
+        <fieldset className="space-y-3" disabled={busy}>
           <EField label="Title (required)">
             <EInput placeholder="e.g. Extra bathroom deep clean" value={title} onChange={(e) => setTitle(e.target.value)} />
           </EField>
@@ -465,6 +562,9 @@ export function ExtraPayRequest({
               onChange={(e) => setAmount(e.target.value)}
             />
           </EField>
+          <EField label="Photos or receipts (optional)">
+            <MediaCapture value={photos} onChange={setPhotos} mode="photo" folder="pay-adjustments" multiple />
+          </EField>
           <div className="flex gap-2">
             <EButton variant="gold" size="sm" disabled={busy} onClick={submit}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
@@ -476,9 +576,10 @@ export function ExtraPayRequest({
               </EButton>
             ) : null}
           </div>
-        </div>
+        </fieldset>
       )}
       <LocalNotice notice={notice} />
+      <SentExtraPayList jobId={jobId} reloadKey={sentReload} />
     </Block>
   );
 }
