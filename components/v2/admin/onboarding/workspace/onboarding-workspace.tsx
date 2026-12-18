@@ -145,7 +145,7 @@ function History({ view }: { view: OnboardingWorkspaceView }) {
   );
 }
 
-function StepBody({ step, api, view, busy, setBusy }: { step: OnboardingStepKey; api: OnboardingWorkspaceApi; view: OnboardingWorkspaceView; busy: boolean; setBusy: (busy: boolean) => void }) {
+function StepBody({ step, api, view, busy, setBusy, onOpenStep }: { step: OnboardingStepKey; api: OnboardingWorkspaceApi; view: OnboardingWorkspaceView; busy: boolean; setBusy: (busy: boolean) => void; onOpenStep: (section: OnboardingSectionKey) => void }) {
   const send = (section: OnboardingSectionKey) => (patch: Record<string, unknown>) => api.queueSave(section, patch);
   const key = `${view.id}:${step}`;
   switch (step) {
@@ -172,7 +172,7 @@ function StepBody({ step, api, view, busy, setBusy }: { step: OnboardingStepKey;
     case "rules":
       return <RulesStep key={key} view={view} values={view.values.rules} send={send("rules")} />;
     case "readiness":
-      return <ReadinessStep key={view.id} view={view} hasUnsaved={api.hasUnsaved} onActivated={api.reload} onRejected={api.reload} onBusyChange={setBusy} />;
+      return <ReadinessStep key={view.id} view={view} hasUnsaved={api.hasUnsaved} onActivated={api.reload} onRejected={api.reload} onBusyChange={setBusy} onOpenStep={onOpenStep} />;
   }
   void busy;
   return null;
@@ -256,7 +256,7 @@ export function OnboardingWorkspace({ surveyId }: { surveyId: string }) {
       {!editable && step !== "readiness" ? <EToneNotice tone="info">{view.status === "APPROVED" ? "This onboarding is activated. Change the property itself from now on." : "This onboarding was rejected; its answers are kept read only."}</EToneNotice> : null}
       <fieldset disabled={!editable || activating} className="min-w-0">
         <legend className="sr-only">{stepTitle(step)}</legend>
-        <StepBody step={step} api={api} view={view} busy={activating} setBusy={setActivating} />
+        <StepBody step={step} api={api} view={view} busy={activating} setBusy={setActivating} onOpenStep={open} />
       </fieldset>
       {canSkip && editable ? (
         <label className="flex min-h-11 items-center gap-2 text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">

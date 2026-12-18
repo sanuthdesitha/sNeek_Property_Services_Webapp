@@ -38,10 +38,13 @@ export function OnboardingFields({
   step,
   form,
   onChange,
+  businessOptional = false,
 }: {
   step: Exclude<OnboardingStepKey, "finish">;
   form: OnboardingForm;
   onChange: (key: keyof OnboardingForm, value: string) => void;
+  /** Clients may be households: business name and ABN are optional for them. */
+  businessOptional?: boolean;
 }) {
   if (step === "details") {
     return (
@@ -64,12 +67,19 @@ export function OnboardingFields({
   if (step === "business") {
     return (
       <div className="space-y-4">
-        <h2 className="text-[1rem] font-[600]">Your business</h2>
+        <div>
+          <h2 className="text-[1rem] font-[600]">{businessOptional ? "Your business (optional)" : "Your business"}</h2>
+          {businessOptional ? (
+            <p className="mt-1 text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">
+              Only if you book for a business. Leave both empty for a home clean.
+            </p>
+          ) : null}
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <EField label="Business name">
-            <EInput value={form.businessName} onChange={(e) => onChange("businessName", e.target.value)} />
+          <EField label={businessOptional ? "Business name (optional)" : "Business name *"}>
+            <EInput value={form.businessName} autoComplete="organization" onChange={(e) => onChange("businessName", e.target.value)} />
           </EField>
-          <EField label="ABN">
+          <EField label={businessOptional ? "ABN (optional)" : "ABN *"}>
             <EInput value={form.abn} inputMode="numeric" onChange={(e) => onChange("abn", e.target.value)} />
           </EField>
         </div>

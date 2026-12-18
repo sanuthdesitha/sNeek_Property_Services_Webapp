@@ -13,6 +13,7 @@ import { EToneCard, EToneNotice } from "@/components/v2/ui/tone-band";
 import { REASON_CHOICES } from "@/lib/confirmations/reasons";
 import { jobTypeLabel } from "@/lib/onboarding/workspace/readiness";
 import type { OnboardingWorkspaceView } from "@/lib/onboarding/workspace/view-types";
+import { sectionDef, type OnboardingSectionKey } from "@/lib/onboarding/workspace/sections";
 import { ChecklistMark, ONB_MUTED, formatClock } from "./onboarding-kit";
 
 type ActivateAnswer = { propertyId?: string; jobIds: string[]; warnings: string[]; alreadyApproved: boolean };
@@ -21,7 +22,25 @@ function errorText(body: unknown, fallback: string): string {
   return body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string" ? (body as { error: string }).error : fallback;
 }
 
-export function ReadinessStep({ view, hasUnsaved, onActivated, onRejected, onBusyChange }: { view: OnboardingWorkspaceView; hasUnsaved: boolean; onActivated: () => Promise<void>; onRejected: () => Promise<void>; onBusyChange: (busy: boolean) => void }) {
+function accessGuideDetail(accessCount: number, letInOnSite: boolean): string {
+  const parts = [
+    accessCount ? `${accessCount} entr${accessCount === 1 ? "y" : "ies"}, codes encrypted` : null,
+    letInOnSite ? "Getting in: someone on site lets the cleaner in" : null,
+  ].filter((part): part is string => Boolean(part));
+  return parts.length ? parts.join(" · ") : "Nothing yet";
+}
+
+type ReadinessStepProps = {
+  view: OnboardingWorkspaceView;
+  hasUnsaved: boolean;
+  onActivated: () => Promise<void>;
+  onRejected: () => Promise<void>;
+  onBusyChange: (busy: boolean) => void;
+  /** Opens the step that answers a readiness item (2026-12-18). */
+  onOpenStep?: (section: OnboardingSectionKey) => void;
+};
+
+export function ReadinessStep({ view, hasUnsaved, onActivated, onRejected, onBusyChange, onOpenStep }: ReadinessStepProps) {
   const readiness = view.readiness;
   const hasCalendar = Boolean(view.values.calendar.icalUrl);
   const [createJobs, setCreateJobs] = React.useState(!hasCalendar);
@@ -39,7 +58,7 @@ export function ReadinessStep({ view, hasUnsaved, onActivated, onRejected, onBus
     { title: "Property", detail: `${values.basics.propertyName || "Unnamed"}, under ${view.clientName ?? "no client yet"}` },
     { title: "Calendar link", detail: hasCalendar ? "Saved switched off; turn it on from the property's calendar settings to start turnovers" : "None" },
     { title: "Cleaner forms", detail: values.scope.selectedJobTypes.length ? `Property form for each ticked type (${values.scope.selectedJobTypes.map(jobTypeLabel).join(", ")}), checklist profile` : "None: no job type ticked" },
-    { title: "Access guide", detail: accessCount ? `${accessCount} entr${accessCount === 1 ? "y" : "ies"}, codes encrypted` : "Nothing yet" },
+    { title: "Access guide", detail: accessGuideDetail(accessCount, values.access.letInOnSite) },
     { title: "Laundry", detail: values.laundry.hasLaundry ? `${view.laundryPartnerName ?? "No partner"}, ${values.laundry.linenBufferSets ?? "no"} spare sets${values.laundry.bagColor || values.laundry.bagLabel ? `, ${[values.laundry.bagColor, values.laundry.bagLabel].filter(Boolean).join(" · ")} bag` : ""}` : values.laundry.hasLaundry === false ? "No laundry service" : "Off (not answered)" },
     { title: "Rates", detail: rates.length ? `${rates.length} client rate${rates.length === 1 ? "" : "s"}` : "None" },
     { title: "Stock", detail: values.stock.consumablesProvided ? (values.stock.rows.length ? `${values.stock.rows.length} items from the list` : "The full default set, as today") : "Not tracked" },
@@ -126,7 +145,17 @@ export function ReadinessStep({ view, hasUnsaved, onActivated, onRejected, onBus
                 {group.items.map((item) => (
                   <li key={item.key} className="flex items-start gap-2">
                     <ChecklistMark mark={item.state === "done" ? "done" : item.required ? "required" : "recommended"} className="mt-0.5 h-5 w-5" />
-                    <span className="min-w-0 break-words"><span className="font-[550]">{item.label}</span>: {item.state === "skipped" ? "skipped" : item.detail}</span>
+                    <span className="min-w-0 break-words">
+                      <span className="font-[550]">{item.label}</span>: {item.state === "skipped" ? "skipped" : item.detail}
+                      {onOpenStep && item.state !== "done" && view.status !== "APPROVED" ? (
+                        <>
+                          {" "}
+                          <button type="button" className="font-[600] text-[hsl(var(--e-primary))] underline" onClick={() => onOpenStep(item.section)}>
+                            Open {sectionDef(item.section).short}
+                          </button>
+                        </>
+                      ) : null}
+                    </span>
                   </li>
                 ))}
               </ul>
