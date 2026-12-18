@@ -2,7 +2,8 @@ import { uploadRequest } from "@/lib/uploads/request";
 import { UploadHttpError, classifyUploadError, parseRetryAfter } from "@/lib/uploads/upload-errors";
 import type { SharedCleanerJobDraftRecord } from "./shared-job-draft";
 import { EVIDENCE_ATTACH_BATCH_MAX } from "./evidence-attach-batch";
-import { getEvidence, listEvidence, putEvidence, sameEvidenceScope, type EvidenceRecord, type EvidenceScope, type EvidenceReceipt } from "./evidence-store";
+import { receiptBindsCapture } from "./evidence-revision";
+import { getEvidence, listEvidence, putEvidence, sameEvidenceScope, sameEvidenceTemplate, type EvidenceRecord, type EvidenceScope, type EvidenceReceipt } from "./evidence-store";
 import { destinationOf, destinationKey, destinationMedia, setDestinationMedia, evidenceDestinationSchema, isLegacyEvidenceKey, type EvidenceDestination } from "./evidence-destination";
 // Keep a known remote receipt available in this tab even if device storage
 // temporarily fails after upload. Across a restart, uploading/no receipt is
@@ -10,11 +11,11 @@ import { destinationOf, destinationKey, destinationMedia, setDestinationMedia, e
 const receiptMemory = new Map<string, EvidenceRecord>();
 /** Cancel a capture without deleting its retained original or remote object. */
 export async function cancelPendingEvidence(record: EvidenceRecord, scope: EvidenceScope) {
-  if (!sameEvidenceScope(record, scope)) throw new Error("Evidence context changed. Reload before removing this capture.");
+  if (!sameEvidenceTemplate(record, scope)) throw new Error("Evidence context changed. Reload before removing this capture.");
   if (!navigator.locks?.request) throw new Error("This browser cannot safely coordinate evidence recovery.");
   return await navigator.locks.request(`cleaner-evidence:${record.id}`, async () => {
     const current = await getEvidence(record.id);
-    if (!current || !sameEvidenceScope(current, scope)) throw new Error("Evidence recovery context changed. Keep the original.");
+    if (!current || !sameEvidenceTemplate(current, scope)) throw new Error("Evidence recovery context changed. Keep the original.");
     const key = current.receipt?.key ?? current.allocation?.key;
     const response = await fetch(`/api/cleaner/jobs/${encodeURIComponent(scope.jobId)}/evidence`, {
       method: "DELETE", headers: { "Content-Type": "application/json", "X-Cleaner-Draft-Identity": scope.draftIdentity },
@@ -37,7 +38,7 @@ export async function removeEvidence(scope: EvidenceScope, key: string, discardR
       throw Object.assign(new Error(body.error || "Removal was not confirmed."), { key, canDiscardReference: body.code === "EVIDENCE_CONTEXT_MISMATCH" && body.canDiscardReference === true });
     }
     const record = await getEvidence(id);
-    if (record && sameEvidenceScope(record, scope)) await putEvidence({ ...record, status: "detached" });
+    if (record && sameEvidenceTemplate(record, scope)) await putEvidence({ ...record, status: "detached" });
   });
 }
 
@@ -250,16 +251,16 @@ export function attachEvidence(record: EvidenceRecord): Promise<EvidenceReceipt>
 
 export async function processEvidence(record: EvidenceRecord, scope: EvidenceScope,
   upload: (record: EvidenceRecord, beforeNetwork: () => Promise<void>) => Promise<EvidenceReceipt>): Promise<EvidenceReceipt> {
-  if (!sameEvidenceScope(record, scope)) throw new Error("This evidence belongs to an older form. Keep it for office review.");
+  if (!sameEvidenceTemplate(record, scope)) throw new Error("This evidence belongs to another form. Keep it for office review.");
   if (!navigator.locks?.request) throw new Error("This browser cannot safely coordinate evidence recovery. Keep the original file and use a supported browser.");
   return navigator.locks.request(evidenceJobLockName(scope), { mode: "shared", ifAvailable: true }, lock => {
     if (!lock) throw new Error("This job is being submitted. Keep the original and wait for submission to finish.");
     return navigator.locks.request(`cleaner-evidence:${record.id}`, async () => {
     let current = await getEvidence(record.id);
-    if (!current || !sameEvidenceScope(current, scope)) throw new Error("Evidence recovery context changed. Reload this job.");
+    if (!current || !sameEvidenceTemplate(current, scope)) throw new Error("Evidence recovery context changed. Reload this job.");
     if (destinationKey(destinationOf(current)) !== destinationKey(destinationOf(record))) throw new Error("This evidence moved to another destination. Reload device recovery before retrying.");
     const retained = receiptMemory.get(record.id);
-    if (retained && sameEvidenceScope(retained, scope) && retained.receipt && current.status !== "detached") current = retained;
+    if (retained && sameEvidenceScope(retained, current) && retained.receipt && current.status !== "detached") current = retained;
     if (current.status === "detached") throw new Error("This evidence was explicitly removed. Keep the original for review.");
     if (current.status === "attached" && current.receipt) return current.receipt;
     if (current.status === "uploading" && !current.receipt && !current.allocation) {
@@ -340,7 +341,7 @@ async function reconcileEvidence(scope: EvidenceScope, nonblocking: boolean, onS
     await readDraft();
     return { records: [], reconciled: [], activeCaptureIds: [] };
   }
-  const pending = records.filter(record => sameEvidenceScope(record, scope) && record.status !== "detached");
+  const pending = records.filter(record => sameEvidenceTemplate(record, scope) && record.status !== "detached");
   if (!pending.length) return { records, reconciled: [], activeCaptureIds: [] };
   if (!navigator.locks?.request) throw new Error("This browser cannot safely coordinate evidence recovery.");
   const reconciled: EvidenceRecord[] = [];
@@ -350,10 +351,10 @@ async function reconcileEvidence(scope: EvidenceScope, nonblocking: boolean, onS
     let current: EvidenceRecord | undefined;
     try { current = await getEvidence(record.id); }
     catch (error) { if (!nonblocking) throw error; await readDraft(); return; }
-    if (!current || !sameEvidenceScope(current, scope) || current.status === "detached") return;
+    if (!current || !sameEvidenceTemplate(current, scope) || current.status === "detached") return;
     const draft = await readDraft();
     const saved = draft?.evidenceReceipts?.[current.id];
-    if (!saved || saved.draftIdentity !== scope.draftIdentity || saved.formRevision !== scope.formRevision || typeof saved.key !== "string" || typeof saved.fieldId !== "string") return;
+    if (!saved || saved.draftIdentity !== scope.draftIdentity || !receiptBindsCapture(saved, current.formRevision, scope.formRevision) || typeof saved.key !== "string" || typeof saved.fieldId !== "string") return;
     const version = saved.version ?? 0;
     if (!Number.isInteger(version) || version < (current.destinationVersion ?? 0)) return;
     const expectedKey = current.receipt?.key ?? current.allocation?.key;
@@ -392,7 +393,7 @@ type EvidenceProjection = EvidenceScope & Pick<EvidenceRecord, "id" | "fieldId" 
 export function projectReconciledEvidence(state: Record<string, any>, reconciled: EvidenceProjection[], scope: EvidenceScope): { state: Record<string, any>; changed: boolean } {
   let next = state;
   for (const record of reconciled) {
-    if (!sameEvidenceScope(record, scope) || !["attached", "detached"].includes(record.status)) continue;
+    if (!sameEvidenceTemplate(record, scope) || !["attached", "detached"].includes(record.status)) continue;
     const key = record.receipt?.key ?? record.allocation?.key;
     if (!key) continue;
     const destinations: EvidenceDestination[] = [
@@ -441,7 +442,7 @@ export async function checkSubmissionEvidence(scope: EvidenceScope) {
   // lock when available; otherwise the caller still holds the job submit lock.
   if (!serverChecked) serverDraft = await readServerEvidenceDraft(scope);
   const reconciled = new Map<string, EvidenceProjection>(result.reconciled.map(record => [record.id, record]));
-  const detachedLocally = new Set(result.records.filter(record => sameEvidenceScope(record, scope) && record.status === "detached").map(record => record.id));
+  const detachedLocally = new Set(result.records.filter(record => sameEvidenceTemplate(record, scope) && record.status === "detached").map(record => record.id));
   for (const [id, raw] of Object.entries(serverDraft?.evidenceReceipts ?? {})) {
     const saved = raw as any;
     if (!saved || typeof saved.key !== "string" || typeof saved.fieldId !== "string" || detachedLocally.has(id)) continue;

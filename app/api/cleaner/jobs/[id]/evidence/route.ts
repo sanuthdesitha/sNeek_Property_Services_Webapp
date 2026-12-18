@@ -9,6 +9,7 @@ import { cleanerDraftIdentity } from "@/lib/cleaner/draft-identity";
 import { getSharedCleanerJobDraft, saveSharedCleanerJobDraft, withSharedCleanerJobDraftLock, type SharedCleanerJobDraftRecord } from "@/lib/cleaner/shared-job-draft";
 import { resolveEffectiveJobForm } from "@/lib/forms/resolve-effective-job-form";
 import { jobFormRevision } from "@/lib/forms/job-form-revision";
+import { receiptBindsCapture } from "@/lib/cleaner/evidence-revision";
 import { getTransactionAppSettings } from "@/lib/settings";
 import { db } from "@/lib/db";
 import { listCleanerJobTasks } from "@/lib/job-tasks/service";
@@ -139,7 +140,14 @@ interface WorkingDraft {
 /** One capture against the shared context, exactly the checks a single attachment makes. */
 async function applyAttachment(ctx: AttachContext, working: WorkingDraft, body: AttachRequest, object: StoredObject): Promise<AttachOutcome> {
   const { tx, job, template, tasks, revision, session, identity } = ctx;
-  if (template.id !== body.templateId || revision !== body.formRevision) return outcome({ error: "The form changed. Keep the evidence for review." }, 409);
+  if (template.id !== body.templateId) return outcome({ error: "The form changed. Keep the evidence for review.", code: "FORM_CHANGED" }, 409);
+  // Same form, different fingerprint: something the fingerprint covers (the
+  // booking's guest summary, an office task, a property detail) changed while
+  // this file was being captured or uploaded. Every check below still runs
+  // against the current form, so the file is accepted only into a field that
+  // exists, is visible and takes this kind of file. Moves stay exact.
+  const revisionChanged = revision !== body.formRevision;
+  if (revisionChanged && (body.move || body.legacy)) return outcome({ error: "The form was updated. Reload this job, then move the photo again.", code: "FORM_CHANGED" }, 409);
   const state = working.state;
   const target = destinationOf(body);
   const answers = (state.answers ?? {}) as Record<string, unknown>;
@@ -183,7 +191,7 @@ async function applyAttachment(ctx: AttachContext, working: WorkingDraft, body: 
   }
   if (known) {
     if (known.detached) return outcome({ error: "This attachment was explicitly removed. Keep the original for review." }, 409);
-    if (known.key !== body.key || (known.formRevision !== revision && !body.move) || known.draftIdentity !== identity) return outcome({ error: "Evidence receipt conflict. Keep the file for review." }, 409);
+    if (known.key !== body.key || (!body.move && !receiptBindsCapture(known, body.formRevision, revision)) || known.draftIdentity !== identity) return outcome({ error: "Evidence receipt conflict. Keep the file for review." }, 409);
     const same = destinationKey(destinationOf(known)) === destinationKey(target);
     if (!body.move && !same) return outcome({ error: "Evidence moved in another tab. Reload its current destination." }, 409);
     if (!body.move || (same && known.formRevision === revision && (known.version ?? 0) === body.move.version + 1)) return outcome({ ok: true, captureId: body.captureId, key: body.key, media: verifiedMedia, destination: target, version: known.version ?? 0 });
@@ -200,11 +208,17 @@ async function applyAttachment(ctx: AttachContext, working: WorkingDraft, body: 
   if (known && known.formRevision !== revision) {
     await tx.auditLog.create({ data: { userId: session.user.id, jobId: ctx.jobId, entity: "CleanerDraftEvidence", entityId: body.key, action: "EVIDENCE_BINDING_REVALIDATED", before: { formRevision: known.formRevision, destination: destinationOf(known) }, after: { formRevision: revision, destination: target, originalRetained: true } } });
   }
+  if (!known && revisionChanged) {
+    await tx.auditLog.create({ data: { userId: session.user.id, jobId: ctx.jobId, entity: "CleanerDraftEvidence", entityId: body.key, action: "EVIDENCE_BINDING_REVALIDATED", before: { formRevision: body.formRevision, destination: target }, after: { formRevision: revision, destination: target, originalRetained: true, reason: "FORM_REVISION_CHANGED_DURING_CAPTURE" } } });
+  }
   const version = known ? (known.version ?? 0) + 1 : 0;
-  working.receipts = { ...receipts, [body.captureId]: { ...(known ? { captureContext: known.captureContext ?? { formRevision: known.formRevision, draftIdentity: known.draftIdentity } } : {}), key: body.key, fieldId: body.fieldId, destination: target, version, formRevision: revision, draftIdentity: identity } };
+  const captureContext = known
+    ? known.captureContext ?? { formRevision: known.formRevision, draftIdentity: known.draftIdentity }
+    : revisionChanged ? { formRevision: body.formRevision, draftIdentity: identity } : undefined;
+  working.receipts = { ...receipts, [body.captureId]: { ...(captureContext ? { captureContext } : {}), key: body.key, fieldId: body.fieldId, destination: target, version, formRevision: revision, draftIdentity: identity } };
   working.state = setDestinationMedia(movedState, target, media);
   working.changedCaptureIds.push(body.captureId);
-  return outcome({ ok: true, captureId: body.captureId, key: body.key, media: verifiedMedia, destination: target, version });
+  return outcome({ ok: true, captureId: body.captureId, key: body.key, media: verifiedMedia, destination: target, version, formRevision: revision });
 }
 
 /** Writes the draft once if any capture in the request changed it. */
@@ -343,19 +357,20 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
           guestSummary: guestSummaryFromReservation(meta.reservationContext),
           adminRequests: (adminTasks.length ? adminTasks : meta.specialRequestTasks ?? []).map(task => ({ id: String(task.id), title: String(task.title ?? "") })),
         });
-        if (!effective.template || !effective.submittable || effective.template.id !== body.templateId || jobFormRevision({ template: effective.template, job: freshJob, settings, finalCheckupItems, canUseNoPhoto: settings.noPhotoExemptCleanerIds.includes(session.user.id) }) !== body.formRevision) return json({ error: "The form changed. Keep the original for review." }, 409);
+        if (!effective.template || !effective.submittable || effective.template.id !== body.templateId) return json({ error: "The form changed. Keep the original for review.", code: "FORM_CHANGED" }, 409);
+        const currentRevision = jobFormRevision({ template: effective.template, job: freshJob, settings, finalCheckupItems, canUseNoPhoto: settings.noPhotoExemptCleanerIds.includes(session.user.id) });
         const known = existing?.evidenceReceipts?.[body.captureId];
         const key = body.key ?? known?.key ?? `forms/${params.id}/${body.captureId}/${session.user.id}/cancelled`;
         const parts = key.split("/");
         const ownedCaptureKey = parts.length === 5 && parts[0] === "forms" && parts[1] === params.id && parts[2] === body.captureId && parts[3] === session.user.id && !parts.some(part => !part || part === "." || part === "..") && !/[\\\u0000-\u0020\u007f]/.test(key);
         if (!known && !ownedCaptureKey) return json({ error: "Invalid evidence ownership." }, 403);
-        if (known && (known.draftIdentity !== identity || known.formRevision !== body.formRevision || (body.key && body.key !== known.key && !(known.detached && ownedCaptureKey)))) return json({ error: "Evidence receipt conflict. Keep the original." }, 409);
+        if (known && (known.draftIdentity !== identity || !receiptBindsCapture(known, body.formRevision, currentRevision) || (body.key && body.key !== known.key && !(known.detached && ownedCaptureKey)))) return json({ error: "Evidence receipt conflict. Keep the original." }, 409);
         // A late allocation cannot undo a capture cancellation or make its
         // retry fail merely because the first tombstone preceded allocation.
         if (known?.detached) return json({ ok: true, captureId: body.captureId, detached: true });
         if (Object.entries(existing?.evidenceReceipts ?? {}).some(([id, receipt]) => id !== body.captureId && receipt.key === key)) return json({ error: "Evidence receipt conflict. Keep the original." }, 409);
         await saveSharedCleanerJobDraft(params.id, { ...existing, updatedAt: new Date().toISOString(), updatedByUserId: session.user.id, updatedByName: session.user.name ?? "Cleaner", editorSessionId: existing?.editorSessionId ?? `evidence:${body.captureId}`,
-          evidenceReceipts: { ...existing?.evidenceReceipts, [body.captureId]: { ...known, key, fieldId: known?.fieldId ?? "cancelled", formRevision: body.formRevision, draftIdentity: identity, detached: true } },
+          evidenceReceipts: { ...existing?.evidenceReceipts, [body.captureId]: { ...known, key, fieldId: known?.fieldId ?? "cancelled", formRevision: known?.formRevision ?? currentRevision, ...(!known && body.formRevision !== currentRevision ? { captureContext: { formRevision: body.formRevision, draftIdentity: identity } } : {}), draftIdentity: identity, detached: true } },
           state: removeEvidenceKeys(existing?.state ?? {}, new Set([key])) }, tx);
         return json({ ok: true, captureId: body.captureId, detached: true });
       }
