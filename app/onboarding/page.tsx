@@ -209,7 +209,7 @@ export default function OnboardingPage() {
         <CardHeader>
           <CardTitle>Complete Your Account Setup</CardTitle>
           <CardDescription>
-            Fill required business/profile details before you can use the portal.
+            Fill your required profile details before you can use the portal.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -258,14 +258,14 @@ export default function OnboardingPage() {
               <Separator />
               <div className="grid gap-3 md:grid-cols-2">
                 <div className="space-y-1.5">
-                  <Label>Business name</Label>
+                  <Label>{role === "CLIENT" ? "Business name (optional)" : "Business name"}</Label>
                   <Input
                     value={form.businessName}
                     onChange={(e) => setForm((prev) => ({ ...prev, businessName: e.target.value }))}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>ABN</Label>
+                  <Label>{role === "CLIENT" ? "ABN (optional)" : "ABN"}</Label>
                   <Input
                     inputMode="numeric"
                     maxLength={14}

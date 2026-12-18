@@ -98,16 +98,8 @@ export const registerSchema = z
     role: registerRoleSchema,
     phone: optionalAustralianMobileSchema,
     clientName: optionalBusinessNameSchema,
+    // Optional (2026-12-18): a household client is named after the person.
     clientAddress: optionalAddressSchema,
-  })
-  .superRefine((value, ctx) => {
-    if (value.role === "CLIENT" && !value.clientName) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Client business/name is required for client registration.",
-        path: ["clientName"],
-      });
-    }
   });
 
 export const updateUserByAdminSchema = z.object({

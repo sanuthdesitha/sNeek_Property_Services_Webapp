@@ -105,6 +105,11 @@ export type OnboardingWorkspaceData = {
   version: number;
   rooms: OnboardingRooms;
   access: StoredAccessEntry[];
+  /**
+   * The client or someone on site lets the cleaner in (2026-12-18). Answers the
+   * required Access item for homes where nobody needs a lockbox or key.
+   */
+  letInOnSite: boolean;
   stock: OnboardingStock;
   roomPhotos: OnboardingRoomPhoto[];
   rates: OnboardingRate[];
@@ -124,6 +129,7 @@ export function emptyWorkspace(): OnboardingWorkspaceData {
     version: ONBOARDING_WORKSPACE_VERSION,
     rooms: { list: [], note: null, sofaBeds: null },
     access: [],
+    letInOnSite: false,
     stock: { startFrom: null, rows: [] },
     roomPhotos: [],
     rates: [],
@@ -238,6 +244,7 @@ export function readWorkspace(raw: unknown, legacyBedConfig?: string | null): On
       sofaBeds: asNullableNumber(rooms.sofaBeds),
     },
     access: Array.isArray(record.access) ? record.access.map(readAccess) : [],
+    letInOnSite: record.letInOnSite === true,
     stock: {
       startFrom: STARTING_LISTS.includes(stock.startFrom as StockStartingList) ? (stock.startFrom as StockStartingList) : null,
       rows: Array.isArray(stock.rows) ? stock.rows.map(readStockRow).filter((row): row is OnboardingStockRow => row !== null) : [],

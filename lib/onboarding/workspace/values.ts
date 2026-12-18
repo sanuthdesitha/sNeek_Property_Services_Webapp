@@ -115,12 +115,15 @@ export type AccessEntryInput = {
 
 export type AccessValues = {
   entries: AccessEntryView[];
+  /** The client or someone on site lets the cleaner in; no lockbox or key needed. */
+  letInOnSite: boolean;
   wifiNetwork: string;
   wifiPassword: string;
 };
 
 export type AccessPatch = {
   entries?: AccessEntryInput[];
+  letInOnSite?: boolean;
   wifiNetwork?: string;
   wifiPassword?: string;
 };
@@ -246,6 +249,7 @@ export function sectionValues(state: SurveyEditState): SectionValuesMap {
     },
     access: {
       entries: state.workspace.access.map(accessEntryView),
+      letInOnSite: state.workspace.letInOnSite,
       wifiNetwork: text(sc.wifiNetwork),
       wifiPassword: text(sc.wifiPassword),
     },
@@ -517,6 +521,7 @@ export function applySectionPatch<K extends OnboardingSectionKey>(state: SurveyE
         codeChanged = result.codeChanged;
         next = { ...next, workspace: { ...next.workspace, access: result.entries } };
       }
+      if (accessPatch.letInOnSite !== undefined) next = { ...next, workspace: { ...next.workspace, letInOnSite: accessPatch.letInOnSite } };
       if (accessPatch.wifiNetwork !== undefined) next.meta = setScenario(next.meta, "wifiNetwork", emptyToNull(accessPatch.wifiNetwork));
       if (accessPatch.wifiPassword !== undefined) next.meta = setScenario(next.meta, "wifiPassword", emptyToNull(accessPatch.wifiPassword));
       break;

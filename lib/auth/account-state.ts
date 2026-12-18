@@ -123,7 +123,9 @@ export function getMissingRequiredProfileFields(
   if (!profile?.contactNumber?.trim()) missing.push("contactNumber");
   if (!profile?.address?.trim()) missing.push("address");
 
-  if (role === Role.CLIENT || role === Role.LAUNDRY) {
+  // Laundry partners invoice as a business. Clients may be households with no
+  // business name or ABN (2026-12-18): for them both fields are optional.
+  if (role === Role.LAUNDRY) {
     if (!profile?.businessName?.trim()) missing.push("businessName");
     if (!profile?.abn?.trim()) missing.push("abn");
   }

@@ -47,6 +47,7 @@ export function AccessStep({ view, values, send, surveyId, onReviewed }: StepPro
   const entriesRef = React.useRef(entries);
   entriesRef.current = entries;
   const { draft, set, commit } = useSectionDraft<{ wifiNetwork: string; wifiPassword: string }>({ wifiNetwork: values.wifiNetwork, wifiPassword: values.wifiPassword }, send);
+  const [letInOnSite, setLetInOnSite] = React.useState(values.letInOnSite);
   const [revealed, setRevealed] = React.useState<Record<string, string>>({});
   const [busyEntry, setBusyEntry] = React.useState<string | null>(null);
   const [entryError, setEntryError] = React.useState<string | null>(null);
@@ -115,7 +116,15 @@ export function AccessStep({ view, values, send, surveyId, onReviewed }: StepPro
         </EToneNotice>
       ) : null}
       {entryError ? <p role="alert" className="text-[0.8125rem] text-[hsl(var(--e-danger))]">{entryError}</p> : null}
-      {entries.length === 0 ? <p className={ONB_MUTED}>No access details yet. Add the lockbox or keys, building entry and alarm.</p> : null}
+      <div className="rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] p-3">
+        <ESwitch
+          checked={letInOnSite}
+          onCheckedChange={(checked) => { setLetInOnSite(checked); send({ letInOnSite: checked }); }}
+          label="Someone on site lets the cleaner in"
+        />
+        <p className={`mt-1 ${ONB_MUTED}`}>For homes where the client or building staff open the door. No lockbox or key needed; the cleaner&apos;s guide tells them to contact the client on arrival.</p>
+      </div>
+      {entries.length === 0 ? <p className={ONB_MUTED}>{letInOnSite ? "No lockbox or key details. Add any building entry, parking or alarm details." : "No access details yet. Add the lockbox or keys, building entry and alarm, or switch on the option above."}</p> : null}
       <ul className="space-y-3">
         {entries.map((entry, index) => (
           <li key={entry.id} className="space-y-3 rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] p-3">
