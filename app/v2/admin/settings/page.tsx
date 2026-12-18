@@ -376,6 +376,9 @@ export default async function SettingsPage({
             initial={appSettings.clockOutWithoutFormAllowedCleanerIds}
             readOnly={!isAdmin}
           />
+          <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">
+            The same three permissions show on each cleaner&apos;s profile (Accounts, then the cleaner, then Access), where they can be changed one cleaner at a time.
+          </p>
         </>
       ) : null}
 
