@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { isClientBookable } from "@/lib/services/profile";
 import { CalendarCheck, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,9 +20,7 @@ type PropertyOption = {
   bathrooms: number;
 };
 
-const BOOKABLE_SERVICES = MARKETED_SERVICES.filter((service) =>
-  ["GENERAL_CLEAN", "DEEP_CLEAN", "END_OF_LEASE", "AIRBNB_TURNOVER", "SPRING_CLEANING"].includes(service.jobType)
-);
+const BOOKABLE_SERVICES = MARKETED_SERVICES.filter((service) => isClientBookable(service.jobType));
 
 export function BookingWizard({ properties }: { properties: PropertyOption[] }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);

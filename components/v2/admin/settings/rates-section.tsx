@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SERVICE_JOB_TYPES, serviceLabel } from "@/lib/services/profile";
 import { EButton, ECard } from "@/components/v2/ui/primitives";
 import {
   EField,
@@ -18,20 +19,8 @@ import {
  */
 export type CleanerOption = { id: string; name: string | null; email: string };
 
-// JobType values, matched to v1's JOB_TYPES list (settings-editor.tsx).
-const JOB_TYPES = [
-  "AIRBNB_TURNOVER",
-  "DEEP_CLEAN",
-  "END_OF_LEASE",
-  "MOVE_IN_CLEAN",
-  "GENERAL_CLEAN",
-  "POST_CONSTRUCTION",
-  "PRESSURE_WASH",
-  "WINDOW_CLEAN",
-  "LAWN_MOWING",
-  "SPECIAL_CLEAN",
-  "COMMERCIAL_RECURRING",
-] as const;
+// Every job type, from the service registry (2026-12-18: the list had 12 of the 17).
+const JOB_TYPES = SERVICE_JOB_TYPES;
 
 type RatesMap = Record<string, Record<string, number>>;
 
@@ -133,7 +122,7 @@ export function RatesSection({
             {selectedCleanerId ? (
               <div className="grid gap-5 sm:grid-cols-2">
                 {JOB_TYPES.map((jobType) => (
-                  <EField key={jobType} label={jobType.replace(/_/g, " ")}>
+                  <EField key={jobType} label={serviceLabel(jobType)}>
                     <EInput
                       type="number"
                       min={0}

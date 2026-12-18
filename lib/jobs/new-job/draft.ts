@@ -11,15 +11,13 @@
  * office changes them from today's behaviour.
  */
 import { classifyPriorityFromTimingRule } from "@/lib/jobs/priority";
+import { SERVICE_JOB_TYPES } from "@/lib/services/profile";
 import type { JobReferenceAttachment, JobTimingPreset } from "@/lib/jobs/meta";
 import { newRequestKey } from "./request-key";
 import type { NewJobDuplicateSource } from "./types";
 
-export const NEW_JOB_TYPES = [
-  "AIRBNB_TURNOVER", "DEEP_CLEAN", "END_OF_LEASE", "MOVE_IN_CLEAN", "GENERAL_CLEAN", "POST_CONSTRUCTION",
-  "PRESSURE_WASH", "WINDOW_CLEAN", "LAWN_MOWING", "SPECIAL_CLEAN", "COMMERCIAL_RECURRING", "CARPET_STEAM_CLEAN",
-  "MOLD_TREATMENT", "UPHOLSTERY_CLEANING", "TILE_GROUT_CLEANING", "GUTTER_CLEANING", "SPRING_CLEANING",
-] as const;
+/** Every job type, in enum order (the service registry's list). */
+export const NEW_JOB_TYPES = SERVICE_JOB_TYPES;
 export type NewJobType = (typeof NEW_JOB_TYPES)[number];
 
 /** The chips shown before "More types" (board order). */
