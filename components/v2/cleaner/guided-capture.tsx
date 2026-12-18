@@ -218,6 +218,8 @@ export function GuidedCapture({
                   key={`${url}-${i}`}
                   src={url}
                   alt={`${target.label} ${i + 1}`}
+                  loading="lazy"
+                  decoding="async"
                   className="h-20 w-20 rounded-[var(--e-radius)] border border-white/20 object-cover"
                 />
               ))}

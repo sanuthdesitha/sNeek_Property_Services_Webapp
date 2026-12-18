@@ -1,5 +1,7 @@
 "use client";
 
+import { displaySize, readImageSize } from "./image-size";
+
 /**
  * Evidence image stamping — the single source of truth for burning an evidence
  * overlay into every job/QA/maintenance photo captured or uploaded in the app.
@@ -252,23 +254,43 @@ type DecodedSource = {
  */
 async function decodeScaled(file: File | Blob, maxDimension: number): Promise<DecodedSource> {
   if (typeof createImageBitmap === "function") {
-    try {
-      const probe = await createImageBitmap(file);
-      const { width, height } = scaledDimensions(probe.width, probe.height, maxDimension);
-      // Already small enough — a second decode would cost more than it saves.
-      if (probe.width <= width && probe.height <= height) {
-        return { source: probe, width: probe.width, height: probe.height, release: () => probe.close() };
+    // 2026-12-18: the size comes from the file header, so the browser decodes
+    // ONCE, straight to the working size. The earlier probe decoded every photo
+    // at full resolution just to read its size (48–190MB per photo), which is
+    // what discarded the page during a 114-photo batch.
+    const header = await readImageSize(file);
+    if (header) {
+      try {
+        const shown = displaySize(header);
+        const target = scaledDimensions(shown.width, shown.height, maxDimension);
+        if (target.width >= shown.width && target.height >= shown.height) {
+          const bitmap = await createImageBitmap(file);
+          return { source: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close() };
+        }
+        // One dimension only: the browser keeps the aspect ratio, so a rotation
+        // the header did not report (HEIC) gives a somewhat larger bitmap, never
+        // a stretched or a full-size one.
+        const bitmap = await createImageBitmap(file, shown.width >= shown.height
+          ? { resizeWidth: target.width, resizeQuality: "high" }
+          : { resizeHeight: target.height, resizeQuality: "high" });
+        return { source: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close() };
+      } catch {
+        // Fall through: an unreadable file takes the element path below.
       }
-      probe.close();
-
-      const bitmap = await createImageBitmap(file, {
-        resizeWidth: width,
-        resizeHeight: height,
-        resizeQuality: "high",
-      });
-      return { source: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close() };
-    } catch {
-      // Fall through to the element path below.
+    } else {
+      try {
+        // No readable header: the old probe, which decodes in full once.
+        const probe = await createImageBitmap(file);
+        const { width, height } = scaledDimensions(probe.width, probe.height, maxDimension);
+        if (probe.width <= width && probe.height <= height) {
+          return { source: probe, width: probe.width, height: probe.height, release: () => probe.close() };
+        }
+        probe.close();
+        const bitmap = await createImageBitmap(file, { resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
+        return { source: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close() };
+      } catch {
+        // Fall through to the element path below.
+      }
     }
   }
 
@@ -334,6 +356,12 @@ function getBrandLogo(logoUrl: string | undefined): Promise<HTMLImageElement | n
   return promise;
 }
 
+/** Drop a canvas's pixels now instead of whenever it is collected; phones count them against the page. */
+export function releaseCanvas(canvas: HTMLCanvasElement) {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 async function encodeAdaptiveJpeg(
   canvas: HTMLCanvasElement,
   baseName: string,
@@ -353,17 +381,22 @@ async function encodeAdaptiveJpeg(
       quality = Math.max(MIN_QUALITY, quality - 0.1);
       continue;
     }
-    // Already at min quality and still too big — shrink the canvas.
-    const width = Math.max(900, Math.round(working.width * 0.85));
-    const height = Math.max(900, Math.round(working.height * 0.85));
+    // Already at min quality and still too big — shrink the canvas, keeping
+    // its proportions (it used to clamp each side to 900px separately, which
+    // stretched wide photos), and never below 900px on the long side.
+    if (Math.max(working.width, working.height) * 0.85 < 900) break;
+    const width = Math.max(1, Math.round(working.width * 0.85));
+    const height = Math.max(1, Math.round(working.height * 0.85));
     const resized = document.createElement("canvas");
     resized.width = width;
     resized.height = height;
     const ctx = resized.getContext("2d");
     if (!ctx) break;
     ctx.drawImage(working, 0, 0, width, height);
+    if (working !== canvas) releaseCanvas(working);
     working = resized;
   }
+  if (working !== canvas) releaseCanvas(working);
 
   if (!blob) return null;
   const stem = baseName.replace(/\.[^.]+$/, "") || "evidence";
@@ -435,6 +468,7 @@ export async function downscaleImage(
     ctx.drawImage(decoded.source, 0, 0, width, height);
     decoded.release();
     const encoded = await encodeAdaptiveJpeg(canvas, file.name, targetBytes);
+    releaseCanvas(canvas);
     if (!encoded) throw new Error("encode-failed");
     return encoded;
   } catch (err) {
@@ -637,5 +671,6 @@ export async function stampImage(file: File, opts: StampOptions = {}): Promise<F
   ctx.fillText(companyText, canvas.width - pad - companyWidth, canvas.height - pad - metaSize);
 
   const encoded = await encodeAdaptiveJpeg(canvas, file.name, targetBytes);
+  releaseCanvas(canvas);
   return encoded ?? file;
 }

@@ -1,4 +1,5 @@
 "use client";
+import { throttleRefresh } from "@/lib/cleaner/throttle";
 import * as React from "react";
 import { EButton } from "@/components/v2/ui/primitives";
 import { clearAttachedEvidence, getEvidence, listEvidence, putEvidence, sameEvidenceTemplate, type EvidenceRecord, type EvidenceScope } from "@/lib/cleaner/evidence-store";
@@ -25,9 +26,11 @@ export function EvidenceRecovery({ scope, locked, onRecovered, onRemoved }: {
         if (active) setRecords(rows.filter(row => row.draftIdentity === scope.draftIdentity && row.jobId === scope.jobId));
       } catch { if (active) setError("Device recovery storage is unavailable. Keep your original files."); }
     }
-    void refresh(); window.addEventListener("cleaner-evidence-changed", refresh);
-    window.addEventListener("focus", refresh);
-    return () => { active = false; window.removeEventListener("cleaner-evidence-changed", refresh); window.removeEventListener("focus", refresh); };
+    // At most one full device read a second while a batch saves (2026-12-18).
+    const throttled = throttleRefresh(() => { void refresh(); }, 1000);
+    throttled.run(); window.addEventListener("cleaner-evidence-changed", throttled.run);
+    window.addEventListener("focus", throttled.run);
+    return () => { active = false; throttled.cancel(); window.removeEventListener("cleaner-evidence-changed", throttled.run); window.removeEventListener("focus", throttled.run); };
   }, [scope.draftIdentity, scope.jobId]);
   if (!records.length && !volatile.length && !error) return null;
   async function retry(record: EvidenceRecord) {
