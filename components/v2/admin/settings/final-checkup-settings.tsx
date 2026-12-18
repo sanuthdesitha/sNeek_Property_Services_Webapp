@@ -11,6 +11,7 @@
  * sanitizeFinalCheckupSettings in lib/settings.ts).
  */
 import { postUploadForm } from "@/lib/uploads/upload-form";
+import { allServiceProfiles } from "@/lib/services/profile";
 import * as React from "react";
 import { ArrowDown, ArrowUp, ImagePlus, Loader2, Plus, Trash2 } from "lucide-react";
 import { EButton, ECard } from "@/components/v2/ui/primitives";
@@ -26,25 +27,8 @@ import {
 } from "./estate-form";
 import type { FinalCheckupItem, FinalCheckupSettings } from "@/lib/settings";
 
-/* Must match the Prisma JobType enum (same list the form builder uses). */
-const JOB_TYPES: ReadonlyArray<readonly [string, string]> = [
-  ["AIRBNB_TURNOVER", "Airbnb Turnover"],
-  ["DEEP_CLEAN", "Deep Clean"],
-  ["END_OF_LEASE", "End of Lease"],
-  ["GENERAL_CLEAN", "General Clean"],
-  ["POST_CONSTRUCTION", "Post-Construction"],
-  ["PRESSURE_WASH", "Pressure Wash"],
-  ["WINDOW_CLEAN", "Window Clean"],
-  ["LAWN_MOWING", "Lawn Mowing"],
-  ["SPECIAL_CLEAN", "Special Clean"],
-  ["COMMERCIAL_RECURRING", "Commercial Recurring"],
-  ["CARPET_STEAM_CLEAN", "Carpet Steam Clean"],
-  ["MOLD_TREATMENT", "Mold Treatment"],
-  ["UPHOLSTERY_CLEANING", "Upholstery Cleaning"],
-  ["TILE_GROUT_CLEANING", "Tile & Grout Cleaning"],
-  ["GUTTER_CLEANING", "Gutter Cleaning"],
-  ["SPRING_CLEANING", "Spring Cleaning"],
-];
+/* Every job type with its label, from the service registry (2026-12-18: move-in was missing). */
+const JOB_TYPES: ReadonlyArray<readonly [string, string]> = allServiceProfiles().map((profile) => [profile.jobType, profile.label] as const);
 
 function newItemId() {
   return `fc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

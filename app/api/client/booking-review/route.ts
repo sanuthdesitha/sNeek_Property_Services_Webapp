@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { CLIENT_BOOKABLE_JOB_TYPES, type ServiceJobType } from "@/lib/services/profile";
 import { requireClientPortal } from "@/lib/auth/client-portal";
 import { db } from "@/lib/db";
 import { isClientModuleEnabled } from "@/lib/portal-access";
@@ -9,10 +10,10 @@ import { hasVaPermission } from "@/lib/va/permissions";
 
 export const dynamic = "force-dynamic";
 
-// Keep aligned with BOOKABLE_SERVICES in the client booking flow.
+// The same services the client booking flow offers (the service registry decides).
 const querySchema = z.object({
   propertyId: z.string().max(128).trim().min(1).regex(/^[A-Za-z0-9_-]+$/),
-  serviceType: z.enum(["GENERAL_CLEAN", "DEEP_CLEAN", "END_OF_LEASE", "AIRBNB_TURNOVER", "SPRING_CLEANING"]),
+  serviceType: z.enum(CLIENT_BOOKABLE_JOB_TYPES as unknown as [ServiceJobType, ...ServiceJobType[]]),
 });
 
 type Pricing = { state: "estimate" | "hidden" | "unavailable"; total?: number; gst?: number };
