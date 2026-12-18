@@ -91,6 +91,7 @@ const accessEntrySchema = z.object({
 export const accessPatchSchema = z
   .object({
     entries: z.array(accessEntrySchema).max(30),
+    letInOnSite: z.boolean(),
     wifiNetwork: z.string().max(200),
     wifiPassword: z.string().max(200),
   })

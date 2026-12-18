@@ -155,6 +155,7 @@ export function readinessSnapshot(row: SurveyRow, state: SurveyEditState): Readi
     jobTypes: values.scope.selectedJobTypes,
     access: values.access.entries,
     legacyAccessCount: row.accessDetails.filter((detail) => (detail.value ?? "").trim() || detail.photoKey).length,
+    letInOnSite: state.workspace.letInOnSite,
     rates: state.workspace.rates,
     bedrooms: state.bedrooms,
     bathrooms: state.bathrooms,
