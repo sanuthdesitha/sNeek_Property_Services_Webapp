@@ -1,6 +1,7 @@
 "use client";
 
 import { postUploadForm } from "@/lib/uploads/upload-form";
+import { jobTypesSizedBy } from "@/lib/services/profile";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, ImagePlus, Quote, Sparkles, TicketPercent, X } from "lucide-react";
 import { MARKETED_SERVICES, SERVICE_FAMILY_META, getMarketedService, getServicesByFamily, type ServiceFamily } from "@/lib/marketing/catalog";
@@ -42,29 +43,10 @@ const wizardSteps = [
   "Your details",
 ] as const;
 
-const roomBasedServices = new Set<MarketedJobTypeValue>([
-  "AIRBNB_TURNOVER",
-  "GENERAL_CLEAN",
-  "DEEP_CLEAN",
-  "END_OF_LEASE",
-  "SPECIAL_CLEAN",
-  "MOVE_IN_CLEAN",
-  "SPRING_CLEANING",
-]);
-const areaBasedServices = new Set<MarketedJobTypeValue>([
-  "PRESSURE_WASH",
-  "TILE_GROUT_CLEANING",
-  "LAWN_MOWING",
-  "COMMERCIAL_RECURRING",
-  "POST_CONSTRUCTION",
-  "MOLD_TREATMENT",
-  "GUTTER_CLEANING",
-]);
-const unitBasedServices = new Set<MarketedJobTypeValue>([
-  "CARPET_STEAM_CLEAN",
-  "UPHOLSTERY_CLEANING",
-  "WINDOW_CLEAN",
-]);
+// What the quote asks to size each service comes from the service registry.
+const roomBasedServices = new Set<MarketedJobTypeValue>(jobTypesSizedBy("ROOMS"));
+const areaBasedServices = new Set<MarketedJobTypeValue>(jobTypesSizedBy("AREA"));
+const unitBasedServices = new Set<MarketedJobTypeValue>(jobTypesSizedBy("UNITS"));
 
 const AREA_BANDS = [
   { value: "compact", label: "Compact" },
