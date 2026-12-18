@@ -16,6 +16,7 @@ import type { PersonCapabilities, PersonProfile, ProfileEditPolicy } from "@/lib
 import { StatusPill, formatLastSeen } from "../hub/account-display";
 import { MANAGED_ROLES, isManagedRole, roleLabel } from "../hub/managed-roles";
 import { EditableSection, FactList, ensureOk } from "./editable-section";
+import { JobPermissionsSection } from "./job-permissions-section";
 
 type SectionProps = { profile: PersonProfile; caps: PersonCapabilities; onChanged: () => void };
 
@@ -205,6 +206,7 @@ export function AccessSection({ profile, caps, onChanged }: SectionProps) {
           initialExtraRoles={profile.extraRoles}
         />
       ) : null}
+      {profile.role === "CLEANER" ? <JobPermissionsSection key={profile.id} userId={profile.id} /> : null}
     </>
   );
 }

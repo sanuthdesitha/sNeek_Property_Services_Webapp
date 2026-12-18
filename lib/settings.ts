@@ -1994,7 +1994,12 @@ export async function writeSchedulingRuleSettings(
 }
 
 export async function saveAppSettings(
-  input: Partial<AppSettings>,
+  /**
+   * The change, or a function of the CURRENT settings read inside the lock
+   * (2026-12-18: one cleaner's entry in a list is added or removed without
+   * overwriting a list someone else saved meanwhile).
+   */
+  input: Partial<AppSettings> | ((current: AppSettings) => Partial<AppSettings>),
   options: {
     /**
      * Runs on the CURRENT settings inside the write lock, before anything is
@@ -2011,7 +2016,8 @@ export async function saveAppSettings(
     await lockAppSettingsRow(tx);
     const current = await getTransactionAppSettings(tx);
     options.guard?.(current);
-    const merged = keepSchedulingRuleFields(mergeAppSettingsInput(current, input), current);
+    const change = typeof input === "function" ? input(current) : input;
+    const merged = keepSchedulingRuleFields(mergeAppSettingsInput(current, change), current);
     await tx.appSetting.upsert({
       where: { key: "app" },
       create: { key: "app", value: merged as any },

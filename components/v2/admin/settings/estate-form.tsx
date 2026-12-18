@@ -93,12 +93,18 @@ export function EToggle({
   description?: React.ReactNode;
   className?: string;
 }) {
+  // A labelled switch is named by its visible label and described by its
+  // description (2026-12-18: it had no accessible name at all).
+  const labelId = React.useId();
+  const descriptionId = React.useId();
   const control = (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label ? undefined : ariaLabel}
+      aria-labelledby={label ? labelId : undefined}
+      aria-describedby={label && description ? descriptionId : undefined}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
@@ -127,9 +133,9 @@ export function EToggle({
       )}
     >
       <div className="min-w-0">
-        <p className="text-[0.875rem] font-medium">{label}</p>
+        <p id={labelId} className="text-[0.875rem] font-medium">{label}</p>
         {description ? (
-          <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">{description}</p>
+          <p id={descriptionId} className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">{description}</p>
         ) : null}
       </div>
       {control}
