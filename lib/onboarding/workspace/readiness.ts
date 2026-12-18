@@ -23,6 +23,8 @@ export type ReadinessSnapshot = {
   access: AccessEntryView[];
   /** Access rows saved by the earlier wizard (they still reach the property). */
   legacyAccessCount: number;
+  /** The client or someone on site lets the cleaner in (no lockbox or key needed). */
+  letInOnSite: boolean;
   rates: OnboardingRate[];
   bedrooms: number | null;
   bathrooms: number | null;
@@ -93,9 +95,14 @@ function item(section: OnboardingSectionKey, required: boolean, label: string, d
 function accessDetail(snapshot: ReadinessSnapshot): { done: boolean; detail: string } {
   const pending = snapshot.access.filter((entry) => entry.codeNeedsReview).length;
   const usable = snapshot.access.filter((entry) => entry.where.trim() || entry.hasCode || entry.photos.length > 0).length + snapshot.legacyAccessCount;
-  if (usable === 0) return { done: false, detail: "No lockbox, key or entry details yet" };
   if (pending > 0) return { done: false, detail: `${pending} code${pending === 1 ? "" : "s"} from the client to review` };
+  if (usable === 0) {
+    return snapshot.letInOnSite
+      ? { done: true, detail: "Someone on site lets the cleaner in" }
+      : { done: false, detail: "No lockbox, key or entry details, and nobody set to let the cleaner in" };
+  }
   const kinds = Array.from(new Set(snapshot.access.map((entry) => entry.kind.toLowerCase())));
+  if (snapshot.letInOnSite) kinds.push("someone lets the cleaner in");
   return { done: true, detail: kinds.length ? kinds.join(", ") : `${usable} detail${usable === 1 ? "" : "s"} from the earlier wizard` };
 }
 

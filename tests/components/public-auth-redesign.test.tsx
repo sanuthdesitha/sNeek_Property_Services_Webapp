@@ -114,7 +114,7 @@ describe("password reset", () => {
 describe("onboarding steps and public menu", () => {
   it("shows only the steps a role needs", () => {
     expect(onboardingSteps("CLEANER").map((step) => step.label)).toEqual(["Your details", "Bank for pay", "Finish"]);
-    expect(onboardingSteps("CLIENT").map((step) => step.label)).toEqual(["Your details", "Business", "Finish"]);
+    expect(onboardingSteps("CLIENT").map((step) => step.label)).toEqual(["Your details", "Business (optional)", "Finish"]);
     expect(onboardingSteps("LAUNDRY").map((step) => step.key)).toEqual(["details", "business", "bank", "finish"]);
     expect(onboardingSteps("ADMIN").map((step) => step.key)).toEqual(["details", "finish"]);
     expect(firstStepWithMissing(onboardingSteps("CLEANER"), ["bankDetails", "contactNumber"])).toBe("details");

@@ -271,12 +271,12 @@ export default function RegisterPage() {
               {form.role === "CLIENT" && (
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-1">
-                    <Label>Client Name</Label>
+                    <Label>Business name (optional)</Label>
                     <Input
-                      required
                       value={form.clientName}
+                      autoComplete="organization"
                       onChange={(e) => setForm((prev) => ({ ...prev, clientName: e.target.value }))}
-                      placeholder="Your business or profile name"
+                      placeholder="Leave empty for a home clean"
                     />
                   </div>
                   <div className="space-y-1">

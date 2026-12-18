@@ -31,12 +31,17 @@ export function roleNeedsBank(role: OnboardingRole | undefined): boolean {
   return role === "CLEANER" || role === "LAUNDRY";
 }
 
+/** Clients may be households: their business step is optional (2026-12-18). Laundry partners must fill it. */
+export function roleBusinessOptional(role: OnboardingRole | undefined): boolean {
+  return role === "CLIENT";
+}
+
 export function onboardingSteps(role: OnboardingRole | undefined): OnboardingStep[] {
   const keys: OnboardingStepKey[] = ["details"];
   if (roleNeedsBusiness(role)) keys.push("business");
   if (roleNeedsBank(role)) keys.push("bank");
   keys.push("finish");
-  return keys.map((key) => ({ key, label: LABELS[key] }));
+  return keys.map((key) => ({ key, label: key === "business" && roleBusinessOptional(role) ? "Business (optional)" : LABELS[key] }));
 }
 
 /** The step holding a field the server says is still missing. */

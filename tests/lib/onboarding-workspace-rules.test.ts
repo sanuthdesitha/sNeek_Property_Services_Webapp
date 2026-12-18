@@ -22,6 +22,7 @@ function snapshot(overrides: Partial<ReadinessSnapshot> = {}): ReadinessSnapshot
     jobTypes: ["AIRBNB_TURNOVER", "DEEP_CLEAN"],
     access: [accessEntryView({ id: "a1", kind: "LOCKBOX", where: "Side gate", codeCipher: "enc:x", photos: [], source: "ADMIN_CREATED", codeReviewedAt: "2026-11-16T00:00:00Z", codeReviewedById: "u1" })],
     legacyAccessCount: 0,
+    letInOnSite: false,
     rates: [{ jobType: "AIRBNB_TURNOVER", clientRate: 165, billingUnit: "PER_JOB", cleanerPayMode: "PER_CLEAN", cleanerPay: 60 }],
     bedrooms: 2,
     bathrooms: 2,
@@ -66,6 +67,24 @@ describe("readiness", () => {
     expect(summary.ready).toBe(false);
     expect(summary.missingRequired.map((item) => item.label)).toEqual(["Access"]);
     expect(summary.next?.section).toBe("access");
+  });
+
+  it("accepts someone on site letting the cleaner in as access (2026-12-18)", () => {
+    const summary = computeReadiness(snapshot({ access: [], legacyAccessCount: 0, letInOnSite: true }));
+    expect(summary.ready).toBe(true);
+    expect(summary.items.find((item) => item.label === "Access")).toMatchObject({ state: "done", detail: "Someone on site lets the cleaner in" });
+  });
+
+  it("still blocks a client code waiting for review when someone also lets the cleaner in", () => {
+    const pending = accessEntryView({ id: "c1", kind: "LOCKBOX", where: "", codeCipher: "enc:y", photos: [], source: "CLIENT_SUBMITTED", codeReviewedAt: null, codeReviewedById: null });
+    const summary = computeReadiness(snapshot({ access: [pending], letInOnSite: true }));
+    expect(summary.ready).toBe(false);
+    expect(summary.missingRequired[0]?.detail).toBe("1 code from the client to review");
+  });
+
+  it("names both ways to answer access when nothing is set", () => {
+    const summary = computeReadiness(snapshot({ access: [], legacyAccessCount: 0, letInOnSite: false }));
+    expect(summary.missingRequired[0]?.detail).toBe("No lockbox, key or entry details, and nobody set to let the cleaner in");
   });
 
   it("counts access saved by the earlier wizard", () => {
@@ -168,6 +187,21 @@ describe("section patches", () => {
     expect(clientSaveSchema.safeParse({ section: "rules", values: { specialNotes: "x" } }).success).toBe(false);
     expect(clientSaveSchema.safeParse({ section: "linen", values: { laundrySupplierId: "s1" } }).success).toBe(false);
     expect(clientSaveSchema.safeParse({ section: "linen", values: { linenSets: 3 } }).success).toBe(true);
+  });
+});
+
+describe("someone lets the cleaner in (2026-12-18)", () => {
+  it("is off for old workspaces and saved through the access patch", () => {
+    expect(readWorkspace({ access: [] }).letInOnSite).toBe(false);
+    const result = applySectionPatch(state(), "access", { letInOnSite: true }, ctx());
+    expect(result.next.workspace.letInOnSite).toBe(true);
+    expect(sectionValues(result.next).access.letInOnSite).toBe(true);
+    expect(readWorkspace(JSON.parse(JSON.stringify(result.next.workspace))).letInOnSite).toBe(true);
+  });
+
+  it("is accepted by the access schema only as a boolean", () => {
+    expect(SECTION_PATCH_SCHEMAS.access.safeParse({ letInOnSite: true }).success).toBe(true);
+    expect(SECTION_PATCH_SCHEMAS.access.safeParse({ letInOnSite: "yes" }).success).toBe(false);
   });
 });
 

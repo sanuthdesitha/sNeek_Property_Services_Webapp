@@ -91,6 +91,9 @@ export async function applyWorkspaceToProperty(
     if (!instructions && images.length === 0) continue;
     guide.push({ id: `onb-${entry.id}`.slice(0, 64), kind: GUIDE_KIND[entry.kind], label: GUIDE_LABEL[entry.kind], ...(instructions ? { instructions: instructions.slice(0, 4000) } : {}), images });
   }
+  if (workspace.letInOnSite) {
+    guide.push({ id: "onb-let-in", kind: "OTHER", label: "Getting in", instructions: "The client or someone on site lets you in. Contact them when you arrive.", images: [] });
+  }
   if (workspace.houseRules.hazards.trim()) guide.push({ id: "onb-hazards", kind: "OTHER", label: "Hazards", instructions: workspace.houseRules.hazards.trim().slice(0, 4000), images: [] });
   if (workspace.houseRules.buildingRules.trim()) guide.push({ id: "onb-building-rules", kind: "OTHER", label: "Building rules", instructions: workspace.houseRules.buildingRules.trim().slice(0, 4000), images: [] });
   if (guide.length > jsonArray(property.accessGuide).length) data.accessGuide = guide as unknown as Prisma.InputJsonValue;

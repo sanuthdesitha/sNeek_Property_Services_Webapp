@@ -6,7 +6,7 @@
  *
  * Same contract as before (`GET`/`PATCH /api/me/onboarding`, same body); only
  * the layout changed: one section per step, role-aware (business for CLIENT
- * and LAUNDRY, bank for CLEANER and LAUNDRY), ending on Finish. Finish offers
+ * and LAUNDRY, optional for CLIENT; bank for CLEANER and LAUNDRY), ending on Finish. Finish offers
  * the existing passkey registration — the person is signed in here, so the
  * session the registration endpoints require exists. Completion is decided by
  * the server; a missing field sends the person back to its step.
@@ -19,7 +19,7 @@ import { EStageBar } from "@/components/v2/ui/stage-bar";
 import { EstateLoader } from "@/components/v2/ui/estate-loader";
 import { EPasskeySection } from "@/components/v2/shared/passkey-section";
 import { OnboardingFields, EMPTY_ONBOARDING_FORM, type OnboardingForm } from "@/components/v2/onboarding/onboarding-fields";
-import { firstStepWithMissing, onboardingSteps, roleNeedsBank, roleNeedsBusiness } from "@/lib/onboarding/steps";
+import { firstStepWithMissing, onboardingSteps, roleBusinessOptional, roleNeedsBank, roleNeedsBusiness } from "@/lib/onboarding/steps";
 import { toneNoticeClass } from "@/components/v2/ui/tone-band";
 
 type OnboardingResponse = {
@@ -188,7 +188,7 @@ export default function V2OnboardingPage() {
             <div className="space-y-5">
               <EStageBar label="Setup steps" stages={stageStates} />
               <fieldset disabled={saving} className="space-y-5">
-                {step && step.key !== "finish" ? <OnboardingFields step={step.key} form={form} onChange={set} /> : null}
+                {step && step.key !== "finish" ? <OnboardingFields step={step.key} form={form} onChange={set} businessOptional={roleBusinessOptional(role)} /> : null}
                 {isLast ? (
                   <div className="space-y-4">
                     <h2 className="text-[1rem] font-[600]">Ready when you are</h2>
