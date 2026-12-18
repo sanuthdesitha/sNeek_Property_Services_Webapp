@@ -73,6 +73,13 @@ import { toneNoticeClass } from "@/components/v2/ui/tone-band";
 export type AnswerMap = Record<string, unknown>;
 export type UploadMap = Record<string, CapturedMedia[]>;
 
+/** The field's list with the new files added once each (by storage key), in order. */
+export function mergeCapturedMedia(current: CapturedMedia[], added: CapturedMedia[]): CapturedMedia[] {
+  const byKey = new Map<string, CapturedMedia>();
+  for (const item of [...current, ...added]) byKey.set(item.key, item);
+  return Array.from(byKey.values());
+}
+
 export interface PropertyStockRow {
   onHand?: number;
   item: {
@@ -665,6 +672,18 @@ function SectionBlock({
     return () => window.removeEventListener("sneek:open-form-section", openSection);
   }, [section.id]);
   const [guided, setGuided] = React.useState(false);
+  // Guided capture commits each batch when its upload finishes, often while the
+  // next shot is already uploading. Merging into the list as it was when the
+  // shot was taken dropped photos that finished in between, so every commit
+  // reads the latest list and keeps each file once (as MediaCapture does).
+  const latestUploads = React.useRef(uploads);
+  latestUploads.current = uploads;
+  const commitGuided = React.useCallback((fieldId: string, media: CapturedMedia[]) => {
+    const current = latestUploads.current[fieldId] ?? [];
+    const merged = mergeCapturedMedia(current, media);
+    latestUploads.current = { ...latestUploads.current, [fieldId]: merged };
+    onUpload(fieldId, merged);
+  }, [onUpload]);
   const collapsible = forceCollapsible || Boolean(section.collapsible);
   const complete = progress != null && progress.total > 0 && progress.done >= progress.total;
   if (!isTemplateNodeVisible(section as any, answers, property, laundryReady)) return null;
@@ -799,7 +818,7 @@ function SectionBlock({
               (uploads[t.fieldId] ?? []).filter((m) => m.kind === "image").map((m) => m.url),
             ])
           )}
-          onCommit={(fieldId, media) => onUpload(fieldId, [...(uploads[fieldId] ?? []), ...media])}
+          onCommit={commitGuided}
           onClose={() => setGuided(false)}
         />
       ) : null}
