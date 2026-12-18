@@ -24,6 +24,14 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.18-cleaner-permission-lists",
+    date: "2026-12-18",
+    author: "Cleaner permission lists in Settings",
+    items: [
+      { change: "On the cleaner job form, Select all on checklist sections shows only for cleaners the office allows (Settings › Accountability › Select all on checklists), as the classic job page already did. Other cleaners tick each item.", noVisibleChange: "No tour step points at Select all; the practice job's checklist is ticked item by item as the tour already shows." },
+    ],
+  },
+  {
     release: "2026.12.17-job-page-shell",
     date: "2026-12-17",
     author: "Job page shell: hero, progress and dock",

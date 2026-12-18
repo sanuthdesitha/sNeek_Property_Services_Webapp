@@ -38,6 +38,7 @@ import { AuditSection } from "@/components/v2/admin/settings/audit-section";
 import { AccountabilitySection } from "@/components/v2/admin/settings/accountability-section";
 import { FinalCheckupSettingsSection } from "@/components/v2/admin/settings/final-checkup-settings";
 import { NoPhotoSection } from "@/components/v2/admin/settings/no-photo-section";
+import { ClockOutWithoutFormRosterSection, SelectAllRosterSection } from "@/components/v2/admin/settings/cleaner-option-rosters";
 import { NotificationAudienceSection } from "@/components/v2/admin/settings/notification-audience-section";
 import { LostFoundSettingsSection } from "@/components/v2/admin/settings/lost-found-section";
 import { PropertyDevicesSettingsSection } from "@/components/v2/admin/settings/property-devices-section";
@@ -362,6 +363,17 @@ export default async function SettingsPage({
               cleaner may skip at submission and what it costs them. */}
           <NoPhotoSection
             initial={appSettings.noPhotoExemptCleanerIds}
+            readOnly={!isAdmin}
+          />
+          {/* Per-cleaner job page options, formerly only in the classic
+              settings page: Select all on checklists, and clocking out
+              before the form is finished. */}
+          <SelectAllRosterSection
+            initial={appSettings.selectAllAllowedCleanerIds}
+            readOnly={!isAdmin}
+          />
+          <ClockOutWithoutFormRosterSection
+            initial={appSettings.clockOutWithoutFormAllowedCleanerIds}
             readOnly={!isAdmin}
           />
         </>

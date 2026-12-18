@@ -220,7 +220,7 @@ export const SETTINGS_DESTINATIONS = [
   {
     key: "accountability",
     label: "Accountability",
-    description: "Quality scoring, final check-up and photo exemptions.",
+    description: "Quality scoring, final check-up and cleaner permissions: photo exemptions, Select all on checklists, clock out before finishing the form.",
     group: "quality",
     adminOnly: true,
   },
