@@ -138,6 +138,15 @@ export async function clearAttachedEvidence(record: EvidenceRecord) {
   });
 }
 export function sameEvidenceScope(record: EvidenceScope, scope: EvidenceScope) {
+  return sameEvidenceTemplate(record, scope) && record.formRevision === scope.formRevision;
+}
+/**
+ * Same account, job and form, whatever the form fingerprint. A capture taken
+ * before the fingerprint changed (a booking sync, an office task, a property
+ * edit) is still this job's evidence: the server checks it against the
+ * current form when it is attached.
+ */
+export function sameEvidenceTemplate(record: EvidenceScope, scope: EvidenceScope) {
   return record.draftIdentity === scope.draftIdentity && record.jobId === scope.jobId &&
-    record.templateId === scope.templateId && record.formRevision === scope.formRevision;
+    record.templateId === scope.templateId;
 }

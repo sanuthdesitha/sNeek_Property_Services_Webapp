@@ -73,14 +73,24 @@ describe("batch evidence attachment", () => {
     });
     const foreign = item(3, { key: `forms/job/${id(3)}/someone-else/p3.jpg` });
     const wrongField = item(4, { destination: { type: "formField", fieldId: "nope" }, fieldId: "nope" });
-    const staleForm = item(5, { formRevision: "b".repeat(64) });
-    const response = await POST(batch([item(1), missing, foreign, wrongField, staleForm, item(6)]), context);
+    const otherForm = item(5, { templateId: "other-template" });
+    const response = await POST(batch([item(1), missing, foreign, wrongField, otherForm, item(6)]), context);
     const results = (await response.json()).results;
     expect(results.map((r: any) => r.status)).toEqual([200, 409, 403, 409, 409, 200]);
     expect(results[1].body.code).toBe("EVIDENCE_OBJECT_MISSING");
     expect(results[2].body.error).toBe("Invalid evidence ownership.");
     expect(results[4].body.error).toMatch(/form changed/);
+    expect(results[4].body.code).toBe("FORM_CHANGED");
     expect(Object.keys(draft.evidenceReceipts)).toEqual([id(1), id(6)]);
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("files captures sent under an older fingerprint of the same form in one save", async () => {
+    const older = "b".repeat(64);
+    const results = (await (await POST(batch([item(1, { formRevision: older }), item(2)]), context)).json()).results;
+    expect(results.map((r: any) => r.status)).toEqual([200, 200]);
+    expect(draft.evidenceReceipts[id(1)]).toMatchObject({ captureContext: { formRevision: older } });
+    expect(draft.evidenceReceipts[id(2)].captureContext).toBeUndefined();
     expect(mocks.save).toHaveBeenCalledTimes(1);
   });
 
