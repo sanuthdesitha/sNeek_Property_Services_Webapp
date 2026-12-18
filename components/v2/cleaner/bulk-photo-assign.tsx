@@ -565,7 +565,7 @@ export function BulkPhotoAssign({
             return <article key={row.captureId} className="min-w-0 space-y-2 border-t border-[hsl(var(--e-border))] pt-3">
               <div className="flex min-w-0 items-start gap-3">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={media.url} alt={media.name || "Photo suggestion"} className="h-16 w-16 shrink-0 rounded object-cover" />
+                <img src={media.url} alt={media.name || "Photo suggestion"} loading="lazy" decoding="async" className="h-16 w-16 shrink-0 rounded object-cover" />
                 <div className="min-w-0"><p className="text-sm font-semibold">{field ? `${field.sectionTitle} · ${field.label}` : "Choose a section manually"}</p><p className="text-xs">{Math.round(row.confidence * 100)}% confidence{row.confidence < minConfidence ? " · Review needed" : ""}</p><p className="mt-1 text-sm">{row.reason}</p></div>
               </div>
               <div className="flex flex-wrap gap-2">

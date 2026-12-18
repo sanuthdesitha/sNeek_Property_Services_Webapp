@@ -24,7 +24,8 @@ it("preserves source orientation for analysis, closes decoded pixels and leaves 
   vi.stubGlobal("createImageBitmap", decode);
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn(), getImageData: () => ({ data: new Uint8ClampedArray([10, 10, 10, 255]) }) } as any);
   expect(await inspectImageCapture(file)).toEqual([expect.stringContaining("appears dark")]);
-  expect(decode).toHaveBeenCalledWith(file, { imageOrientation: "from-image" });
+  // 2026-12-18: decoded at 32 by 32 pixels only, never at full resolution.
+  expect(decode).toHaveBeenCalledWith(file, { imageOrientation: "from-image", resizeWidth: 32, resizeHeight: 32, resizeQuality: "low" });
   expect(close).toHaveBeenCalledOnce(); expect(file.size).toBe(8);
 });
 it("reports unsupported or unreadable preview without throwing away the file", async () => {
@@ -39,4 +40,14 @@ it("releases a late decode after a bounded preview timeout", async () => {
   const pending = inspectImageCapture(new File(["original"], "photo.jpg", { type: "image/jpeg" }));
   await vi.advanceTimersByTimeAsync(5000); expect(await pending).toEqual([expect.stringContaining("could not preview")]);
   resolve({ width: 800, height: 800, close }); await Promise.resolve(); expect(close).toHaveBeenCalledOnce();
+});
+it("reads the resolution from the header, so a small photo is still flagged without a full decode (2026-12-18)", async () => {
+  // Minimal JPEG: SOI, then a baseline frame header of 300 by 200.
+  const header = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0xc8, 0x01, 0x2c, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+  const file = new File([header], "small.jpg", { type: "image/jpeg" });
+  const decode = vi.fn().mockResolvedValue({ width: 32, height: 32, close: vi.fn() });
+  vi.stubGlobal("createImageBitmap", decode);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn(), getImageData: () => ({ data: new Uint8ClampedArray([200, 200, 200, 255]) }) } as any);
+  expect(await inspectImageCapture(file)).toEqual([expect.stringContaining("low resolution")]);
+  expect(decode).toHaveBeenCalledOnce();
 });

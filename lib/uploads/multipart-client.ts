@@ -175,6 +175,27 @@ class ThroughputMeter {
   }
 }
 
+/**
+ * How long a direct-to-storage refusal is remembered for this page (2026-12-18).
+ * Ten minutes: long enough for one batch, short enough that a storage fix made
+ * meanwhile is used again soon.
+ */
+export const DIRECT_REFUSAL_MEMORY_MS = 10 * 60 * 1000;
+let directRefusedAt: number | null = null;
+
+function directRecentlyRefused(now: number = Date.now()): boolean {
+  return directRefusedAt !== null && now - directRefusedAt < DIRECT_REFUSAL_MEMORY_MS;
+}
+
+function rememberDirectRefusal() {
+  directRefusedAt = Date.now();
+}
+
+/** Tests only: forget an earlier refusal. */
+export function resetDirectRefusalMemory() {
+  directRefusedAt = null;
+}
+
 export async function uploadMultipart(
   blob: Blob,
   filename: string,
@@ -237,7 +258,10 @@ export async function uploadMultipart(
   const partETags: { PartNumber: number; ETag: string }[] = new Array(parts);
   let confirmedBytes = 0;
   let partsCompleted = 0;
-  let useProxy = false;
+  // A refusal seen on an earlier file means storage still has no browser
+  // access: start on the proxy instead of failing a direct send first for
+  // every file of a 114-photo batch (2026-12-18).
+  let useProxy = directRecentlyRefused();
   for (const part of init.uploadedParts ?? []) {
     const expectedSize = Math.min(partSize, blob.size - (part.PartNumber - 1) * partSize);
     if (!Number.isInteger(part.PartNumber) || part.PartNumber < 1 || part.PartNumber > parts || !part.ETag || part.Size !== expectedSize || partETags[part.PartNumber - 1]) {
@@ -357,6 +381,7 @@ export async function uploadMultipart(
         && (error.bytesSent === 0 || error.bytesSent >= slice.size) && !browserIsOffline();
       if (unreadableRefusal) {
         useProxy = true;
+        rememberDirectRefusal();
         return proxyAttempt(index, slice);
       }
       throw error;
@@ -366,6 +391,7 @@ export async function uploadMultipart(
     }
     if (result.status === 403 || (result.status >= 200 && result.status < 300 && !result.etag)) {
       useProxy = true;
+      rememberDirectRefusal();
       return proxyAttempt(index, slice);
     }
     return result;

@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CONCURRENCY_THREE_BYTES_PER_SECOND, CONCURRENCY_TWO_BYTES_PER_SECOND, OFFLINE_WAIT_MS, PART_ATTEMPTS, PART_BACKOFF_MS,
   PART_CEILING_MS, PART_STALL_MS, chooseConcurrency, uploadMultipart,
+  resetDirectRefusalMemory, DIRECT_REFUSAL_MEMORY_MS,
 } from "@/lib/uploads/multipart-client";
 import { FakeXhr } from "../helpers/fake-xhr";
 
 // These cases drive the fetch fallback; XHR transfers are covered in
 // the "XHR part transfers" block below with a scripted XMLHttpRequest.
-beforeEach(() => vi.stubGlobal("XMLHttpRequest", undefined));
+beforeEach(() => { vi.stubGlobal("XMLHttpRequest", undefined); resetDirectRefusalMemory(); });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function transport(part: () => Promise<Response>) {
@@ -517,6 +518,35 @@ describe("XHR part transfers", () => {
     await expect(result).resolves.toHaveProperty("key", KEY);
     expect(proxied()).toHaveLength(1);
     expect(proxied()[0].url).toContain("uploadId=upload");
+  });
+
+  it("starts later files on the proxy after a refusal, and tries direct again once the memory lapses (2026-12-18)", async () => {
+    control(url => {
+      if (url.endsWith("resume-multipart")) return Response.json({ key: KEY, uploadId: "different", partUrls: ["https://storage.test/x"], uploadedParts: [] });
+    });
+    FakeXhr.onSend = xhr => {
+      if (xhr.url.startsWith("/api/uploads/part?")) xhr.respond(200, {}, JSON.stringify({ etag: "receipt" }));
+      else xhr.respond(403);
+    };
+    const direct = () => FakeXhr.instances.filter(xhr => !xhr.url.startsWith("/api/uploads/part?")).length;
+    const send = () => uploadMultipart(new Blob([new Uint8Array(1_000)]), "photo.jpg", "image/jpeg", undefined, undefined, "jobs", async () => {});
+    const first = send();
+    await vi.runAllTimersAsync();
+    await expect(first).resolves.toHaveProperty("key", KEY);
+    const directAfterFirst = direct();
+    expect(directAfterFirst).toBeGreaterThan(0);
+
+    const second = send();
+    await vi.runAllTimersAsync();
+    await expect(second).resolves.toHaveProperty("key", KEY);
+    expect(direct()).toBe(directAfterFirst);
+    expect(proxied()).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(DIRECT_REFUSAL_MEMORY_MS + 1);
+    const third = send();
+    await vi.runAllTimersAsync();
+    await expect(third).resolves.toHaveProperty("key", KEY);
+    expect(direct()).toBeGreaterThan(directAfterFirst);
   });
 
   it("waits for the connection to return while offline instead of spending attempts", async () => {

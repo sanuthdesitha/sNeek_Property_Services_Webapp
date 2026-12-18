@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { DRAFT_STATUS_EVENT, readDraftStatus, type DraftStatusSnapshot } from "@/lib/cleaner/draft-status-snapshot";
 import { listEvidence } from "@/lib/cleaner/evidence-store";
 import { getVolatileEvidenceCount, subscribeVolatileEvidence } from "@/lib/cleaner/evidence-volatile";
+import { throttleRefresh } from "@/lib/cleaner/throttle";
 
 export function ActiveWorkStatus({ identity, jobId, clock, checkedAt }: {
   identity: string; jobId: string; clock: { running: boolean; startedAt: string | null }; checkedAt: string;
@@ -13,9 +14,10 @@ export function ActiveWorkStatus({ identity, jobId, clock, checkedAt }: {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     let disposed = false; let generation = 0;
-    const refresh = async () => {
+    // The draft status is a local read: shown at once on every change.
+    const refreshDraft = () => setDraft(readDraftStatus(identity));
+    const refreshEvidence = async () => {
       const own = ++generation;
-      setDraft(readDraftStatus(identity));
       const volatile = getVolatileEvidenceCount({ draftIdentity: identity, jobId });
       try {
         const records = await listEvidence();
@@ -25,14 +27,20 @@ export function ActiveWorkStatus({ identity, jobId, clock, checkedAt }: {
         }
       } catch { if (!disposed && own === generation) { setEvidence({ volatile, pending: 0 }); setFailed(true); } }
     };
-    const update = () => { void refresh(); };
-    update();
-    const unsubscribe = subscribeVolatileEvidence(update);
-    window.addEventListener(DRAFT_STATUS_EVENT, update);
-    window.addEventListener("cleaner-evidence-changed", update);
-    window.addEventListener("focus", update);
+    // Device evidence is a full store read: at most once a second while a batch
+    // saves (about eight change events per photo; 2026-12-18).
+    const throttled = throttleRefresh(() => { void refreshEvidence(); }, 1000);
+    const onEvidence = throttled.run;
+    // Returning to the page checks both at once.
+    const onFocus = () => { refreshDraft(); throttled.cancel(); void refreshEvidence(); };
+    refreshDraft();
+    onEvidence();
+    const unsubscribe = subscribeVolatileEvidence(onEvidence);
+    window.addEventListener(DRAFT_STATUS_EVENT, refreshDraft);
+    window.addEventListener("cleaner-evidence-changed", onEvidence);
+    window.addEventListener("focus", onFocus);
     const timer = setInterval(() => setNow(Date.now()), 15_000);
-    return () => { disposed = true; unsubscribe(); clearInterval(timer); window.removeEventListener(DRAFT_STATUS_EVENT, update); window.removeEventListener("cleaner-evidence-changed", update); window.removeEventListener("focus", update); };
+    return () => { disposed = true; throttled.cancel(); unsubscribe(); clearInterval(timer); window.removeEventListener(DRAFT_STATUS_EVENT, refreshDraft); window.removeEventListener("cleaner-evidence-changed", onEvidence); window.removeEventListener("focus", onFocus); };
   }, [identity, jobId]);
   const stale = now - Date.parse(checkedAt) > 90_000;
   return <div className="mt-1 space-y-0.5 text-xs text-[hsl(var(--e-muted-foreground))]">
