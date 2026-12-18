@@ -17,6 +17,7 @@ import { useIsPhone } from "@/components/v2/ui/use-phone";
 import { EstateLoader } from "@/components/v2/ui/estate-loader";
 import { ONBOARDING_SECTIONS, isOnboardingStepKey, sectionDef, type OnboardingSectionKey, type OnboardingStepKey } from "@/lib/onboarding/workspace/sections";
 import { sectionMark } from "@/lib/onboarding/workspace/readiness";
+import { calendarStepTitle, sectionUse, serviceNeeds, visibleSections, type SectionAnswers, type SectionUse } from "@/lib/onboarding/workspace/applicability";
 import type { OnboardingWorkspaceView, SaveConflictView } from "@/lib/onboarding/workspace/view-types";
 import { useOnboardingWorkspace, type OnboardingWorkspaceApi, type SaveState } from "./use-onboarding-workspace";
 import { ChecklistMark, ONB_MUTED, ReadinessBar, formatClock, formatSavedAt } from "./onboarding-kit";
@@ -26,14 +27,43 @@ import { CalendarStep, PhotosStep, PricingStep, RulesStep, ScopeStep } from "./s
 import { ReadinessStep } from "./readiness-step";
 import { ClientLinkDialog } from "./client-link-dialog";
 
-const STEP_ORDER: OnboardingStepKey[] = [...ONBOARDING_SECTIONS.map((section) => section.key), "readiness"];
-
-function stepTitle(step: OnboardingStepKey): string {
-  return step === "readiness" ? "Readiness and activate" : sectionDef(step).title;
+/** What the onboarding already holds, so a step with answers stays visible (2026-12-18). */
+function viewAnswers(view: OnboardingWorkspaceView): SectionAnswers {
+  return {
+    laundryOn: view.values.laundry.hasLaundry === true,
+    stockRowCount: view.values.stock.rows.length,
+    roomCount: view.values.rooms.roomList.length,
+    photoCount: view.values.photos.roomPhotos.filter((photo) => photo.photo).length,
+    hasCalendarLink: Boolean(view.values.calendar.icalUrl),
+    hasSchedule: view.values.calendar.schedule.cadence !== null,
+  };
 }
 
-function stepNumber(step: OnboardingStepKey): number {
-  return step === "readiness" ? 12 : sectionDef(step).number;
+/** The steps the ticked job types use, in order, then readiness. */
+function stepOrder(view: OnboardingWorkspaceView): OnboardingStepKey[] {
+  return [...visibleSections(view.values.scope.selectedJobTypes, viewAnswers(view)), "readiness"];
+}
+
+function useOf(view: OnboardingWorkspaceView, section: OnboardingSectionKey): SectionUse {
+  return sectionUse(section, view.values.scope.selectedJobTypes, viewAnswers(view));
+}
+
+function stepTitle(step: OnboardingStepKey, view?: OnboardingWorkspaceView): string {
+  if (step === "readiness") return "Readiness and activate";
+  if (step === "calendar" && view) return calendarStepTitle(view.values.scope.selectedJobTypes);
+  return sectionDef(step).title;
+}
+
+/** The step's position among the visible steps; a hidden step opened by an old link shows no number. */
+function stepLabel(step: OnboardingStepKey, view: OnboardingWorkspaceView): string {
+  const index = stepOrder(view).indexOf(step);
+  return index >= 0 ? `${index + 1} · ${stepTitle(step, view)}` : stepTitle(step, view);
+}
+
+function shortTitle(step: OnboardingStepKey, view: OnboardingWorkspaceView): string {
+  if (step === "readiness") return "Readiness";
+  if (step === "calendar") return calendarStepTitle(view.values.scope.selectedJobTypes) === "Repeat schedule" ? "Schedule" : sectionDef(step).short;
+  return sectionDef(step).short;
 }
 
 function SaveChip({ save, view, onRetry }: { save: SaveState; view: OnboardingWorkspaceView; onRetry: () => void }) {
@@ -74,9 +104,13 @@ function Checklist({ view, active, onOpen, className }: { view: OnboardingWorksp
     <nav aria-label="Checklist" className={className}>
       <p className="mb-2 px-2 text-[0.6875rem] font-[650] uppercase tracking-[0.08em] text-[hsl(var(--e-text-secondary))] max-sm:hidden">Checklist</p>
       <ul className="space-y-0.5 max-sm:divide-y max-sm:divide-[hsl(var(--e-border))] max-sm:rounded-[var(--e-radius-lg)] max-sm:border max-sm:border-[hsl(var(--e-border))] max-sm:bg-[hsl(var(--e-surface))] max-sm:px-3">
-        {ONBOARDING_SECTIONS.map((section) => {
-          const mark = sectionMark(view.readiness, section.key, view.askedOfClient.includes(section.key));
-          const detail = mark === "required" ? "required" : mark === "client" ? "client" : mark === "recommended" ? (view.skipped.includes(section.key) ? "skipped" : "recommended") : "";
+        {ONBOARDING_SECTIONS.filter((section) => useOf(view, section.key) !== "unused").map((section) => {
+          const addon = useOf(view, section.key) === "addon";
+          const asked = view.askedOfClient.includes(section.key);
+          // A step readiness does not count for these job types is optional, never "Done" by default.
+          const optional = !addon && !asked && !view.readiness.items.some((entry) => entry.section === section.key);
+          const mark = addon || optional ? "recommended" : sectionMark(view.readiness, section.key, asked);
+          const detail = addon ? "add-on" : optional ? "optional" : mark === "required" ? "required" : mark === "client" ? "client" : mark === "recommended" ? (view.skipped.includes(section.key) ? "skipped" : "recommended") : "";
           return (
             <li key={section.key}>
               <button
@@ -89,7 +123,7 @@ function Checklist({ view, active, onOpen, className }: { view: OnboardingWorksp
                 )}
               >
                 <ChecklistMark mark={mark} />
-                <span className={cn("min-w-0 flex-1 break-words", mark === "required" && "font-[600]")}>{section.title}</span>
+                <span className={cn("min-w-0 flex-1 break-words", mark === "required" && "font-[600]")}>{stepTitle(section.key, view)}</span>
                 {detail ? <span className={cn("text-[0.6875rem]", mark === "required" ? "text-[hsl(var(--e-danger))]" : "text-[hsl(var(--e-muted-foreground))]")}>{detail}</span> : null}
               </button>
             </li>
@@ -106,9 +140,29 @@ function Checklist({ view, active, onOpen, className }: { view: OnboardingWorksp
   );
 }
 
-function SetsUpPanel({ step }: { step: OnboardingStepKey }) {
-  if (step === "readiness") return null;
+/** The calendar step's lines follow the ticked types: calendar link, repeat schedule or both. */
+function setsUpLines(step: OnboardingSectionKey, view: OnboardingWorkspaceView): string[] {
   const def = sectionDef(step);
+  if (step !== "calendar") return def.setsUp;
+  const needs = serviceNeeds(view.values.scope.selectedJobTypes);
+  const calendar = !needs.known || needs.calendar || Boolean(view.values.calendar.icalUrl);
+  return [
+    ...(calendar ? def.setsUp : []),
+    ...(needs.schedule || view.values.calendar.schedule.cadence !== null ? ["A recurring job every week or every second week, from the first week chosen"] : []),
+  ];
+}
+
+/** "Client can fill" only where the client link offers this step for the ticked types. */
+function filledByText(step: OnboardingSectionKey, view: OnboardingWorkspaceView): string {
+  const def = sectionDef(step);
+  if (step !== "calendar") return def.filledBy;
+  const needs = serviceNeeds(view.values.scope.selectedJobTypes);
+  return !needs.known || needs.calendar || Boolean(view.values.calendar.icalUrl) ? def.filledBy : "Office";
+}
+
+function SetsUpPanel({ step, view }: { step: OnboardingStepKey; view: OnboardingWorkspaceView }) {
+  if (step === "readiness") return null;
+  const def = { ...sectionDef(step), setsUp: setsUpLines(step, view) };
   return (
     <aside aria-label="This step sets up" className="space-y-3">
       <div className="rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-band-info-bg))] p-3">
@@ -234,28 +288,32 @@ export function OnboardingWorkspace({ surveyId }: { surveyId: string }) {
   }
 
   const readiness = view.readiness;
-  const index = STEP_ORDER.indexOf(step);
-  const previous = index > 0 ? STEP_ORDER[index - 1] : null;
-  const next = index < STEP_ORDER.length - 1 ? STEP_ORDER[index + 1] : null;
+  const order = stepOrder(view);
+  const index = order.indexOf(step);
+  const previous = index > 0 ? order[index - 1] : null;
+  const next = index < 0 ? order[0] : index < order.length - 1 ? order[index + 1] : null;
+  const use: SectionUse = step === "readiness" ? "used" : useOf(view, step);
   const editable = view.status === "DRAFT" || view.status === "PENDING_REVIEW";
   const name = view.values.basics.propertyName || "Unnamed property";
   const meta = [view.surveyNumber, view.clientName, view.startedByName ? `started by ${view.startedByName} on ${formatSavedAt(view.createdAt, view.timezone).replace(/ \d{2}:\d{2}$/, "")}` : null, view.sourceType === "ADMIN_CREATED" ? "office-created" : view.sourceType === "WEB_FORM" ? "web form" : "client"].filter(Boolean).join(" · ");
   const requiredLeft = readiness.requiredTotal - readiness.requiredDone;
-  const canSkip = step !== "readiness" && !readiness.items.some((item) => item.section === step && item.required);
+  const canSkip = step !== "readiness" && use === "used" && !readiness.items.some((item) => item.section === step && item.required);
   const skipped = step !== "readiness" && view.skipped.includes(step);
 
   const stepCard = (
     <section aria-labelledby={isPhone ? "phone-step-title" : "step-title"} className="min-w-0 space-y-4">
       {!isPhone ? (
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <h2 id="step-title" ref={stepHeadingRef} tabIndex={-1} className="text-[1.125rem] font-semibold outline-none">{stepNumber(step)} · {stepTitle(step)}</h2>
-          {step !== "readiness" ? <span className={ONB_MUTED}>{sectionDef(step).filledBy}</span> : null}
+          <h2 id="step-title" ref={stepHeadingRef} tabIndex={-1} className="text-[1.125rem] font-semibold outline-none">{stepLabel(step, view)}</h2>
+          {step !== "readiness" ? <span className={ONB_MUTED}>{filledByText(step, view)}</span> : null}
         </div>
       ) : null}
       {api.conflict ? <ConflictNotice conflict={api.conflict} view={view} onDismiss={api.dismissConflict} /> : null}
       {!editable && step !== "readiness" ? <EToneNotice tone="info">{view.status === "APPROVED" ? "This onboarding is activated. Change the property itself from now on." : "This onboarding was rejected; its answers are kept read only."}</EToneNotice> : null}
+      {use === "addon" ? <EToneNotice tone="info">An add-on for the ticked job types. Fill it only if the client asked for it; it counts towards readiness once it is on.</EToneNotice> : null}
+      {use === "unused" ? <EToneNotice tone="info">The ticked job types do not use this step. It opens here for an old link; nothing in it counts towards readiness.</EToneNotice> : null}
       <fieldset disabled={!editable || activating} className="min-w-0">
-        <legend className="sr-only">{stepTitle(step)}</legend>
+        <legend className="sr-only">{stepTitle(step, view)}</legend>
         <StepBody step={step} api={api} view={view} busy={activating} setBusy={setActivating} onOpenStep={open} />
       </fieldset>
       {canSkip && editable ? (
@@ -267,7 +325,7 @@ export function OnboardingWorkspace({ surveyId }: { surveyId: string }) {
       {!isPhone ? (
         <div className="flex justify-between gap-2">
           {previous ? <EButton variant="outline" onClick={() => open(previous)}>Previous</EButton> : <span />}
-          {next ? <EButton onClick={() => open(next)}>Next: {next === "readiness" ? "Readiness" : sectionDef(next).short}</EButton> : null}
+          {next ? <EButton onClick={() => open(next)}>Next: {shortTitle(next, view)}</EButton> : null}
         </div>
       ) : null}
     </section>
@@ -281,7 +339,7 @@ export function OnboardingWorkspace({ surveyId }: { surveyId: string }) {
             <ChevronLeft className="h-5 w-5" aria-hidden />
           </EButton>
           <div className="min-w-0 flex-1">
-            {phoneStepOpen ? <p id="phone-step-title" className="text-[0.9375rem] font-[600]">{stepNumber(step)} · {stepTitle(step)}</p> : null}
+            {phoneStepOpen ? <p id="phone-step-title" className="text-[0.9375rem] font-[600]">{stepLabel(step, view)}</p> : null}
             <h1 className={cn("break-words", phoneStepOpen ? "text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]" : "text-[1.0625rem] font-[600]")}>{name}</h1>
             {!phoneStepOpen ? <p className={ONB_MUTED}>{view.surveyNumber}{view.clientName ? ` · ${view.clientName}` : ""}</p> : null}
           </div>
@@ -301,7 +359,7 @@ export function OnboardingWorkspace({ surveyId }: { surveyId: string }) {
             <History view={view} />
             <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+3.5rem)] z-30 border-t border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] p-3">
               <EButton className="w-full" onClick={() => open(readiness.next ? readiness.next.section : "readiness")}>
-                {readiness.next ? `Continue: ${sectionDef(readiness.next.section).title}` : "Review and activate"}
+                {readiness.next ? `Continue: ${stepTitle(readiness.next.section, view)}` : "Review and activate"}
               </EButton>
             </div>
           </>
@@ -310,7 +368,7 @@ export function OnboardingWorkspace({ surveyId }: { surveyId: string }) {
             {stepCard}
             <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+3.5rem)] z-30 grid grid-cols-2 gap-2 border-t border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] p-3">
               <EButton variant="outline" disabled={!previous} onClick={() => previous && open(previous)}>Previous</EButton>
-              <EButton disabled={!next} onClick={() => next && open(next)}>{next ? `Next: ${next === "readiness" ? "Readiness" : sectionDef(next).short}` : "Last step"}</EButton>
+              <EButton disabled={!next} onClick={() => next && open(next)}>{next ? `Next: ${shortTitle(next, view)}` : "Last step"}</EButton>
             </div>
           </>
         )}
@@ -341,7 +399,7 @@ export function OnboardingWorkspace({ surveyId }: { surveyId: string }) {
         <Checklist view={view} active={step} onOpen={open} className="lg:sticky lg:top-4 lg:self-start" />
         <div className={cn("min-w-0 rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] p-5", step === "readiness" && "xl:col-span-2")}>{stepCard}</div>
         <div className={cn("space-y-3 lg:col-start-2", step === "readiness" ? "xl:col-span-2" : "xl:col-start-auto")}>
-          <SetsUpPanel step={step} />
+          <SetsUpPanel step={step} view={view} />
           <History view={view} />
         </div>
       </div>

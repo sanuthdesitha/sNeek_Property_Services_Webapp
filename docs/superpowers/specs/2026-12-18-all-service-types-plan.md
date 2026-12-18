@@ -49,7 +49,12 @@ wizards), `BOOKABLE_SERVICES` (`lib/booking/rebook.ts`, `app/api/client/booking-
 `components/client/booking-wizard.tsx`), `NEW_JOB_TYPES`, the rates and final-checkup settings
 lists. Test: every JobType has a complete profile; each replaced list keeps today's members.
 
-## Phase 2 — onboarding follows the ticked job types
+## Phase 2 — onboarding follows the ticked job types (built 2026-12-18)
+
+Built: steps, readiness and the client link follow the ticked types (`lib/onboarding/workspace/applicability.ts`); a repeat
+schedule for home and commercial cleans becomes a weekly or fortnightly recurring job rule on activation; laundry anchors to a
+turnover only; "turnover" wording removed from the rate note. Moved to a later phase: merging the old wizard's per-type
+questions into the scope step, and commercial-only required items (business name, after-hours access).
 
 - The workspace shows only the sections the ticked types use. Laundry, stock, calendar and photos
   per room appear only for short-stay (or when the office adds them); hidden sections never count

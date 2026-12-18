@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { JobStatus, JobType, Prisma } from "@prisma/client";
+import { serviceProfile } from "@/lib/services/profile";
 import { reserveJobNumber } from "@/lib/jobs/job-number";
 import { geocodeAddress } from "@/lib/jobs/eta";
 import { encryptSecret } from "@/lib/security/encryption";
@@ -742,6 +743,8 @@ export async function approveSurvey(input: ApproveInput): Promise<ApproveResult>
       .filter(Boolean)
       .join("\n\n");
 
+    // The job type of each created job, in step with jobIds (2026-12-18).
+    const createdJobTypes: string[] = [];
     if (createInitialJobs) {
       for (const jobType of requestedJobTypes) {
         if (!Object.values(JobType).includes(jobType as JobType)) continue;
@@ -768,14 +771,22 @@ export async function approveSurvey(input: ApproveInput): Promise<ApproveResult>
           },
         });
         jobIds.push(job.id);
+        createdJobTypes.push(job.jobType);
       }
     }
 
     // 5. LaundryTask — only when laundry is enabled AND we have a job to anchor
     //    it to (LaundryTask.jobId is required + unique, so we never create one
-    //    with an empty/placeholder jobId).
+    //    with an empty/placeholder jobId). The anchor is the first job whose
+    //    service includes laundry (a short-stay turnover; 2026-12-18): the
+    //    laundry run follows turnovers, and a home clean's laundry is an add-on
+    //    the office arranges.
     let laundryTaskId: string | undefined;
-    if (survey.laundryDetail?.hasLaundry && jobIds.length > 0) {
+    const laundryJobIndex = laundryAnchorIndex(createdJobTypes);
+    if (survey.laundryDetail?.hasLaundry && jobIds.length > 0 && laundryJobIndex < 0) {
+      coverageWarnings.push("Laundry is on, but no turnover job was created, so no laundry run was planned. Plan it from Laundry when needed.");
+    }
+    if (survey.laundryDetail?.hasLaundry && laundryJobIndex >= 0) {
       const pickupDate = new Date();
       pickupDate.setDate(pickupDate.getDate() + 1);
       const dropoffDate = new Date(pickupDate);
@@ -787,7 +798,7 @@ export async function approveSurvey(input: ApproveInput): Promise<ApproveResult>
       const laundryTask = await tx.laundryTask.create({
         data: {
           propertyId: property.id,
-          jobId: jobIds[0],
+          jobId: jobIds[laundryJobIndex],
           pickupDate,
           dropoffDate,
           status: "PENDING",
@@ -848,4 +859,13 @@ export async function rejectSurvey(surveyId: string, adminReviewerId: string, re
       rejectionReason: reason,
     },
   });
+}
+
+/**
+ * Which created job carries the laundry run: the first whose service includes
+ * laundry (a turnover). -1 when none does, so no laundry run is guessed onto a
+ * home or specialist clean (2026-12-18).
+ */
+export function laundryAnchorIndex(createdJobTypes: readonly string[]): number {
+  return createdJobTypes.findIndex((type) => serviceProfile(type)?.laundry === "INCLUDED");
 }
