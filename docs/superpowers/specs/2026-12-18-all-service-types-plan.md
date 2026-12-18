@@ -1,7 +1,7 @@
 # Every service type, not only Airbnb — plan (2026-12-18)
 
-**Status:** plan only, waiting for the owner's go-ahead per phase. Nothing here is built yet except the
-three fixes listed under "Done now".
+**Status:** phase 1 built (the service registry, `lib/services/profile.ts`). Later phases wait for the
+owner's go-ahead.
 
 **Why.** The system was built around the Airbnb turnover. A household booking a general clean meets
 Airbnb questions (business name and ABN at sign-up, lockbox required before activation, laundry,
@@ -35,9 +35,11 @@ touched: they already apply only to short-stay turnovers.
 | Commercial | COMMERCIAL_RECURRING | Business name and ABN, after-hours access, alarm, recurring schedule, sign-off |
 | Special | SPECIAL_CLEAN | Free description; office decides |
 
-Owner to confirm the grouping before phase 1.
+**Owner decisions (2026-12-18):** keep all current job types; home cleans have no laundry (it can be
+an add-on); home cleans repeat on a schedule, never from a calendar link; maintenance reports are an
+add-on for homes and commercial sites. These are recorded in the registry and read from phase 2 on.
 
-## Phase 1 — the service registry (no visible change)
+## Phase 1 — the service registry (built 2026-12-18)
 
 `lib/services/profile.ts`: per JobType, its family, label, pricing model (from
 `lib/pricing/service-catalog.ts`), and the features it uses: `calendar`, `guests`, `laundry`,
@@ -104,10 +106,9 @@ Own PR, tests (registry completeness, per-family onboarding readiness, booking p
 and production build, browser check at 390 and 1280 in light and dark, SYSTEM.md and the review
 record updated. No existing data changes; old URLs keep working.
 
-## Questions for the owner
+## Answered questions (2026-12-18)
 
-1. Is the family grouping above right?
-2. Should household clients ever see laundry (linen hire for homes)?
-3. Recurring home cleans: should they repeat on a schedule set at onboarding (instead of a calendar
-   link)?
-4. Should maintenance reports be offered for home and commercial properties?
+1. Grouping: keep all current cleaning types.
+2. Laundry for home cleans: no; offered as an add-on.
+3. Recurring home cleans: repeat on a schedule, no calendar link.
+4. Maintenance for home and commercial: an add-on.

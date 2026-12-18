@@ -1,7 +1,8 @@
 import { MARKETED_SERVICES } from "@/lib/marketing/catalog";
+import { isClientBookable } from "@/lib/services/profile";
 
-export const BOOKABLE_SERVICES = MARKETED_SERVICES.filter(service =>
-  ["GENERAL_CLEAN", "DEEP_CLEAN", "END_OF_LEASE", "AIRBNB_TURNOVER", "SPRING_CLEANING"].includes(service.jobType));
+/** Services clients may book themselves (the service registry decides). */
+export const BOOKABLE_SERVICES = MARKETED_SERVICES.filter(service => isClientBookable(service.jobType));
 
 export type RebookSeed = { propertyId: string; jobType: string };
 

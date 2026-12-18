@@ -4,6 +4,7 @@
  * and which ones the client may be asked to fill. Plain module: the screens,
  * the routes and the tests read it.
  */
+import { SERVICE_JOB_TYPES } from "@/lib/services/profile";
 
 export const ONBOARDING_SECTION_KEYS = [
   "basics",
@@ -187,23 +188,5 @@ export function isClientLinkSection(value: unknown): value is ClientLinkSection 
 export const CLIENT_LINK_DEFAULT_DAYS = 7;
 export const CLIENT_LINK_MAX_DAYS = 30;
 
-/** Job types offered on the scope step (the JobType enum, in its order). */
-export const ONBOARDING_JOB_TYPES = [
-  "AIRBNB_TURNOVER",
-  "DEEP_CLEAN",
-  "END_OF_LEASE",
-  "MOVE_IN_CLEAN",
-  "GENERAL_CLEAN",
-  "POST_CONSTRUCTION",
-  "PRESSURE_WASH",
-  "WINDOW_CLEAN",
-  "LAWN_MOWING",
-  "SPECIAL_CLEAN",
-  "COMMERCIAL_RECURRING",
-  "CARPET_STEAM_CLEAN",
-  "MOLD_TREATMENT",
-  "UPHOLSTERY_CLEANING",
-  "TILE_GROUT_CLEANING",
-  "GUTTER_CLEANING",
-  "SPRING_CLEANING",
-] as const;
+/** Job types offered on the scope step (the JobType enum, in its order; the service registry's list). */
+export const ONBOARDING_JOB_TYPES = SERVICE_JOB_TYPES;
