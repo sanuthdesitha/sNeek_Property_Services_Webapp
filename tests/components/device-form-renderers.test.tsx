@@ -8,7 +8,7 @@ const field = { id: "minut", type: "checkbox" as const, label: "Minut charged?",
 it("shows a saved not-checked exception in the actual Estate renderer; select-all cannot overwrite it", () => {
  const answer = { deviceStatus: "NOT_CHECKED", reason: "Did not check today" };
  const onAnswer = vi.fn();
- render(<FormRenderer schema={{ sections: [{ id: "room", title: "Room", fields: [field, { id: "a", type: "checkbox", label: "Surface cleaned" }, { id: "b", type: "checkbox", label: "Floor cleaned" }] }] }} answers={{ minut: answer }} uploads={{}} property={{}} inventoryStock={[]} onAnswer={onAnswer} onUpload={vi.fn()} />);
+ render(<FormRenderer canUseSelectAll schema={{ sections: [{ id: "room", title: "Room", fields: [field, { id: "a", type: "checkbox", label: "Surface cleaned" }, { id: "b", type: "checkbox", label: "Floor cleaned" }] }] }} answers={{ minut: answer }} uploads={{}} property={{}} inventoryStock={[]} onAnswer={onAnswer} onUpload={vi.fn()} />);
  expect(screen.getByRole("combobox")).toHaveValue("NOT_CHECKED");
  expect(screen.getByRole("textbox")).toHaveValue(answer.reason);
  fireEvent.click(screen.getByRole("button", { name: "Select all", exact: true }));

@@ -323,6 +323,7 @@ export function StageClean({ api }: { api: WorkspaceApi }) {
             sectionProgress={sectionProgress}
             requiredChecklistTicksBlockSubmit={api.requiredChecklistTicksBlockSubmit}
             canUseNoPhoto={api.canUseNoPhoto}
+            canUseSelectAll={api.payload?.canUseSelectAll === true}
             enforceExtendedRules={api.enforceExtendedRules}
             effectsJobId={api.jobId}
             mode={api.formMode}

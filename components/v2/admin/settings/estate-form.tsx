@@ -82,10 +82,13 @@ export function EToggle({
   label,
   description,
   className,
+  ariaLabel,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** Accessible name for a switch drawn without a visible label. */
+  ariaLabel?: string;
   label?: React.ReactNode;
   description?: React.ReactNode;
   className?: string;
@@ -95,6 +98,7 @@ export function EToggle({
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label ? undefined : ariaLabel}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
