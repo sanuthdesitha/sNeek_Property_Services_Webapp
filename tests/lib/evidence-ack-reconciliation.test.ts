@@ -286,3 +286,18 @@ it.each([null, "invalid envelope", {}])("rejects an invalid server draft respons
   await expect(checkSubmissionEvidence(scope)).rejects.toThrow("could not be checked");
   expect(m.put).not.toHaveBeenCalled();
 });
+
+it("repairs a capture the server filed under the current form fingerprint after it was taken under an older one", async () => {
+  record = { ...record, formRevision: "older" };
+  draft.evidenceReceipts.capture = { ...draft.evidenceReceipts.capture, formRevision: scope.formRevision, captureContext: { formRevision: "older", draftIdentity: scope.draftIdentity } };
+  await reconcileEvidenceAcknowledgements(scope);
+  expect(record.status).toBe("attached");
+  expect(record.receipt?.key).toBe(media.key);
+});
+
+it("leaves a capture from a different form pending", async () => {
+  record = { ...record, templateId: "other-template" };
+  await reconcileEvidenceAcknowledgements(scope);
+  expect(record.status).toBe("uploaded");
+  expect(m.put).not.toHaveBeenCalled();
+});

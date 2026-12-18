@@ -145,10 +145,20 @@ describe("durable evidence receipt recovery", () => {
     await expect(processEvidence(record, scope, async () => receipt)).rejects.toThrow("could not be confirmed");
     expect(saved.receipt).toEqual(receipt); expect(saved.status).toBe("uploaded");
   });
-  it.each(["draftIdentity", "formRevision", "jobId", "templateId"] as const)("rejects changed %s before network", async key => {
+  it.each(["draftIdentity", "jobId", "templateId"] as const)("rejects changed %s before network", async key => {
     const upload = vi.fn();
-    await expect(processEvidence(record, { ...scope, [key]: "changed" }, upload)).rejects.toThrow("older form");
+    await expect(processEvidence(record, { ...scope, [key]: "changed" }, upload)).rejects.toThrow("another form");
     expect(upload).not.toHaveBeenCalled(); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("uploads a capture taken before the form fingerprint changed and attaches it under its own fingerprint", async () => {
+    record.id = "older-fingerprint"; saved = record;
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, captureId: record.id, key: receipt.key, formRevision: "changed" })));
+    const upload = vi.fn(async () => receipt);
+    await expect(processEvidence(record, { ...scope, formRevision: "changed" }, upload)).resolves.toEqual(receipt);
+    expect(saved.status).toBe("attached");
+    expect(upload).toHaveBeenCalledTimes(1);
+    const attach = fetcher.mock.calls.find(([url, init]: any[]) => String(url).endsWith("/evidence") && init?.method === "POST");
+    expect(JSON.parse(attach![1].body).formRevision).toBe(record.formRevision);
   });
   it("does not upload when the initial durable transition fails", async () => {
     store.put.mockRejectedValue(new Error("quota exceeded")); const upload = vi.fn();

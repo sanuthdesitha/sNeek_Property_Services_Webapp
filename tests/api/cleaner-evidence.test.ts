@@ -56,8 +56,8 @@ describe("evidence attachment acknowledgement", () => {
     expect((await POST(request(), context)).status).toBe(409);
     expect((await DELETE(request({ cancelPending: true, key: allocated ? key : undefined }, identity, "DELETE"), context)).status).toBe(200);
   });
-  it.each(["revision", "assignment", "key", "identity"])("refuses pending cancellation with changed %s", async change => {
-    if (change === "revision") mocks.revision.mockReturnValue("b".repeat(64));
+  it.each(["template", "assignment", "key", "identity"])("refuses pending cancellation with changed %s", async change => {
+    if (change === "template") mocks.form.mockResolvedValue({ submittable: true, template: { id: "other-template", schema: { sections: [] } } });
     if (change === "assignment") mocks.assignment.mockResolvedValue(null);
     const response = await DELETE(request({ cancelPending: true, key: change === "key" ? `forms/job/${captureId}/another/file.jpg` : key }, change === "identity" ? "other" : identity, "DELETE"), context);
     expect(response.status).toBe(change === "assignment" || change === "key" ? 403 : 409); expect(mocks.save).not.toHaveBeenCalled();
@@ -176,10 +176,10 @@ describe("evidence attachment acknowledgement", () => {
     expect((await POST(request({ key: guessed }), context)).status).toBe(403);
     expect(mocks.head).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled();
   });
-  it.each(["assignment", "status", "revision", "field"])("rejects changed %s without persistence", async change => {
+  it.each(["assignment", "status", "template", "field"])("rejects changed %s without persistence", async change => {
     if (change === "assignment") mocks.assignment.mockResolvedValue(null);
     if (change === "status") mocks.job.mockResolvedValue({ status: "SUBMITTED" });
-    if (change === "revision") mocks.revision.mockReturnValue("b".repeat(64));
+    if (change === "template") mocks.form.mockResolvedValue({ submittable: true, template: { id: "other-template", schema: { sections: [{ id: "room", fields: [{ id: "photo", type: "photo" }] }] } } });
     const response = await POST(request(change === "field" ? { fieldId: "removed" } : {}), context);
     expect(response.status).toBe(change === "assignment" ? 403 : 409);
     expect(mocks.save).not.toHaveBeenCalled();
@@ -295,4 +295,50 @@ it("allows removing the cleaner's older-form draft reference without altering or
  draft.evidenceReceipts[captureId].formRevision = "b".repeat(64);
  expect((await DELETE(request({}, identity, "DELETE"), context)).status).toBe(200);
  expect(draft.evidenceReceipts[captureId]).toMatchObject({ detached: true, formRevision: "b".repeat(64) });
+});
+
+describe("a form fingerprint that changes while a cleaner captures", () => {
+  const current = "c".repeat(64);
+  beforeEach(() => { mocks.revision.mockReturnValue(current); });
+  it("files the capture after checking it against the current form, keeping and auditing the original fingerprint", async () => {
+    const response = await POST(request(), context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, formRevision: current });
+    expect(draft.state.uploads.photo).toHaveLength(1);
+    expect(draft.evidenceReceipts[captureId]).toMatchObject({ formRevision: current, captureContext: { formRevision: revision, draftIdentity: identity } });
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "EVIDENCE_BINDING_REVALIDATED",
+      after: expect.objectContaining({ formRevision: current, reason: "FORM_REVISION_CHANGED_DURING_CAPTURE" }) }) }));
+  });
+  it("answers a retry of the same capture once, under either fingerprint", async () => {
+    expect((await POST(request(), context)).status).toBe(200);
+    expect((await POST(request(), context)).status).toBe(200);
+    expect((await POST(request({ formRevision: current }), context)).status).toBe(200);
+    expect(mocks.save).toHaveBeenCalledTimes(1); expect(mocks.audit).toHaveBeenCalledTimes(1);
+    expect(draft.state.uploads.photo).toHaveLength(1);
+  });
+  it("still refuses a field the current form hides or no longer has, and a wrong file kind", async () => {
+    const form = await mocks.form();
+    form.template.schema.sections[0].fields[0].conditional = { fieldId: "needed", value: true };
+    expect((await POST(request(), context)).status).toBe(409);
+    delete form.template.schema.sections[0].fields[0].conditional;
+    expect((await POST(request({ fieldId: "removed" }), context)).status).toBe(409);
+    mocks.head.mockResolvedValue({ ContentLength: 123, ContentType: "video/mp4" });
+    expect((await POST(request(), context)).status).toBe(409);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.audit).not.toHaveBeenCalled();
+  });
+  it("keeps moves exact: a move under an older fingerprint asks for a reload", async () => {
+    const pool = { type: "bulkPool" };
+    mocks.revision.mockReturnValue(revision);
+    await POST(request({ destination: pool }), context);
+    mocks.revision.mockReturnValue(current);
+    const response = await POST(request({ destination: { type: "formField", fieldId: "photo" }, move: { from: pool, version: 0 } }), context);
+    expect(response.status).toBe(409); expect((await response.json()).code).toBe("FORM_CHANGED");
+    expect(draft.state.bulkPool).toHaveLength(1);
+  });
+  it("cancels a pending capture taken under the older fingerprint", async () => {
+    const response = await DELETE(request({ cancelPending: true }, identity, "DELETE"), context);
+    expect(response.status).toBe(200);
+    expect(draft.evidenceReceipts[captureId]).toMatchObject({ detached: true, formRevision: current, captureContext: { formRevision: revision } });
+    expect((await POST(request(), context)).status).toBe(409);
+  });
 });
