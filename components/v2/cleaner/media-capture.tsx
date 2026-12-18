@@ -453,6 +453,13 @@ async function processEvidenceWithRetry(
  */
 export const EVIDENCE_PHOTO_CONCURRENCY = 4;
 export const EVIDENCE_VIDEO_CONCURRENCY = 1;
+/** Phones that report 3GB of memory or less process two photos at a time (2026-12-18). */
+export const EVIDENCE_PHOTO_CONCURRENCY_LOW_MEMORY = 2;
+
+/** Photo lane width for this device: four, or two where the browser reports little memory. */
+export function evidencePhotoConcurrency(deviceMemory: number | undefined = typeof navigator === "undefined" ? undefined : (navigator as Navigator & { deviceMemory?: number }).deviceMemory): number {
+  return typeof deviceMemory === "number" && deviceMemory > 0 && deviceMemory <= 3 ? EVIDENCE_PHOTO_CONCURRENCY_LOW_MEMORY : EVIDENCE_PHOTO_CONCURRENCY;
+}
 
 /**
  * How many uploads run at once.
@@ -735,7 +742,7 @@ export async function prepareAndUploadFiles(
       };
       await Promise.all(Array.from({ length: Math.min(width, queue.length) }, worker));
     };
-    await Promise.all([runEvidenceLane(lightIndexes, EVIDENCE_PHOTO_CONCURRENCY), runEvidenceLane(heavyIndexes, EVIDENCE_VIDEO_CONCURRENCY)]);
+    await Promise.all([runEvidenceLane(lightIndexes, evidencePhotoConcurrency()), runEvidenceLane(heavyIndexes, EVIDENCE_VIDEO_CONCURRENCY)]);
     // A cancelled batch stops starting files, but every original being saved still finishes saving.
     await Promise.all(durableReady);
     results.push(...slots.filter((item): item is CapturedMedia => item !== null));
@@ -1032,6 +1039,7 @@ export function MediaCapture({
   mode = "photo",
   folder = "uploads",
   multiple = true,
+  maxFiles,
   minPhotos,
   disabled = false,
   onBusyChange,
@@ -1046,6 +1054,8 @@ export function MediaCapture({
   mode?: "photo" | "video" | "both" | "file";
   folder?: string;
   multiple?: boolean;
+  /** The field's cap: a pick beyond it uploads only what fits, before any byte moves (2026-12-18). */
+  maxFiles?: number;
   minPhotos?: number;
   disabled?: boolean;
   /** Allows the containing action to wait for selected uploads before saving. */
@@ -1062,6 +1072,8 @@ export function MediaCapture({
   const evidenceScope = useEvidenceScope();
   const evidenceFieldId = suppliedFieldId ?? (evidenceDestination ? destinationKey(evidenceDestination) : undefined);
   const [busy, setBusy] = React.useState(0);
+  const busyRef = React.useRef(0);
+  busyRef.current = busy;
   React.useEffect(() => { onBusyChange?.(busy > 0); }, [busy, onBusyChange]);
   // Counting up beats a spinner: on a slow connection a lump spinner is
   // indistinguishable from a hang, and cleaners kill the tab.
@@ -1224,10 +1236,30 @@ export function MediaCapture({
   const handleFiles = React.useCallback(
     async (files: FileList | null, source: CaptureSource) => {
       if (!files || files.length === 0) return;
-      const { failed } = await runUpload(Array.from(files), source);
+      let picked = Array.from(files);
+      let capNotice: string | null = null;
+      // Check the cap before uploading: extra files used to upload in full and
+      // then be refused by the server (2026-12-18).
+      if (maxFiles && maxFiles > 0) {
+        const room = Math.max(0, maxFiles - latestValue.current.length - busyRef.current);
+        if (picked.length > room) {
+          capNotice = room === 0
+            ? `This field holds ${maxFiles}. Remove one before adding more.`
+            : `This field holds ${maxFiles}. Uploading the first ${room} of the ${picked.length} you picked; the other ${picked.length - room} were not uploaded.`;
+          picked = picked.slice(0, room);
+        }
+      }
+      if (picked.length === 0) {
+        if (capNotice) setNotice(capNotice);
+        return;
+      }
+      // runUpload clears the notice before its first await, so set it after the call starts.
+      const pending = runUpload(picked, source);
+      if (capNotice) setNotice(capNotice);
+      const { failed } = await pending;
       reportOwnedFailures(failed, source);
     },
-    [runUpload, reportOwnedFailures]
+    [runUpload, reportOwnedFailures, maxFiles]
   );
 
 
@@ -1470,7 +1502,7 @@ export function MediaCapture({
               >
                 {m.kind === "image" ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={m.url} alt={m.name || "upload"} className="h-full w-full object-cover" />
+                  <img src={m.url} alt={m.name || "upload"} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                 ) : m.kind === "video" ? (
                   <>
                     <video

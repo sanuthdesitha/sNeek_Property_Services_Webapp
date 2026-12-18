@@ -1325,6 +1325,7 @@ function FieldControl({
         mode={mode as any}
         folder="forms"
         multiple={(field.maxFiles ?? 10) !== 1}
+        maxFiles={maxFiles && maxFiles > 0 ? maxFiles : undefined}
         // MediaCapture's own shortfall hint counts IMAGES, so only photo-capable
         // fields get it. A `file` field's minimum is enforced (and messaged) by
         // collectFormErrors, which counts documents too.
