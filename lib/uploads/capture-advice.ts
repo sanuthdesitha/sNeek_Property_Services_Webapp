@@ -1,3 +1,4 @@
+import { displaySize, readImageSize } from "./image-size";
 /** Device observations only: these warnings never certify evidence quality. */
 export function imageCaptureAdvice(width: number, height: number, pixels: ArrayLike<number>): string[] {
   const advice: string[] = [];
@@ -24,6 +25,12 @@ export async function deviceStorageAdvice(fileBytes: number): Promise<string[]> 
   } catch { return []; } finally { window.clearTimeout(timer); }
 }
 
+/**
+ * Quality hints for one photo. 2026-12-18: the size comes from the file header
+ * and the picture is decoded at 32 by 32 pixels only. It used to decode every
+ * photo at full resolution (48–190MB each) just to sample 32 by 32 pixels,
+ * which, with four photos at a time, is part of what crashed a 114-photo batch.
+ */
 export async function inspectImageCapture(file: File): Promise<string[]> {
   if (!file.type.startsWith("image/") && !/\.(jpe?g|png|gif|webp|heic|heif|avif)$/i.test(file.name)) return [];
   if (typeof createImageBitmap !== "function") return ["Image quality checks are unavailable in this browser. Open the preview to check orientation and detail."];
@@ -31,15 +38,27 @@ export async function inspectImageCapture(file: File): Promise<string[]> {
   let timer: number | undefined;
   let expired = false;
   try {
-    bitmap = await Promise.race([
-      createImageBitmap(file, { imageOrientation: "from-image" }).then(value => { if (expired) value.close(); return value; }),
+    // The header read and the small decode share one bounded wait.
+    const work = (async () => {
+      const header = await readImageSize(file);
+      const decoded = await createImageBitmap(file, { imageOrientation: "from-image", resizeWidth: 32, resizeHeight: 32, resizeQuality: "low" });
+      if (expired) decoded.close();
+      return { header, decoded };
+    })();
+    const { header, decoded } = await Promise.race([
+      work,
       new Promise<never>((_resolve, reject) => { timer = window.setTimeout(() => { expired = true; reject(new Error("Preview timed out")); }, 5000); }),
     ]);
+    bitmap = decoded;
     const canvas = document.createElement("canvas"); canvas.width = 32; canvas.height = 32;
     const context = canvas.getContext("2d", { willReadFrequently: true });
     if (!context) return ["Image quality checks are unavailable. Open the preview to check orientation and detail."];
     context.drawImage(bitmap, 0, 0, 32, 32);
-    return imageCaptureAdvice(bitmap.width, bitmap.height, context.getImageData(0, 0, 32, 32).data);
+    const pixels = context.getImageData(0, 0, 32, 32).data;
+    canvas.width = 0; canvas.height = 0;
+    // Without a readable header the resolution is unknown: say nothing about it rather than guess.
+    const shown = header ? displaySize(header) : { width: 4096, height: 4096 };
+    return imageCaptureAdvice(shown.width, shown.height, pixels);
   } catch { return ["This browser could not preview the original image. Keep the original and check it on a supported device before submitting."]; }
   finally { window.clearTimeout(timer); bitmap?.close(); }
 }
