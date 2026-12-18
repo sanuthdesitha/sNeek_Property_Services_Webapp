@@ -12,7 +12,8 @@ import { EActionDialog } from "@/components/v2/ui/action-dialog";
 import { EConfirmDialog } from "@/components/v2/ui/confirm-dialog";
 import { EField } from "@/components/v2/admin/estate-kit";
 import { EToneNotice, ETonePill } from "@/components/v2/ui/tone-band";
-import { CLIENT_LINK_DEFAULT_DAYS, CLIENT_LINK_SECTION_LABELS, CLIENT_LINK_SECTIONS, type ClientLinkSection } from "@/lib/onboarding/workspace/sections";
+import { CLIENT_LINK_DEFAULT_DAYS, CLIENT_LINK_SECTION_LABELS, type ClientLinkSection } from "@/lib/onboarding/workspace/sections";
+import { clientLinkSectionsFor } from "@/lib/onboarding/workspace/applicability";
 import type { ClientLinkView, OnboardingWorkspaceView } from "@/lib/onboarding/workspace/view-types";
 import { ONB_INPUT_CLASS, ONB_MUTED, PillToggle, formatDay, formatSavedAt, newLocalId } from "./onboarding-kit";
 
@@ -29,7 +30,15 @@ function deliveryWords(link: ClientLinkView): string {
 }
 
 export function ClientLinkDialog({ open, onClose, view, onChanged }: { open: boolean; onClose: () => void; view: OnboardingWorkspaceView; onChanged: () => Promise<void> }) {
-  const [sections, setSections] = React.useState<ClientLinkSection[]>(["access", "photos", "rules"]);
+  const offered = React.useMemo(() => clientLinkSectionsFor(view.values.scope.selectedJobTypes, {
+    laundryOn: view.values.laundry.hasLaundry === true,
+    stockRowCount: view.values.stock.rows.length,
+    roomCount: view.values.rooms.roomList.length,
+    photoCount: view.values.photos.roomPhotos.filter((photo) => photo.photo).length,
+    hasCalendarLink: Boolean(view.values.calendar.icalUrl),
+    hasSchedule: view.values.calendar.schedule.cadence !== null,
+  }), [view.values]);
+  const [sections, setSections] = React.useState<ClientLinkSection[]>(() => (["access", "photos", "rules"] as ClientLinkSection[]).filter((section) => offered.includes(section)));
   const [transport, setTransport] = React.useState<Transport | null>(view.clientContact.email ? "EMAIL" : view.clientContact.phone ? "SMS" : null);
   const [recipient, setRecipient] = React.useState(view.clientContact.email ?? view.clientContact.phone ?? "");
   const [days, setDays] = React.useState(CLIENT_LINK_DEFAULT_DAYS);
@@ -59,7 +68,7 @@ export function ClientLinkDialog({ open, onClose, view, onChanged }: { open: boo
       const response = await fetch(`/api/admin/onboarding/surveys/${view.id}/client-links`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sections, transport, recipient: recipient.trim(), days, idempotencyKey: keyRef.current }),
+        body: JSON.stringify({ sections: sections.filter((section) => offered.includes(section)), transport, recipient: recipient.trim(), days, idempotencyKey: keyRef.current }),
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -98,7 +107,7 @@ export function ClientLinkDialog({ open, onClose, view, onChanged }: { open: boo
         <div className="space-y-2">
           <p id="link-sections" className="text-[0.75rem] font-[550] tracking-[0.04em] text-[hsl(var(--e-text-secondary))]">Sections they can fill</p>
           <div role="group" aria-labelledby="link-sections" className="flex flex-wrap gap-2">
-            {CLIENT_LINK_SECTIONS.map((section) => (
+            {offered.map((section) => (
               <PillToggle key={section} pressed={sections.includes(section)} onClick={() => setSections((current) => (current.includes(section) ? current.filter((value) => value !== section) : [...current, section]))}>
                 {CLIENT_LINK_SECTION_LABELS[section]}
               </PillToggle>

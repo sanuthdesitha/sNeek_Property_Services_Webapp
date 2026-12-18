@@ -101,6 +101,29 @@ export type OnboardingLaundryExtras = {
   bagColor: string;
 };
 
+/** How a scheduled service repeats: not at all, every week, or every second week. */
+export type OnboardingScheduleCadence = "NONE" | "WEEKLY" | "FORTNIGHTLY";
+
+/**
+ * The repeat schedule for services that repeat on an office schedule (home
+ * cleans, lawns, commercial) instead of a booking calendar (2026-12-18).
+ * On activation a weekly or fortnightly schedule becomes a recurring job rule.
+ */
+export type OnboardingSchedule = {
+  /** null: not answered yet. */
+  cadence: OnboardingScheduleCadence | null;
+  /** 0 Sunday to 6 Saturday. */
+  daysOfWeek: number[];
+  /** YYYY-MM-DD, the first week the schedule runs. */
+  startDate: string | null;
+  /** HH:mm. */
+  startTime: string | null;
+  /** The job type that repeats; null means the first ticked type that repeats on a schedule. */
+  jobType: string | null;
+};
+
+export const EMPTY_SCHEDULE: OnboardingSchedule = { cadence: null, daysOfWeek: [], startDate: null, startTime: null, jobType: null };
+
 export type OnboardingWorkspaceData = {
   version: number;
   rooms: OnboardingRooms;
@@ -110,6 +133,7 @@ export type OnboardingWorkspaceData = {
    * required Access item for homes where nobody needs a lockbox or key.
    */
   letInOnSite: boolean;
+  schedule: OnboardingSchedule;
   stock: OnboardingStock;
   roomPhotos: OnboardingRoomPhoto[];
   rates: OnboardingRate[];
@@ -130,6 +154,7 @@ export function emptyWorkspace(): OnboardingWorkspaceData {
     rooms: { list: [], note: null, sofaBeds: null },
     access: [],
     letInOnSite: false,
+    schedule: { ...EMPTY_SCHEDULE, daysOfWeek: [] },
     stock: { startFrom: null, rows: [] },
     roomPhotos: [],
     rates: [],
@@ -245,6 +270,7 @@ export function readWorkspace(raw: unknown, legacyBedConfig?: string | null): On
     },
     access: Array.isArray(record.access) ? record.access.map(readAccess) : [],
     letInOnSite: record.letInOnSite === true,
+    schedule: readSchedule(record.schedule),
     stock: {
       startFrom: STARTING_LISTS.includes(stock.startFrom as StockStartingList) ? (stock.startFrom as StockStartingList) : null,
       rows: Array.isArray(stock.rows) ? stock.rows.map(readStockRow).filter((row): row is OnboardingStockRow => row !== null) : [],
@@ -257,6 +283,32 @@ export function readWorkspace(raw: unknown, legacyBedConfig?: string | null): On
     jobTimeSource: record.jobTimeSource === "ICAL" ? "ICAL" : "PROPERTY",
     skipped: Array.isArray(record.skipped) ? record.skipped.filter((key): key is string => typeof key === "string") : [],
   };
+}
+
+const CADENCES: readonly OnboardingScheduleCadence[] = ["NONE", "WEEKLY", "FORTNIGHTLY"];
+
+export function readSchedule(raw: unknown): OnboardingSchedule {
+  const record = asRecord(raw);
+  const days = Array.isArray(record.daysOfWeek)
+    ? Array.from(new Set(record.daysOfWeek.filter((day): day is number => Number.isInteger(day) && (day as number) >= 0 && (day as number) <= 6))).sort((a, b) => a - b)
+    : [];
+  return {
+    cadence: CADENCES.includes(record.cadence as OnboardingScheduleCadence) ? (record.cadence as OnboardingScheduleCadence) : null,
+    daysOfWeek: days,
+    startDate: typeof record.startDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(record.startDate) ? record.startDate : null,
+    startTime: typeof record.startTime === "string" && /^\d{2}:\d{2}$/.test(record.startTime) ? record.startTime : null,
+    jobType: typeof record.jobType === "string" && record.jobType.trim() ? record.jobType : null,
+  };
+}
+
+/** A schedule that activation can turn into a recurring job rule. */
+export function scheduleIsRepeating(schedule: OnboardingSchedule): boolean {
+  return (schedule.cadence === "WEEKLY" || schedule.cadence === "FORTNIGHTLY") && schedule.daysOfWeek.length > 0 && schedule.startDate !== null;
+}
+
+/** Answered: no repeat, or a complete weekly or fortnightly schedule. */
+export function scheduleAnswered(schedule: OnboardingSchedule): boolean {
+  return schedule.cadence === "NONE" || scheduleIsRepeating(schedule);
 }
 
 /** The office view of an access entry: whether a code exists, never its value. */

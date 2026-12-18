@@ -172,8 +172,19 @@ export const pricingPatchSchema = z
   .partial()
   .strict();
 
+const scheduleSchema = z
+  .object({
+    cadence: z.enum(["NONE", "WEEKLY", "FORTNIGHTLY"]).nullable(),
+    daysOfWeek: z.array(z.number().int().min(0).max(6)).max(7),
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    startTime: z.string().regex(/^\d{2}:\d{2}$/).nullable(),
+    jobType: z.string().max(64).nullable(),
+  })
+  .strict();
+
 export const calendarPatchSchema = z
   .object({
+    schedule: scheduleSchema,
     icalUrl: z.union([z.literal(""), z.string().trim().url().max(2000)]),
     icalProvider: z.enum(["ICAL_HOSPITABLE", "ICAL_OTHER"]),
     defaultCheckinTime: hhmm,
