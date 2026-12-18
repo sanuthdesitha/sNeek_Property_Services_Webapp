@@ -15,7 +15,9 @@ import { db } from "@/lib/db";
 import { approveSurvey, OnboardingValidationError, type ApproveResult } from "@/lib/onboarding/approval/workflow";
 import { computeReadiness } from "./readiness";
 import { editStateFromRow, loadSurveyRow, OnboardingWorkspaceError, readinessSnapshot } from "./service";
-import type { OnboardingAccessKind, OnboardingWorkspaceData } from "./types";
+import { scheduleIsRepeating, type OnboardingAccessKind, type OnboardingWorkspaceData } from "./types";
+import { upsertRecurringJobRule } from "@/lib/ops/recurring";
+import { serviceProfile } from "@/lib/services/profile";
 import { sectionValues } from "./values";
 
 export type ActivateInput = {
@@ -73,7 +75,7 @@ export async function applyWorkspaceToProperty(
   const warnings: string[] = [];
   const property = await tx.property.findUniqueOrThrow({
     where: { id: propertyId },
-    select: { notes: true, accessGuide: true, setupGuide: true, accessCode: true, alarmCode: true, keyLocation: true },
+    select: { name: true, notes: true, accessGuide: true, setupGuide: true, accessCode: true, alarmCode: true, keyLocation: true },
   });
   const data: Prisma.PropertyUpdateInput = {};
 
@@ -133,6 +135,8 @@ export async function applyWorkspaceToProperty(
 
   await tx.property.update({ where: { id: propertyId }, data });
 
+  warnings.push(...(await applySchedule(tx, propertyId, property.name, workspace, jobTypes)));
+
   for (const rate of workspace.rates) {
     if (!jobTypes.includes(rate.jobType) || typeof rate.clientRate !== "number" || rate.clientRate <= 0) continue;
     await tx.propertyClientRate.upsert({
@@ -142,6 +146,47 @@ export async function applyWorkspaceToProperty(
     });
   }
   return warnings;
+}
+
+/**
+ * A weekly or fortnightly repeat schedule becomes a recurring job rule in the
+ * same transaction (2026-12-18). The rule id is the property's, so a repeated
+ * activation never adds a second rule. An unfinished schedule is reported,
+ * never guessed.
+ */
+async function applySchedule(
+  tx: Prisma.TransactionClient,
+  propertyId: string,
+  propertyName: string,
+  workspace: OnboardingWorkspaceData,
+  jobTypes: readonly string[],
+): Promise<string[]> {
+  const schedule = workspace.schedule;
+  if (schedule.cadence === null || schedule.cadence === "NONE") return [];
+  if (!scheduleIsRepeating(schedule)) {
+    return ["The repeat schedule was not finished (it needs days and a start date), so no repeating jobs were set up. Add them from the property's recurring jobs."];
+  }
+  const scheduled = jobTypes.filter((jobType) => serviceProfile(jobType)?.repeats === "SCHEDULE");
+  const jobType = schedule.jobType && scheduled.includes(schedule.jobType) ? schedule.jobType : scheduled[0];
+  if (!jobType) {
+    return ["A repeat schedule was set, but no ticked job type repeats on a schedule, so no repeating jobs were set up."];
+  }
+  await upsertRecurringJobRule(
+    {
+      id: `onb-${propertyId}`,
+      name: `${propertyName} · ${serviceProfile(jobType)?.label ?? jobType}`.slice(0, 120),
+      isActive: true,
+      propertyId,
+      jobType: jobType as never,
+      daysOfWeek: schedule.daysOfWeek,
+      ...(schedule.cadence === "FORTNIGHTLY" ? { intervalWeeks: 2 as const } : {}),
+      startDate: schedule.startDate ?? undefined,
+      startTime: schedule.startTime ?? undefined,
+      assigneeIds: [],
+    },
+    tx,
+  );
+  return [];
 }
 
 export async function activateOnboarding(input: ActivateInput): Promise<ActivateResult> {

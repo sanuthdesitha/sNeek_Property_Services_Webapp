@@ -12,6 +12,7 @@
  */
 import type { AccessEntryView, OnboardingRate } from "./types";
 import { ONBOARDING_SECTIONS, type OnboardingSectionKey } from "./sections";
+import { sectionUse, serviceNeeds, type SectionAnswers } from "./applicability";
 
 export type ReadinessSnapshot = {
   clientLabel: string | null;
@@ -37,6 +38,10 @@ export type ReadinessSnapshot = {
   photoTotal: number;
   photoDone: number;
   hasCalendarLink: boolean;
+  /** The repeat schedule is answered: no repeat, or a complete weekly or fortnightly schedule. */
+  scheduleAnswered: boolean;
+  /** Any repeat-schedule answer exists, finished or not (keeps the step visible). */
+  scheduleStarted: boolean;
   houseRulesFilled: boolean;
   skipped: string[];
 };
@@ -106,6 +111,38 @@ function accessDetail(snapshot: ReadinessSnapshot): { done: boolean; detail: str
   return { done: true, detail: kinds.length ? kinds.join(", ") : `${usable} detail${usable === 1 ? "" : "s"} from the earlier wizard` };
 }
 
+export function snapshotAnswers(snapshot: ReadinessSnapshot): SectionAnswers {
+  return {
+    laundryOn: snapshot.laundryEnabled === true,
+    stockRowCount: snapshot.stockRowCount,
+    roomCount: snapshot.roomCount,
+    photoCount: snapshot.photoDone,
+    hasCalendarLink: snapshot.hasCalendarLink,
+    hasSchedule: snapshot.scheduleStarted,
+  };
+}
+
+/**
+ * Keeps only the recommended items the ticked job types use (2026-12-18):
+ * a step the types do not use is dropped, an add-on counts once it is on,
+ * reference photos count for short stays, and the calendar link and repeat
+ * schedule follow how the types repeat. Required items never change.
+ */
+function itemsForServices(items: ReadinessItem[], snapshot: ReadinessSnapshot): ReadinessItem[] {
+  const needs = serviceNeeds(snapshot.jobTypes);
+  if (!needs.known) return items.filter((entry) => entry.key !== "calendar:Repeat schedule");
+  const answers = snapshotAnswers(snapshot);
+  return items.filter((entry) => {
+    if (entry.required) return true;
+    const use = sectionUse(entry.section, snapshot.jobTypes, answers);
+    if (use === "unused" || use === "addon") return false;
+    if (entry.key === "photos:Photos per room") return needs.shortStay || answers.photoCount > 0;
+    if (entry.key === "calendar:Calendar link") return needs.calendar || snapshot.hasCalendarLink;
+    if (entry.key === "calendar:Repeat schedule") return needs.schedule;
+    return true;
+  });
+}
+
 export function computeReadiness(snapshot: ReadinessSnapshot): ReadinessSummary {
   const skipped = snapshot.skipped;
   const access = accessDetail(snapshot);
@@ -115,7 +152,7 @@ export function computeReadiness(snapshot: ReadinessSnapshot): ReadinessSummary 
   const basicsDone = Boolean(snapshot.propertyName?.trim() && snapshot.address?.trim() && snapshot.suburb?.trim());
   const basicsMissing = [!snapshot.propertyName?.trim() && "name", !snapshot.address?.trim() && "address", !snapshot.suburb?.trim() && "suburb"].filter(Boolean).join(", ");
 
-  const items: ReadinessItem[] = [
+  const allItems: ReadinessItem[] = [
     item("client", true, "Client", Boolean(snapshot.clientLabel), snapshot.clientLabel ?? "No client linked", skipped),
     item("basics", true, "Name and address", basicsDone, basicsDone ? (snapshot.hasPin ? "Pin set" : "No pin yet; the address is looked up on activation") : `Missing ${basicsMissing}`, skipped),
     item("scope", true, "Job types", snapshot.jobTypes.length > 0, snapshot.jobTypes.length ? snapshot.jobTypes.map(jobTypeLabel).join(", ") : "No job type ticked", skipped),
@@ -135,9 +172,11 @@ export function computeReadiness(snapshot: ReadinessSnapshot): ReadinessSummary 
     item("photos", false, "Photos per room", snapshot.photoTotal > 0 && snapshot.photoDone === snapshot.photoTotal, snapshot.photoTotal ? `${snapshot.photoDone} of ${snapshot.photoTotal} rooms` : "No reference photos", skipped),
     item("pricing", false, "Rates for every job type", allRated, allRated ? "Every ticked type has a rate" : "Some ticked types have no rate", skipped),
     item("calendar", false, "Calendar link", snapshot.hasCalendarLink, snapshot.hasCalendarLink ? "Linked" : "No calendar link", skipped),
+    item("calendar", false, "Repeat schedule", snapshot.scheduleAnswered, snapshot.scheduleAnswered ? "Set" : "Not set: how often the clean repeats", skipped),
     item("rules", false, "House rules and hazards", snapshot.houseRulesFilled, snapshot.houseRulesFilled ? "Filled" : "Not filled", skipped),
   ];
 
+  const items = itemsForServices(allItems, snapshot);
   const required = items.filter((entry) => entry.required);
   const recommended = items.filter((entry) => !entry.required);
   const requiredDone = required.filter((entry) => entry.state === "done").length;

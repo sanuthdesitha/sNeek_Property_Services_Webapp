@@ -34,6 +34,8 @@ function snapshot(overrides: Partial<ReadinessSnapshot> = {}): ReadinessSnapshot
     photoTotal: 8,
     photoDone: 5,
     hasCalendarLink: true,
+    scheduleAnswered: false,
+    scheduleStarted: false,
     houseRulesFilled: false,
     skipped: [],
     ...overrides,
@@ -111,7 +113,9 @@ describe("readiness", () => {
 
   it("weights required twice as much as recommended, and skipped recommended steps count as resolved", () => {
     const base = computeReadiness(snapshot({ rates: [] }));
-    expect(base.percent).toBe(Math.round(((4 * 2 + base.recommendedDone) / 18) * 100));
+    // Airbnb and deep clean ticked: 8 recommended items plus the repeat schedule (2026-12-18).
+    expect(base.recommendedTotal).toBe(9);
+    expect(base.percent).toBe(Math.round(((4 * 2 + base.recommendedDone) / 19) * 100));
     const skipped = computeReadiness(snapshot({ skipped: ["stock", "rules"] }));
     expect(skipped.items.find((item) => item.section === "stock")?.state).toBe("skipped");
     expect(skipped.recommendedDone).toBeGreaterThan(computeReadiness(snapshot()).recommendedDone);
@@ -230,5 +234,29 @@ describe("rooms migration and stock lists", () => {
     expect(one.map((row) => row.sku)).toEqual(three.map((row) => row.sku));
     expect(three.find((row) => row.sku === "DEF-TP")!.parLevel).toBeGreaterThan(one.find((row) => row.sku === "DEF-TP")!.parLevel!);
     expect(one.every((row) => typeof row.parLevel === "number" && typeof row.reorderAt === "number" && row.reorderAt <= row.parLevel!)).toBe(true);
+  });
+});
+
+describe("readiness follows the ticked job types (2026-12-18)", () => {
+  const titles = (overrides: Partial<ReadinessSnapshot>) => computeReadiness(snapshot(overrides)).items.map((item) => `${item.section}:${item.label}`);
+
+  it("a home clean asks for a repeat schedule, not a calendar link, laundry or stock", () => {
+    const items = titles({ jobTypes: ["GENERAL_CLEAN"], rates: [{ jobType: "GENERAL_CLEAN", clientRate: 140, billingUnit: "PER_JOB", cleanerPayMode: "PER_CLEAN", cleanerPay: 50 }], hasCalendarLink: false, laundryEnabled: false, photoTotal: 0, photoDone: 0 });
+    expect(items).toContain("calendar:Repeat schedule");
+    expect(items).not.toContain("calendar:Calendar link");
+    expect(items.some((title) => title.startsWith("laundry:") || title.startsWith("stock:"))).toBe(false);
+    expect(items).not.toContain("photos:Photos per room");
+  });
+
+  it("an Airbnb turnover keeps its calendar link and photos, with no schedule item", () => {
+    const items = titles({ jobTypes: ["AIRBNB_TURNOVER"] });
+    expect(items).toContain("calendar:Calendar link");
+    expect(items).toContain("photos:Photos per room");
+    expect(items).not.toContain("calendar:Repeat schedule");
+  });
+
+  it("a home clean with laundry switched on counts laundry again", () => {
+    const items = titles({ jobTypes: ["GENERAL_CLEAN"], laundryEnabled: true });
+    expect(items.some((title) => title.startsWith("laundry:"))).toBe(true);
   });
 });

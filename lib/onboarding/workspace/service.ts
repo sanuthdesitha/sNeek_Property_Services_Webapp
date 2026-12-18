@@ -24,7 +24,7 @@ import {
   type ClientLinkSection,
   type OnboardingSectionKey,
 } from "./sections";
-import { readWorkspace, type OnboardingAnswerSource } from "./types";
+import { readWorkspace, scheduleAnswered, type OnboardingAnswerSource } from "./types";
 import {
   applySectionPatch,
   sectionValues,
@@ -167,6 +167,8 @@ export function readinessSnapshot(row: SurveyRow, state: SurveyEditState): Readi
     photoTotal,
     photoDone: state.workspace.roomPhotos.filter((photo) => photo.photo).length,
     hasCalendarLink: Boolean(state.icalUrl),
+    scheduleAnswered: scheduleAnswered(state.workspace.schedule),
+    scheduleStarted: state.workspace.schedule.cadence !== null,
     houseRulesFilled: Boolean(state.workspace.houseRules.hazards.trim() || state.workspace.houseRules.buildingRules.trim()),
     skipped: state.workspace.skipped,
   };
