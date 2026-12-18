@@ -144,6 +144,7 @@ export function FormRenderer({
   onExtrasChanged,
   requiredChecklistTicksBlockSubmit = false,
   canUseNoPhoto = false,
+  canUseSelectAll = false,
   stockUpdateMode,
   propertyId,
   laundryReady,
@@ -166,6 +167,13 @@ export function FormRenderer({
   sectionTop?: (sectionId: string) => React.ReactNode;
   /** Hide the Extras region (while the arrival video lock is on). */
   hideExtras?: boolean;
+  /**
+   * The office allowed this cleaner a Select all button on checklist sections
+   * (Settings › Accountability › Select all on checklists; `canUseSelectAll`
+   * from GET /api/jobs/[id]/form). Off by default, so previews and other
+   * cleaners tick each item.
+   */
+  canUseSelectAll?: boolean;
   /**
    * The job property's stock list from GET /api/jobs/[id]/form (`stockTable`)
    * for "Stock used" questions. Omitted (builder preview) → example rows and
@@ -412,6 +420,7 @@ export function FormRenderer({
             defaultOpen={shownSections === null && collapsibleSections ? section.id === firstIncompleteSectionId : true}
             progress={sectionProgress?.(section.id)}
             top={sectionTop?.(String(section.id))}
+            canUseSelectAll={canUseSelectAll}
           />
         ))}
 
@@ -628,6 +637,7 @@ function SectionBlock({
   defaultOpen = true,
   progress,
   top,
+  canUseSelectAll = false,
 }: {
   section: FormSection;
   answers: AnswerMap;
@@ -644,6 +654,8 @@ function SectionBlock({
   progress?: { done: number; total: number };
   /** Drawn first inside the open section (room reminders). */
   top?: React.ReactNode;
+  /** Show Select all on a section with several checkboxes (office-granted). */
+  canUseSelectAll?: boolean;
 }) {
   const [open, setOpen] = React.useState(defaultOpen);
   const laundryReady = React.useContext(LaundryVisibilityContext);
@@ -770,7 +782,7 @@ function SectionBlock({
             </EButton>
           ) : null}
 
-          {checkboxFields.length > 1 ? (
+          {canUseSelectAll && checkboxFields.length > 1 ? (
             <div className="flex justify-end">
               <EButton
                 type="button"
