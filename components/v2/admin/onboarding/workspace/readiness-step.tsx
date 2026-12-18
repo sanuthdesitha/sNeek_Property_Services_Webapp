@@ -12,6 +12,7 @@ import { EConfirmDialog } from "@/components/v2/ui/confirm-dialog";
 import { EToneCard, EToneNotice } from "@/components/v2/ui/tone-band";
 import { REASON_CHOICES } from "@/lib/confirmations/reasons";
 import { jobTypeLabel } from "@/lib/onboarding/workspace/readiness";
+import { scheduleIsRepeating, type OnboardingSchedule } from "@/lib/onboarding/workspace/types";
 import type { OnboardingWorkspaceView } from "@/lib/onboarding/workspace/view-types";
 import { sectionDef, type OnboardingSectionKey } from "@/lib/onboarding/workspace/sections";
 import { ChecklistMark, ONB_MUTED, formatClock } from "./onboarding-kit";
@@ -20,6 +21,17 @@ type ActivateAnswer = { propertyId?: string; jobIds: string[]; warnings: string[
 
 function errorText(body: unknown, fallback: string): string {
   return body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string" ? (body as { error: string }).error : fallback;
+}
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** One line for the activation summary; an unfinished schedule says what is missing. */
+export function scheduleSummary(schedule: OnboardingSchedule): string {
+  if (schedule.cadence === "NONE") return "No repeat: jobs are booked one at a time";
+  if (!scheduleIsRepeating(schedule)) return "Not finished: needs days and a start date, so no repeating jobs will be set up";
+  const days = [1, 2, 3, 4, 5, 6, 0].filter((day) => schedule.daysOfWeek.includes(day)).map((day) => WEEKDAYS[day]).join(", ");
+  const every = schedule.cadence === "FORTNIGHTLY" ? "Every second week" : "Every week";
+  return `${every} on ${days} from ${schedule.startDate}${schedule.startTime ? ` at ${schedule.startTime}` : ""}; a recurring job rule creates the jobs`;
 }
 
 function accessGuideDetail(accessCount: number, letInOnSite: boolean): string {
@@ -43,7 +55,10 @@ type ReadinessStepProps = {
 export function ReadinessStep({ view, hasUnsaved, onActivated, onRejected, onBusyChange, onOpenStep }: ReadinessStepProps) {
   const readiness = view.readiness;
   const hasCalendar = Boolean(view.values.calendar.icalUrl);
-  const [createJobs, setCreateJobs] = React.useState(!hasCalendar);
+  const schedule = view.values.calendar.schedule;
+  const repeating = scheduleIsRepeating(schedule);
+  // A calendar link or a repeat schedule creates the jobs, so the first draft jobs are off by default.
+  const [createJobs, setCreateJobs] = React.useState(!hasCalendar && !repeating);
   const [confirm, setConfirm] = React.useState<"activate" | "reject" | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -56,7 +71,8 @@ export function ReadinessStep({ view, hasUnsaved, onActivated, onRejected, onBus
   const accessCount = values.access.entries.length + view.legacyAccess.length;
   const creates: Array<{ title: string; detail: string }> = [
     { title: "Property", detail: `${values.basics.propertyName || "Unnamed"}, under ${view.clientName ?? "no client yet"}` },
-    { title: "Calendar link", detail: hasCalendar ? "Saved switched off; turn it on from the property's calendar settings to start turnovers" : "None" },
+    ...(hasCalendar || !repeating ? [{ title: "Calendar link", detail: hasCalendar ? "Saved switched off; turn it on from the property's calendar settings to start turnovers" : "None" }] : []),
+    ...(schedule.cadence !== null ? [{ title: "Repeat schedule", detail: scheduleSummary(schedule) }] : []),
     { title: "Cleaner forms", detail: values.scope.selectedJobTypes.length ? `Property form for each ticked type (${values.scope.selectedJobTypes.map(jobTypeLabel).join(", ")}), checklist profile` : "None: no job type ticked" },
     { title: "Access guide", detail: accessGuideDetail(accessCount, values.access.letInOnSite) },
     { title: "Laundry", detail: values.laundry.hasLaundry ? `${view.laundryPartnerName ?? "No partner"}, ${values.laundry.linenBufferSets ?? "no"} spare sets${values.laundry.bagColor || values.laundry.bagLabel ? `, ${[values.laundry.bagColor, values.laundry.bagLabel].filter(Boolean).join(" · ")} bag` : ""}` : values.laundry.hasLaundry === false ? "No laundry service" : "Off (not answered)" },
@@ -178,7 +194,7 @@ export function ReadinessStep({ view, hasUnsaved, onActivated, onRejected, onBus
 
       <label className="flex min-h-11 items-center gap-2 text-[0.875rem]">
         <input type="checkbox" checked={createJobs} disabled={busy} onChange={(event) => setCreateJobs(event.target.checked)} />
-        <span>Also create first draft jobs <span className={ONB_MUTED}>· {hasCalendar ? "off by default because the calendar will create turnovers" : "on by default: no calendar is linked"}</span></span>
+        <span>Also create first draft jobs <span className={ONB_MUTED}>· {hasCalendar ? "off by default because the calendar will create turnovers" : repeating ? "off by default because the repeat schedule will create the jobs" : "on by default: no calendar or repeat schedule"}</span></span>
       </label>
       {hasUnsaved ? <EToneNotice tone="attention" role="status">A change is still saving. Activate when the header says Saved.</EToneNotice> : null}
       {error && !confirm ? <EToneNotice tone="problem" role="alert">{error}</EToneNotice> : null}

@@ -17,6 +17,12 @@ export interface RecurringJobRule {
   propertyId: string;
   jobType: JobType;
   daysOfWeek: number[]; // 0-6 (Sun-Sat)
+  /**
+   * 2 = every second week, counted from the week of startDate (2026-12-18,
+   * fortnightly home cleans). Absent = every week, as every older rule.
+   * Only kept with a startDate, which anchors the fortnight.
+   */
+  intervalWeeks?: 2;
   startDate?: string; // YYYY-MM-DD
   endDate?: string; // YYYY-MM-DD
   startTime?: string;
@@ -61,6 +67,7 @@ function sanitizeRule(input: unknown): RecurringJobRule | null {
     : [];
 
   const isDate = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const fortnightly = Number(row.intervalWeeks) === 2 && isDate(row.startDate);
   const isTime = (value: unknown) => typeof value === "string" && /^\d{2}:\d{2}$/.test(value);
   const estimated = Number(row.estimatedHours);
 
@@ -71,6 +78,7 @@ function sanitizeRule(input: unknown): RecurringJobRule | null {
     propertyId,
     jobType,
     daysOfWeek,
+    ...(fortnightly ? { intervalWeeks: 2 as const } : {}),
     startDate: isDate(row.startDate) ? (row.startDate as string) : undefined,
     endDate: isDate(row.endDate) ? (row.endDate as string) : undefined,
     startTime: isTime(row.startTime) ? (row.startTime as string) : undefined,
@@ -104,20 +112,33 @@ function dayOfWeekUtc(date: Date) {
   return date.getUTCDay();
 }
 
+/** Whole weeks (Sunday to Saturday) from the week holding `from` to the week holding `to`. */
+function weeksBetween(fromKey: string, toKey: string): number {
+  const from = toUtcDateOnly(fromKey);
+  const to = toUtcDateOnly(toKey);
+  const fromSunday = addDays(from, -dayOfWeekUtc(from));
+  const toSunday = addDays(to, -dayOfWeekUtc(to));
+  return Math.round((toSunday.getTime() - fromSunday.getTime()) / (7 * 24 * 60 * 60 * 1000));
+}
+
 function matchesRuleDate(rule: RecurringJobRule, key: string) {
   if (rule.startDate && key < rule.startDate) return false;
   if (rule.endDate && key > rule.endDate) return false;
+  if (rule.intervalWeeks === 2 && rule.startDate && weeksBetween(rule.startDate, key) % 2 !== 0) return false;
   return true;
 }
 
-export async function getRecurringJobRules() {
-  const row = await db.appSetting.findUnique({ where: { key: RECURRING_RULES_KEY } });
+/** The settings store, or the transaction an activation runs in. */
+type RulesStore = Pick<typeof db, "appSetting">;
+
+export async function getRecurringJobRules(store: RulesStore = db) {
+  const row = await store.appSetting.findUnique({ where: { key: RECURRING_RULES_KEY } });
   return sanitizeRules(row?.value);
 }
 
-export async function saveRecurringJobRules(rules: RecurringJobRule[]) {
+export async function saveRecurringJobRules(rules: RecurringJobRule[], store: RulesStore = db) {
   const cleaned = sanitizeRules(rules);
-  await db.appSetting.upsert({
+  await store.appSetting.upsert({
     where: { key: RECURRING_RULES_KEY },
     create: { key: RECURRING_RULES_KEY, value: cleaned as any },
     update: { value: cleaned as any },
@@ -125,8 +146,8 @@ export async function saveRecurringJobRules(rules: RecurringJobRule[]) {
   return cleaned;
 }
 
-export async function upsertRecurringJobRule(rule: RecurringJobRule) {
-  const rules = await getRecurringJobRules();
+export async function upsertRecurringJobRule(rule: RecurringJobRule, store: RulesStore = db) {
+  const rules = await getRecurringJobRules(store);
   const next = sanitizeRule(rule);
   if (!next) throw new Error("Invalid recurring rule.");
   const index = rules.findIndex((item) => item.id === next.id);
@@ -135,7 +156,7 @@ export async function upsertRecurringJobRule(rule: RecurringJobRule) {
   } else {
     rules.push(next);
   }
-  return saveRecurringJobRules(rules);
+  return saveRecurringJobRules(rules, store);
 }
 
 export async function deleteRecurringJobRule(id: string) {

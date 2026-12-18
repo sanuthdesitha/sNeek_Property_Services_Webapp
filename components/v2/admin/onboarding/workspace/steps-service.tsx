@@ -9,7 +9,9 @@ import { EToneNotice, ETonePill } from "@/components/v2/ui/tone-band";
 import { PropertyChecklistProfile } from "@/components/v2/admin/properties/property-checklist-profile";
 import { ONBOARDING_JOB_TYPES } from "@/lib/onboarding/workspace/sections";
 import { jobTypeLabel, mainJobType } from "@/lib/onboarding/workspace/readiness";
-import type { OnboardingRate, OnboardingRoomPhoto } from "@/lib/onboarding/workspace/types";
+import type { OnboardingRate, OnboardingRoomPhoto, OnboardingSchedule, OnboardingScheduleCadence } from "@/lib/onboarding/workspace/types";
+import { serviceNeeds } from "@/lib/onboarding/workspace/applicability";
+import { serviceLabel } from "@/lib/services/profile";
 import type { CalendarValues, PhotosValues, PricingValues, RulesValues, ScopeValues, SpecialRequestValue } from "@/lib/onboarding/workspace/values";
 import { useSectionDraft } from "./use-onboarding-workspace";
 import { AutoTextField, ONB_INPUT_CLASS, onbInput, ONB_MUTED, PillToggle, newLocalId, numberText, parseNumberInput } from "./onboarding-kit";
@@ -237,15 +239,80 @@ export function PricingStep({ view, values, send }: StepProps<PricingValues>) {
         {estimate.state === "ok"
           ? `Estimate from ${view.values.rooms.bedrooms} bed, ${view.values.rooms.bathrooms} bath, ${estimate.value.estimatedHours.toFixed(1)} h: $${estimate.value.estimatedPrice.toFixed(2)}. It is only a suggestion; nothing is filled in for you.`
           : estimate.state === "failed" ? "The estimate could not be worked out." : "Working out an estimate…"}{" "}
-        Without a rate the turnover can still be cleaned, but the invoice generator refuses this client until one is set. Activation needs a rate for the main job type.
+        Without a rate the job can still be cleaned, but the invoice generator refuses this client until one is set. Activation needs a rate for the main job type.
       </EToneNotice>
       <p className={ONB_MUTED}>Per-clean cleaner pay for the main job type is saved on the property. Hourly pay is not stored on the property; the cleaner&apos;s own rate applies.</p>
     </div>
   );
 }
 
-export function CalendarStep({ values, send }: StepProps<CalendarValues>) {
+const SCHEDULE_DAYS: Array<[number, string]> = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [0, "Sun"]];
+
+/**
+ * How a home clean, lawn or commercial job repeats (2026-12-18): no repeat,
+ * weekly or fortnightly, on chosen days from a start date. Activation turns it
+ * into a recurring job rule; these services never use a calendar link.
+ */
+function ScheduleFields({ schedule, jobTypes, onChange }: { schedule: OnboardingSchedule; jobTypes: string[]; onChange: (next: OnboardingSchedule) => void }) {
+  const repeating = schedule.cadence === "WEEKLY" || schedule.cadence === "FORTNIGHTLY";
+  const missing = repeating ? [schedule.daysOfWeek.length === 0 && "days", !schedule.startDate && "a start date"].filter(Boolean).join(" and ") : "";
+  const toggleDay = (day: number) => {
+    const days = schedule.daysOfWeek.includes(day) ? schedule.daysOfWeek.filter((value) => value !== day) : [...schedule.daysOfWeek, day].sort((a, b) => a - b);
+    onChange({ ...schedule, daysOfWeek: days });
+  };
+  return (
+    <section aria-labelledby="repeat-schedule" className="space-y-3 rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] p-3">
+      <h3 id="repeat-schedule" className="text-[0.875rem] font-[600]">Repeat schedule</h3>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <EField label="How often">
+          <select className={ONB_INPUT_CLASS} value={schedule.cadence ?? ""} onChange={(event) => onChange({ ...schedule, cadence: (event.target.value || null) as OnboardingScheduleCadence | null })}>
+            <option value="">Not answered</option>
+            <option value="NONE">No repeat (book each clean)</option>
+            <option value="WEEKLY">Every week</option>
+            <option value="FORTNIGHTLY">Every second week</option>
+          </select>
+        </EField>
+        {repeating && jobTypes.length > 1 ? (
+          <EField label="Job that repeats">
+            <select className={ONB_INPUT_CLASS} value={schedule.jobType ?? jobTypes[0]} onChange={(event) => onChange({ ...schedule, jobType: event.target.value })}>
+              {jobTypes.map((jobType) => <option key={jobType} value={jobType}>{serviceLabel(jobType)}</option>)}
+            </select>
+          </EField>
+        ) : null}
+      </div>
+      {repeating ? (
+        <>
+          <fieldset>
+            <legend className="mb-1.5 text-[0.8125rem] font-[550]">Days</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {SCHEDULE_DAYS.map(([day, label]) => (
+                <button key={day} type="button" aria-pressed={schedule.daysOfWeek.includes(day)} onClick={() => toggleDay(day)} className={`min-h-11 min-w-11 rounded-[var(--e-radius-pill)] border px-3 text-[0.8125rem] font-[550] ${schedule.daysOfWeek.includes(day) ? "border-[hsl(var(--e-primary))] bg-[hsl(var(--e-primary-soft))] text-[hsl(var(--e-primary))]" : "border-[hsl(var(--e-border-strong))]"}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <EField label="First week starts">
+              <input className={ONB_INPUT_CLASS} type="date" value={schedule.startDate ?? ""} onChange={(event) => onChange({ ...schedule, startDate: event.target.value || null })} />
+            </EField>
+            <EField label="Start time (optional)">
+              <input className={ONB_INPUT_CLASS} type="time" value={schedule.startTime ?? ""} onChange={(event) => onChange({ ...schedule, startTime: event.target.value || null })} />
+            </EField>
+          </div>
+          {missing ? <p className={ONB_MUTED}>Still needed: {missing}. Without them no repeating jobs are set up.</p> : <p className={ONB_MUTED}>On activation a recurring job rule creates these jobs ahead of time. Change or pause it later from the property&apos;s recurring jobs.</p>}
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+export function CalendarStep({ view, values, send }: StepProps<CalendarValues>) {
   const { draft, set, commit, setAndCommit } = useSectionDraft<CalendarValues>(values, send);
+  const jobTypes = view.values.scope.selectedJobTypes;
+  const needs = serviceNeeds(jobTypes);
+  const showCalendar = !needs.known || needs.calendar || Boolean(draft.icalUrl);
+  const showSchedule = needs.schedule || draft.schedule.cadence !== null;
   const [check, setCheck] = React.useState<{ state: "idle" | "checking" } | { state: "ok"; count: number } | { state: "failed"; message: string }>({ state: "idle" });
   const urlValid = !draft.icalUrl || /^https?:\/\//i.test(draft.icalUrl.trim());
   const runCheck = async () => {
@@ -261,6 +328,9 @@ export function CalendarStep({ values, send }: StepProps<CalendarValues>) {
   };
   return (
     <div className="space-y-4">
+      {showSchedule ? <ScheduleFields schedule={draft.schedule} jobTypes={needs.scheduleJobTypes.length ? needs.scheduleJobTypes : jobTypes} onChange={(next) => setAndCommit("schedule", next)} /> : null}
+      {showCalendar ? (
+      <>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[12rem_1fr_auto] sm:items-end">
         <EField label="Channel">
           <select className={ONB_INPUT_CLASS} value={draft.icalProvider} onChange={(event) => setAndCommit("icalProvider", event.target.value)}>
@@ -285,6 +355,8 @@ export function CalendarStep({ values, send }: StepProps<CalendarValues>) {
         <AutoTextField label="Check-in" type="time" value={draft.defaultCheckinTime} onChange={(v) => set("defaultCheckinTime", v)} onCommit={() => commit("defaultCheckinTime")} />
       </div>
       <p className={ONB_MUTED}>One calendar per property today. Stayz and direct bookings need a combined feed from the channel manager; adding a second link is not offered. Empty times use 10:00 checkout and 14:00 check-in.</p>
+      </>
+      ) : null}
     </div>
   );
 }

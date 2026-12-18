@@ -13,8 +13,8 @@
  * - Maintenance reports: included for short stays, an add-on for homes and
  *   commercial sites.
  *
- * Phase 1 only replaces existing lists (same members). The `repeats`,
- * `laundry` and `maintenance` answers are read from phase 2 on.
+ * Stock lists: included for short stays, an add-on for commercial sites.
+ * Phase 2 (onboarding) reads `group`, `repeats`, `laundry` and `stock`.
  */
 
 export const SERVICE_JOB_TYPES = [
@@ -60,6 +60,8 @@ export type ServiceProfile = {
   clientBookable: boolean;
   repeats: ServiceRepeats;
   laundry: ServiceOption;
+  /** A stock list of consumables the team restocks. */
+  stock: ServiceOption;
   maintenance: ServiceOption;
 };
 
@@ -77,23 +79,23 @@ export const SERVICE_GROUP_LABELS: Record<ServiceGroup, string> = {
 type ProfileRow = Omit<ServiceProfile, "jobType">;
 
 const PROFILES: Record<ServiceJobType, ProfileRow> = {
-  AIRBNB_TURNOVER: { label: "Airbnb turnover", group: "SHORT_STAY", quoteSizing: "ROOMS", clientBookable: true, repeats: "CALENDAR", laundry: "INCLUDED", maintenance: "INCLUDED" },
-  GENERAL_CLEAN: { label: "General clean", group: "HOME", quoteSizing: "ROOMS", clientBookable: true, repeats: "SCHEDULE", laundry: "ADDON", maintenance: "ADDON" },
-  DEEP_CLEAN: { label: "Deep clean", group: "HOME", quoteSizing: "ROOMS", clientBookable: true, repeats: "SCHEDULE", laundry: "ADDON", maintenance: "ADDON" },
-  SPRING_CLEANING: { label: "Spring clean", group: "HOME", quoteSizing: "ROOMS", clientBookable: true, repeats: "SCHEDULE", laundry: "ADDON", maintenance: "ADDON" },
-  END_OF_LEASE: { label: "End of lease", group: "MOVE", quoteSizing: "ROOMS", clientBookable: true, repeats: "ONE_OFF", laundry: "NONE", maintenance: "NONE" },
-  MOVE_IN_CLEAN: { label: "Move-in clean", group: "MOVE", quoteSizing: "ROOMS", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", maintenance: "NONE" },
-  CARPET_STEAM_CLEAN: { label: "Carpet steam clean", group: "SPECIALIST", quoteSizing: "UNITS", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", maintenance: "NONE" },
-  UPHOLSTERY_CLEANING: { label: "Upholstery cleaning", group: "SPECIALIST", quoteSizing: "UNITS", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", maintenance: "NONE" },
-  WINDOW_CLEAN: { label: "Window clean", group: "SPECIALIST", quoteSizing: "UNITS", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", maintenance: "NONE" },
-  TILE_GROUT_CLEANING: { label: "Tile and grout cleaning", group: "SPECIALIST", quoteSizing: "AREA", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", maintenance: "NONE" },
-  MOLD_TREATMENT: { label: "Mould treatment", group: "SPECIALIST", quoteSizing: "AREA", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", maintenance: "NONE" },
-  PRESSURE_WASH: { label: "Pressure wash", group: "OUTDOOR", quoteSizing: "AREA", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", maintenance: "NONE" },
-  GUTTER_CLEANING: { label: "Gutter cleaning", group: "OUTDOOR", quoteSizing: "AREA", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", maintenance: "NONE" },
-  LAWN_MOWING: { label: "Lawn mowing", group: "OUTDOOR", quoteSizing: "AREA", clientBookable: false, repeats: "SCHEDULE", laundry: "NONE", maintenance: "NONE" },
-  POST_CONSTRUCTION: { label: "Post-construction clean", group: "CONSTRUCTION", quoteSizing: "AREA", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", maintenance: "NONE" },
-  COMMERCIAL_RECURRING: { label: "Commercial recurring", group: "COMMERCIAL", quoteSizing: "AREA", clientBookable: false, repeats: "SCHEDULE", laundry: "NONE", maintenance: "ADDON" },
-  SPECIAL_CLEAN: { label: "Special clean", group: "SPECIAL", quoteSizing: "ROOMS", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", maintenance: "NONE" },
+  AIRBNB_TURNOVER: { label: "Airbnb turnover", group: "SHORT_STAY", quoteSizing: "ROOMS", clientBookable: true, repeats: "CALENDAR", laundry: "INCLUDED", stock: "INCLUDED", maintenance: "INCLUDED" },
+  GENERAL_CLEAN: { label: "General clean", group: "HOME", quoteSizing: "ROOMS", clientBookable: true, repeats: "SCHEDULE", laundry: "ADDON", stock: "NONE", maintenance: "ADDON" },
+  DEEP_CLEAN: { label: "Deep clean", group: "HOME", quoteSizing: "ROOMS", clientBookable: true, repeats: "SCHEDULE", laundry: "ADDON", stock: "NONE", maintenance: "ADDON" },
+  SPRING_CLEANING: { label: "Spring clean", group: "HOME", quoteSizing: "ROOMS", clientBookable: true, repeats: "SCHEDULE", laundry: "ADDON", stock: "NONE", maintenance: "ADDON" },
+  END_OF_LEASE: { label: "End of lease", group: "MOVE", quoteSizing: "ROOMS", clientBookable: true, repeats: "ONE_OFF", laundry: "NONE", stock: "NONE", maintenance: "NONE" },
+  MOVE_IN_CLEAN: { label: "Move-in clean", group: "MOVE", quoteSizing: "ROOMS", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", stock: "NONE", maintenance: "NONE" },
+  CARPET_STEAM_CLEAN: { label: "Carpet steam clean", group: "SPECIALIST", quoteSizing: "UNITS", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", stock: "NONE", maintenance: "NONE" },
+  UPHOLSTERY_CLEANING: { label: "Upholstery cleaning", group: "SPECIALIST", quoteSizing: "UNITS", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", stock: "NONE", maintenance: "NONE" },
+  WINDOW_CLEAN: { label: "Window clean", group: "SPECIALIST", quoteSizing: "UNITS", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", stock: "NONE", maintenance: "NONE" },
+  TILE_GROUT_CLEANING: { label: "Tile and grout cleaning", group: "SPECIALIST", quoteSizing: "AREA", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", stock: "NONE", maintenance: "NONE" },
+  MOLD_TREATMENT: { label: "Mould treatment", group: "SPECIALIST", quoteSizing: "AREA", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", stock: "NONE", maintenance: "NONE" },
+  PRESSURE_WASH: { label: "Pressure wash", group: "OUTDOOR", quoteSizing: "AREA", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", stock: "NONE", maintenance: "NONE" },
+  GUTTER_CLEANING: { label: "Gutter cleaning", group: "OUTDOOR", quoteSizing: "AREA", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", stock: "NONE", maintenance: "NONE" },
+  LAWN_MOWING: { label: "Lawn mowing", group: "OUTDOOR", quoteSizing: "AREA", clientBookable: false, repeats: "SCHEDULE", laundry: "NONE", stock: "NONE", maintenance: "NONE" },
+  POST_CONSTRUCTION: { label: "Post-construction clean", group: "CONSTRUCTION", quoteSizing: "AREA", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", stock: "NONE", maintenance: "NONE" },
+  COMMERCIAL_RECURRING: { label: "Commercial recurring", group: "COMMERCIAL", quoteSizing: "AREA", clientBookable: false, repeats: "SCHEDULE", laundry: "NONE", stock: "ADDON", maintenance: "ADDON" },
+  SPECIAL_CLEAN: { label: "Special clean", group: "SPECIAL", quoteSizing: "ROOMS", clientBookable: false, repeats: "ONE_OFF", laundry: "NONE", stock: "NONE", maintenance: "NONE" },
 };
 
 export function isServiceJobType(value: unknown): value is ServiceJobType {

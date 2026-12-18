@@ -36,7 +36,7 @@ function fixtureView(): OnboardingWorkspaceView {
     propertyType: null, floorCount: 1, sizeSqm: null, bedrooms: 2, bathrooms: 2, hasBalcony: false, estimatedCleanerCount: null, estimatedHours: null,
     icalUrl: null, icalProvider: "ICAL_OTHER", laundrySupplierId: null, meta: { selectedJobTypes: [] }, workspace: readWorkspace(null), appliances: [], specialRequests: [], laundryDetail: null,
   };
-  const readiness = computeReadiness({ clientLabel: null, propertyName: "Bondi Beach House", address: "12 Campbell Pde", suburb: "Bondi Beach", hasPin: false, jobTypes: [], access: [], legacyAccessCount: 0, letInOnSite: false, rates: [], bedrooms: 2, bathrooms: 2, roomCount: 0, laundryEnabled: null, laundryPartnerName: null, stockRowCount: 0, checklistReviewed: false, photoTotal: 0, photoDone: 0, hasCalendarLink: false, houseRulesFilled: false, skipped: [] });
+  const readiness = computeReadiness({ clientLabel: null, propertyName: "Bondi Beach House", address: "12 Campbell Pde", suburb: "Bondi Beach", hasPin: false, jobTypes: [], access: [], legacyAccessCount: 0, letInOnSite: false, rates: [], bedrooms: 2, bathrooms: 2, roomCount: 0, laundryEnabled: null, laundryPartnerName: null, stockRowCount: 0, checklistReviewed: false, photoTotal: 0, photoDone: 0, hasCalendarLink: false, scheduleAnswered: false, scheduleStarted: false, houseRulesFilled: false, skipped: [] });
   return {
     id: "s1", surveyNumber: "OB-1", status: "DRAFT", sourceType: "ADMIN_CREATED", revision: 4, createdAt: "2026-11-12T00:00:00Z", startedByName: "Hannah Lee",
     lastSavedAt: "2026-11-16T03:06:00Z", lastSavedByName: "Hannah Lee", lastSavedSource: "ADMIN_CREATED", timezone: "Australia/Sydney",

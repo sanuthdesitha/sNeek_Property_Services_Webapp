@@ -17,6 +17,8 @@ export type RecurringRuleRow = {
   propertyId: string;
   jobType: string;
   daysOfWeek: number[];
+  /** 2 = every second week (from the start date's week). */
+  intervalWeeks?: number;
   startDate?: string;
   endDate?: string;
   startTime?: string;
@@ -73,6 +75,7 @@ export function RecurringRulesList({ propertyId, refreshKey = 0, showCreateLink 
             <li key={rule.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
               <span className="min-w-0">
                 <span className="font-[550]">{jobTypeLabel(rule.jobType)}</span> · {ruleDaysText(rule.daysOfWeek)}
+                {rule.intervalWeeks === 2 ? " · every second week" : ""}
                 {rule.startTime ? ` · ${rule.startTime}` : ""}
                 {rule.estimatedHours ? ` · ${rule.estimatedHours.toFixed(2)} h` : ""}
                 <span className="block text-[0.75rem] text-[hsl(var(--e-text-secondary))]">

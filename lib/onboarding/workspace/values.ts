@@ -20,10 +20,12 @@ import {
   type OnboardingRate,
   type OnboardingRoom,
   type OnboardingRoomPhoto,
+  type OnboardingSchedule,
   type OnboardingStockRow,
   type OnboardingWorkspaceData,
   type StockStartingList,
   type StoredAccessEntry,
+  readSchedule,
 } from "./types";
 import type { OnboardingSectionKey } from "./sections";
 
@@ -161,6 +163,8 @@ export type PhotosValues = { roomPhotos: OnboardingRoomPhoto[] };
 export type PricingValues = { rates: OnboardingRate[] };
 
 export type CalendarValues = {
+  /** The repeat schedule for services that repeat on an office schedule (2026-12-18). */
+  schedule: OnboardingSchedule;
   icalUrl: string;
   icalProvider: string;
   defaultCheckinTime: string;
@@ -281,6 +285,7 @@ export function sectionValues(state: SurveyEditState): SectionValuesMap {
     photos: { roomPhotos: state.workspace.roomPhotos },
     pricing: { rates: state.workspace.rates },
     calendar: {
+      schedule: state.workspace.schedule,
       icalUrl: state.icalUrl ?? "",
       icalProvider: state.icalProvider ?? "ICAL_OTHER",
       defaultCheckinTime: text(state.meta.defaultCheckinTime),
@@ -453,6 +458,7 @@ function applyCalendar(state: SurveyEditState, patch: Partial<CalendarValues>): 
   if (patch.defaultCheckinTime !== undefined) next.meta = { ...next.meta, defaultCheckinTime: emptyToNull(patch.defaultCheckinTime) };
   if (patch.defaultCheckoutTime !== undefined) next.meta = { ...next.meta, defaultCheckoutTime: emptyToNull(patch.defaultCheckoutTime) };
   if (patch.jobTimeSource !== undefined) next = { ...next, workspace: { ...next.workspace, jobTimeSource: patch.jobTimeSource } };
+  if (patch.schedule !== undefined) next = { ...next, workspace: { ...next.workspace, schedule: readSchedule(patch.schedule) } };
   return next;
 }
 
