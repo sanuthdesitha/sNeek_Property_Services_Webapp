@@ -145,11 +145,13 @@ export function QuoteFullPage({ initial, builderOptions, marginModel, timezone, 
               frequency: snapshot.frequency,
               prefillAddress: (snapshot.serviceAddress ?? snapshot.client?.address ?? snapshot.lead?.address ?? "").trim(),
               prefillSuburb: (snapshot.serviceSuburb ?? snapshot.client?.suburb ?? snapshot.lead?.suburb ?? "").trim(),
+              lead: snapshot.lead ? { name: snapshot.lead.name, email: snapshot.lead.email, phone: snapshot.lead.phone ?? null } : null,
             }}
             onClose={() => setConvertDate(null)}
-            onDone={async (jobId) => {
+            onDone={async (jobId, warning) => {
               setConvertDate(null);
               toast({ title: jobId ? "Quote converted to job" : "Quote marked converted. Schedule the visit when ready." });
+              if (warning) toast({ title: "Client invitation not sent", description: warning, variant: "destructive" });
               if (jobId) router.push(`/v2/admin/jobs/${jobId}`);
               else await reload();
             }}

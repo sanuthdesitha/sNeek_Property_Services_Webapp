@@ -64,7 +64,7 @@ export async function loadQuoteSnapshot(id: string): Promise<QuoteSnapshot | nul
         acceptedAt: true, convertedJobId: true, referenceImages: true, serviceContext: true, frequency: true, serviceAddress: true,
         serviceSuburb: true, requestedAddOns: true, discountCode: true, lineItems: true,
         client: { select: { id: true, name: true, email: true, address: true, suburb: true } },
-        lead: { select: { id: true, name: true, email: true, address: true, suburb: true } },
+        lead: { select: { id: true, name: true, email: true, phone: true, address: true, suburb: true } },
       },
     })
     .catch(() => null);
