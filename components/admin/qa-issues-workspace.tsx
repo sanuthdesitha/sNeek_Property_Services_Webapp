@@ -374,7 +374,7 @@ function IssueDialog({
                 {issue.falseConfirmation && issue.falseConfirmation !== "NONE" ? (
                   <Pill className="bg-muted text-muted-foreground border-border">False conf: {titleCase(issue.falseConfirmation)}</Pill>
                 ) : null}
-                {issue.guestReadyImpact ? <Pill className="bg-red-100 text-red-800 border-red-200">Guest-ready impact</Pill> : null}
+                {issue.guestReadyImpact ? <Pill className="bg-red-100 text-red-800 border-red-200">Readiness impact</Pill> : null}
                 {issue.cleanerMarkedComplete ? <Pill className="bg-blue-100 text-blue-800 border-blue-200">Cleaner marked complete</Pill> : null}
               </div>
 

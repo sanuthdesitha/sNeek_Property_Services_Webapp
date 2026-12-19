@@ -96,6 +96,16 @@ describe("key facts", () => {
     expect(facts[4].value).toBe("$245.00");
   });
 
+  it("leaves the guest facts out of a non-short-stay job with no booking", () => {
+    const facts = buildJobFacts({ ...base, shortStay: false, departing: null, arriving: null, sameDayCheckin: false });
+    expect(facts.map((fact) => fact.label)).toEqual(["Time on site", "Checklist", "Charge", "Margin"]);
+  });
+
+  it("keeps the guest facts on a non-short-stay job when a booking is actually linked", () => {
+    const facts = buildJobFacts({ ...base, shortStay: false });
+    expect(facts.map((fact) => fact.label).slice(0, 2)).toEqual(["Guest out", "Next guest in"]);
+  });
+
   it("says what is missing instead of showing zero", () => {
     const facts = buildJobFacts({ ...base, departing: null, arriving: null, sameDayCheckin: false, timeLogs: [], checklist: null, flaggedCount: 0, money: summarizeJobMoney(input({ assignments: [] })) });
     expect(facts.map((fact) => [fact.value, fact.unknown])).toEqual([

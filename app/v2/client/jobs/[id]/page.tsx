@@ -418,7 +418,7 @@ export default async function ClientJobDetailPage({ params }: { params: { id: st
           <ECardBody className="pt-6">
             <p className="text-[0.9375rem] font-semibold">Skipped — no clean</p>
             <p className="mt-1 text-[0.8125rem] text-[hsl(var(--e-text-secondary))]">
-              This turnover has been marked as skipped and will not be cleaned.
+              This clean has been marked as skipped and will not be cleaned.
               {job.cleanSkipReason ? ` Reason: ${job.cleanSkipReason}` : ""}
             </p>
           </ECardBody>

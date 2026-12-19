@@ -13,7 +13,7 @@ vi.mock("@/lib/notifications/lifecycle", () => ({ sendLifecycleEmail: vi.fn() })
 import { GET, PATCH } from "@/app/api/admin/jobs/[id]/route";
 const timestamp = "2026-10-01T00:00:00.000Z";
 let job: any;
-beforeEach(() => { vi.resetAllMocks(); job = { id: "j", propertyId: "p", status: "COMPLETED", internalNotes: null, updatedAt: new Date(timestamp), completedAt: new Date(timestamp), scheduledDate: new Date(timestamp), startTime: "10:00", dueTime: "14:00", property: { clientId: "c", name: "Property" }, assignments: [] }; m.auth.mockResolvedValue({ user: { id: "admin" } }); m.read.mockResolvedValue(job); m.end.mockResolvedValue(job); m.updateMany.mockResolvedValue({ count: 1 }); m.sync.mockResolvedValue({ addedTitles: [], canonicalTasks: [] }); m.notify.mockResolvedValue(undefined); });
+beforeEach(() => { vi.resetAllMocks(); job = { id: "j", propertyId: "p", jobType: "AIRBNB_TURNOVER", status: "COMPLETED", internalNotes: null, updatedAt: new Date(timestamp), completedAt: new Date(timestamp), scheduledDate: new Date(timestamp), startTime: "10:00", dueTime: "14:00", property: { clientId: "c", name: "Property" }, assignments: [] }; m.auth.mockResolvedValue({ user: { id: "admin" } }); m.read.mockResolvedValue(job); m.end.mockResolvedValue(job); m.updateMany.mockResolvedValue({ count: 1 }); m.sync.mockResolvedValue({ addedTitles: [], canonicalTasks: [] }); m.notify.mockResolvedValue(undefined); });
 const patch = (body: any) => PATCH(new NextRequest("http://localhost/api/admin/jobs/j", { method: "PATCH", body: JSON.stringify(body) }), { params: { id: "j" } });
 it.each([{ tags: ["detail"] }, { cleanerPayouts: { c: 0 } }, { fixedPrice: 50, invoiceNote: "invoice" }])("narrow edits preserve timing and precise completion %j", async body => {
   expect((await patch(body)).status).toBe(200);
@@ -75,4 +75,15 @@ it.each([
   const response = await GET(new NextRequest("http://localhost/api/admin/jobs/j"), { params: { id: "j" } });
   expect(response.status).toBe(200);
   expect((await response.json()).capabilities).toEqual({ reviewHolidayRates: allowed });
+});
+it("refuses to turn on guest timing for a job type that is not a short-stay turnover", async () => {
+  job.jobType = "GENERAL_CLEAN";
+  const res = await patch({ earlyCheckin: { enabled: true, preset: "12:30" } });
+  expect(res.status).toBe(400);
+  expect(await res.json()).toMatchObject({ error: "GUEST_TIMING_SHORT_STAY_ONLY" });
+  expect(m.updateMany).not.toHaveBeenCalled();
+});
+it("still lets a non-short-stay job turn guest timing off", async () => {
+  job.jobType = "DEEP_CLEAN";
+  expect((await patch({ lateCheckout: { enabled: false, preset: "none" } })).status).not.toBe(400);
 });

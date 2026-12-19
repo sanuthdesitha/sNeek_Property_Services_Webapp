@@ -42,11 +42,11 @@ const SEVERITIES = [
   { value: "MINOR", label: "Minor", hint: "Cosmetic — still usable" },
   { value: "MODERATE", label: "Moderate", hint: "Noticeable, needs repair" },
   { value: "MAJOR", label: "Major", hint: "Unusable or unsafe to use" },
-  { value: "SEVERE", label: "Severe", hint: "Urgent — risk to the next guest" },
+  { value: "SEVERE", label: "Severe", hint: "Urgent — risk to the next person using it" },
 ] as const;
 
 const CAUSES = [
-  { value: "GUEST", label: "Guest" },
+  { value: "GUEST", label: "Guest or occupant" },
   { value: "WEAR", label: "Wear and tear" },
   { value: "PRE_EXISTING", label: "Was already there" },
   { value: "UNKNOWN", label: "Not sure" },

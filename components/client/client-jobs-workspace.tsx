@@ -395,7 +395,7 @@ export function ClientJobsWorkspace({
             <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
               <p className="font-medium">Skipped — no clean</p>
               <p className="text-xs text-amber-800">
-                This turnover has been marked as skipped and will not be cleaned.
+                This clean has been marked as skipped and will not go ahead.
                 {job.cleanSkipReason ? ` Reason: ${job.cleanSkipReason}` : ""}
               </p>
             </div>

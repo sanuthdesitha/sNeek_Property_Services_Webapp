@@ -10,7 +10,7 @@ export const moveInCleanTemplate: {
 } = {
   name: "Move-In Clean v1",
   kind: "MOVE_IN",
-  serviceType: "GENERAL_CLEAN",
+  serviceType: "MOVE_IN_CLEAN",
   version: 1,
   schema: {
     sections: [

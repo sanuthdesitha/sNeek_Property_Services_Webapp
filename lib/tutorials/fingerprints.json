@@ -64,8 +64,8 @@
     "fingerprint": "0520c8cef5f035ec"
   },
   "admin.jobs.create": {
-    "version": 1,
-    "fingerprint": "fe1a59b91f67e297"
+    "version": 2,
+    "fingerprint": "b56c0dac14d36076"
   },
   "admin.finance.send": {
     "version": 5,

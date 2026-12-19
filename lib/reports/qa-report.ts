@@ -336,7 +336,7 @@ export async function buildQaReportHtml(
             issue.failVerdict ? (issue.serious ? "FAIL · SERIOUS" : "FAIL") : issue.severity
           )}</span>
           <strong>${escapeHtml(categoryLabel)}</strong>
-          ${issue.guestReadyImpact ? `<span class="qa-chip qa-chip-warn">Guest-ready impact</span>` : ""}
+          ${issue.guestReadyImpact ? `<span class="qa-chip qa-chip-warn">Readiness impact</span>` : ""}
           ${
             internal && issue.falseConfirmation && issue.falseConfirmation !== "NONE"
               ? `<span class="qa-chip qa-chip-danger">False confirmation: ${escapeHtml(titleCase(issue.falseConfirmation))}</span>`
