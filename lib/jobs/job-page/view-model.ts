@@ -19,6 +19,7 @@ import { CANCELLED_MENU_FOOTNOTE, JOB_MENU_FOOTNOTE, moreMenuFor } from "./more-
 import { jobStatusBadge, primaryActionFor, reminderEligibility, secondaryActionsFor } from "./primary-action";
 import { jobStages } from "./stage-bar";
 import { buildTimeline, type TimelineFacts } from "./timeline";
+import { isShortStay } from "@/lib/services/profile";
 import type { JobPageJob, JobPageRelated } from "./load";
 
 export type JobPageViewer = {
@@ -136,6 +137,7 @@ export function buildJobPageModel(input: {
     checklist: checklistCount(job, related.propertyRecord),
     flaggedCount: reworkFlags.length,
     money,
+    shortStay: isShortStay(job.jobType),
   });
 
   const blockers = jobBlockers({

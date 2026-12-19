@@ -252,7 +252,7 @@ function AccountabilityItemV1({
                   checked={Boolean(state.guestReadyImpact)}
                   onCheckedChange={(v) => onPatch({ guestReadyImpact: v === true })}
                 />
-                Guest-ready impact
+                Readiness impact
               </label>
             </div>
             <div className="space-y-1.5">

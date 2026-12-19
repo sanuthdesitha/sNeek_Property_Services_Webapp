@@ -44,15 +44,19 @@ function laundryText(cell: ComingUpLaundryCell): React.ReactNode {
   }
 }
 
-function Row({ row }: { row: ComingUpRow }) {
+function Row({ row, showGuests }: { row: ComingUpRow; showGuests: boolean }) {
   return (
     <tr className="border-t border-[hsl(var(--e-border))]">
       <td className="e-tnum whitespace-nowrap px-2.5 py-2">{dayText(row.dayKey)}</td>
-      <td className="px-2.5 py-2">{row.guestOut ? guestText(row.guestOut) : <span className="text-[hsl(var(--e-muted-foreground))]">No checkout</span>}</td>
-      <td className="px-2.5 py-2">
-        {row.guestIn ? guestText(row.guestIn) : <span className="text-[hsl(var(--e-muted-foreground))]">No booking yet</span>}
-        {row.sameDay ? <EPill tone="warn" className="ml-1">Same day</EPill> : null}
-      </td>
+      {showGuests ? (
+        <>
+          <td className="px-2.5 py-2">{row.guestOut ? guestText(row.guestOut) : <span className="text-[hsl(var(--e-muted-foreground))]">No checkout</span>}</td>
+          <td className="px-2.5 py-2">
+            {row.guestIn ? guestText(row.guestIn) : <span className="text-[hsl(var(--e-muted-foreground))]">No booking yet</span>}
+            {row.sameDay ? <EPill tone="warn" className="ml-1">Same day</EPill> : null}
+          </td>
+        </>
+      ) : null}
       <td className="whitespace-nowrap px-2.5 py-2">
         {row.job ? (
           <>
@@ -73,8 +77,18 @@ function Row({ row }: { row: ComingUpRow }) {
   );
 }
 
+/**
+ * Guest columns come from a booking calendar. A property whose coming-up list
+ * holds no guest at all (home, commercial or other non-calendar work) shows
+ * only its jobs, so it never reads "No checkout" / "No booking yet".
+ */
+export function hasGuestRows(rows: ComingUpRow[]): boolean {
+  return rows.some((row) => row.guestOut !== null || row.guestIn !== null);
+}
+
 export function ComingUpCard({ overview, onShowJobs }: { overview: Remote<PropertyOverview>; onShowJobs: () => void }) {
   const data = overview.data;
+  const showGuests = data ? hasGuestRows(data.comingUp) : false;
   return (
     <ECard className="min-w-0 overflow-hidden">
       <div className="flex items-center justify-between gap-2 p-4 pb-2">
@@ -93,13 +107,13 @@ export function ComingUpCard({ overview, onShowJobs }: { overview: Remote<Proper
       ) : null}
       {data && data.comingUp.length > 0 ? (
         <div role="region" aria-label="Coming up" tabIndex={0} className="overflow-x-auto">
-          <table className="w-full min-w-[44rem] text-[0.8125rem]">
+          <table className={`w-full ${showGuests ? "min-w-[44rem]" : "min-w-[28rem]"} text-[0.8125rem]`}>
             <thead>
               <tr className="bg-[hsl(var(--e-surface-raised))] text-left text-[0.6875rem] font-semibold text-[hsl(var(--e-muted-foreground))]">
-                {["Date", "Guest out", "Guest in", "Job", "Cleaner", "Laundry"].map((head) => <th key={head} scope="col" className="px-2.5 py-2">{head}</th>)}
+                {(showGuests ? ["Date", "Guest out", "Guest in", "Job", "Cleaner", "Laundry"] : ["Date", "Job", "Cleaner", "Laundry"]).map((head) => <th key={head} scope="col" className="px-2.5 py-2">{head}</th>)}
               </tr>
             </thead>
-            <tbody>{data.comingUp.map((row) => <Row key={row.key} row={row} />)}</tbody>
+            <tbody>{data.comingUp.map((row) => <Row key={row.key} row={row} showGuests={showGuests} />)}</tbody>
           </table>
         </div>
       ) : null}

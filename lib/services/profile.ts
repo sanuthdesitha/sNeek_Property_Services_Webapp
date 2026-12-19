@@ -123,6 +123,17 @@ export function jobTypesSizedBy(sizing: QuoteSizing): ServiceJobType[] {
 /** Job types clients may book from the portal, in enum order. */
 export const CLIENT_BOOKABLE_JOB_TYPES: readonly ServiceJobType[] = SERVICE_JOB_TYPES.filter((jobType) => PROFILES[jobType].clientBookable);
 
+/**
+ * A short-stay turnover (Airbnb and other holiday lets): the only jobs with
+ * guests checking out and in, early check-in and late checkout, the arriving
+ * guest's headcount and guest-related exceptions (2026-12-18). General, deep,
+ * end-of-lease and every other clean have none of these. An unknown value is
+ * not short stay.
+ */
+export function isShortStay(jobType: string | null | undefined): boolean {
+  return typeof jobType === "string" && serviceProfile(jobType)?.group === "SHORT_STAY";
+}
+
 export function isClientBookable(jobType: string): boolean {
   return serviceProfile(jobType)?.clientBookable === true;
 }

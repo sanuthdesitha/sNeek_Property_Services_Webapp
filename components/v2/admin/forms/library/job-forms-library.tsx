@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { E_CHIP_CLASS, E_CHIP_ON_CLASS } from "@/components/v2/ui/filter-chips";
 import { useIsPhone } from "@/components/v2/ui/use-phone";
 import { FormsGroupsPicker } from "./forms-groups-picker";
+import { ChecklistCoverPanel } from "./checklist-cover-panel";
 
 type LibraryView = "list" | "compare";
 
@@ -71,6 +72,7 @@ export function JobFormsLibrary({ canWrite }: { canWrite: boolean }) {
       {/* Phones: groups, tags, drafts and archived in the "All forms" picker sheet (board "M-InsightsForms"). */}
       {phone ? null : <FormsGroupsPanel {...groupsPanelProps} />}
       <section aria-label="Forms in group" className="flex min-w-0 flex-1 flex-col gap-2.5">
+        <ChecklistCoverPanel canWrite={canWrite} />
         <div className="flex flex-wrap items-center gap-2.5">
           {phone ? <FormsGroupsPicker {...groupsPanelProps} /> : null}
           <div className="min-w-0 flex-1">

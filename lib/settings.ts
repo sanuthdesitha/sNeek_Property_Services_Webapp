@@ -656,7 +656,7 @@ export const DEFAULT_ACCOUNTABILITY_ISSUE_CATEGORIES: { key: string; label: stri
   { key: "bin_liners", label: "Bins & liners" },
 
   // ── Handover, access & safety ──────────────────────────────────────────
-  { key: "guest_belongings", label: "Guest belongings left behind" },
+  { key: "guest_belongings", label: "Belongings left behind" },
   { key: "keys_lockbox", label: "Keys, lockbox & access" },
   { key: "windows_doors_secured", label: "Windows & doors not secured" },
   { key: "safety_hazard", label: "Safety hazard" },

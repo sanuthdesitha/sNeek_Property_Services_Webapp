@@ -47,6 +47,7 @@ import { holdsRoleWhere } from "@/lib/auth/role-query";
 import { canActAs } from "@/lib/auth/roles";
 import { cleanerDraftIdentity } from "@/lib/cleaner/draft-identity";
 import { loadPayRateBook } from "@/lib/accounts/pay-rate";
+import { isShortStay } from "@/lib/services/profile";
 
 /** What the job screen gets for smart property reminders (pilot on), or why it has none. */
 type ReminderPlanPayload =
@@ -444,10 +445,14 @@ export async function GET(
     const clientName = includeClientContact ? rawPropertyClient?.name ?? null : null;
     const clientPhone = includeClientContact ? rawPropertyClient?.phone ?? null : null;
     const companyPhone = settings.companyPhone?.trim() ? settings.companyPhone.trim() : null;
-    const guestName = jobMeta.reservationContext?.guestName ?? null;
-    const guestPhone = jobMeta.reservationContext?.guestPhone ?? null;
+    // Guests exist only on short-stay turnovers (2026-12-18): other cleans
+    // carry no guest contacts, arriving guest or guest headcount, even when
+    // the property has a maximum guest count on file.
+    const shortStay = isShortStay(job.jobType);
+    const guestName = shortStay ? jobMeta.reservationContext?.guestName ?? null : null;
+    const guestPhone = shortStay ? jobMeta.reservationContext?.guestPhone ?? null : null;
     // The guest LEAVING before this clean, from the job's own reservation.
-    const departingGuest = buildCleanerDepartingGuest(job.reservation);
+    const departingGuest = shortStay ? buildCleanerDepartingGuest(job.reservation) : null;
     const departingGuestName = departingGuest?.name ?? null;
     const departingGuestPhone = departingGuest?.phoneLabel ?? null;
     const contact =
@@ -459,9 +464,9 @@ export async function GET(
     // operationally useful extras (country, arrival time, headcount). The
     // builder nulls the guest's email, profile link and reservation code —
     // none of that helps clean a property.
-    const preparationContext = cleanerPreparationContext(jobMeta.reservationContext, job);
-    const nextGuestSummary = buildCleanerGuestSummary(preparationContext);
-    const nextGuest = nextGuestSummary.hasAnything ? nextGuestSummary : null;
+    const preparationContext = shortStay ? cleanerPreparationContext(jobMeta.reservationContext, job) : undefined;
+    const nextGuestSummary = preparationContext ? buildCleanerGuestSummary(preparationContext) : null;
+    const nextGuest = nextGuestSummary?.hasAnything ? nextGuestSummary : null;
 
     // Final check-up (R7): resolve the acknowledgement items server-side so the
     // cleaner dialog and the submit-route gate work from the same list. Admin
@@ -482,7 +487,7 @@ export async function GET(
       settings,
       { jobType: job.jobType },
       {
-        guestSummary: guestSummaryFromReservation(jobMeta.reservationContext),
+        guestSummary: shortStay ? guestSummaryFromReservation(jobMeta.reservationContext) : undefined,
         adminRequests: finalCheckupAdminRequests,
       }
     );

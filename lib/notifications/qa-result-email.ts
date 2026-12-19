@@ -183,7 +183,7 @@ export function buildQaResultEmail(input: QaResultEmailInput): BuiltEmail {
             <strong class="sn-ink" style="margin-left:6px;color:#17221D;font-size:14px">${esc(issue.categoryLabel)}</strong>
             ${
               issue.guestReadyImpact
-                ? `<span style="display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#FBF0D9;color:#6A4710;font-size:11px;font-weight:700">Guest-ready impact</span>`
+                ? `<span style="display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#FBF0D9;color:#6A4710;font-size:11px;font-weight:700">Readiness impact</span>`
                 : ""
             }
             <p class="sn-tx" style="margin:6px 0 0;color:#36423C;font-size:14px;line-height:1.5">${esc(issue.description)}</p>

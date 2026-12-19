@@ -44,6 +44,12 @@ export type JobFactsInput = {
   checklist: ChecklistCount;
   flaggedCount: number;
   money: JobMoneySummary;
+  /**
+   * The job is a short-stay turnover. Other job types have no guests: the
+   * guest facts are left out unless a booking is actually linked. Absent =
+   * short stay (the old behaviour).
+   */
+  shortStay?: boolean;
 };
 
 export function formatMinutes(totalMinutes: number): string {
@@ -107,5 +113,6 @@ export function buildJobFacts(input: JobFactsInput): JobFact[] {
     note: money.margin.kind === "amount" ? `${money.marginPercent != null ? `${money.marginPercent}%, ` : ""}estimate` : null,
   }, NOT_ENOUGH_DATA);
 
-  return [guestOut, guestIn, timeOnSite, checklist, charge, margin];
+  const guestFacts = input.shortStay === false && !departing && !arriving && !input.sameDayCheckin ? [] : [guestOut, guestIn];
+  return [...guestFacts, timeOnSite, checklist, charge, margin];
 }

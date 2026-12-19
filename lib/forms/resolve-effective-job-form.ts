@@ -2,6 +2,7 @@ import { withDeviceChargingEvidence } from "./device-charging";
 import { withDeviceApplicability } from "./device-status";
 import "server-only";
 import { withLaundryAreaEvidence } from "./laundry-area";
+import { withJobTypeExceptions } from "./short-stay-exceptions";
 import type { JobType } from "@prisma/client";
 import { collectMonthlyItems, collectRotationalItems, filterRotationalSchema, type RotationStateRow } from "@/lib/accountability/rotation-schema";
 import { monthlyKeysShownOnPendingCleans, type MonthlyPendingReader } from "@/lib/accountability/monthly-pending";
@@ -53,6 +54,7 @@ export async function resolveEffectiveJobForm(
   }
   if (template && selected) template = { ...template, schema: withLaundryAreaEvidence(template.schema, job) };
   if (template) template = { ...template, schema: withDeviceApplicability(template.schema, job.property) };
+  if (template) template = { ...template, schema: withJobTypeExceptions(template.schema, job.jobType) };
   const fullRotationSections = (template?.schema as any)?.sections ?? [];
   const rotationalItems = collectRotationalItems(template?.schema);
   const monthlyItems = collectMonthlyItems(template?.schema);

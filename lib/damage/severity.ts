@@ -49,7 +49,7 @@ export const DAMAGE_SEVERITY_OPTIONS = [
   { value: DamageSeverity.MINOR, label: "Minor", hint: "Cosmetic — still usable" },
   { value: DamageSeverity.MODERATE, label: "Moderate", hint: "Noticeable, needs repair" },
   { value: DamageSeverity.MAJOR, label: "Major", hint: "Unusable or unsafe to use" },
-  { value: DamageSeverity.SEVERE, label: "Severe", hint: "Urgent — risk to the next guest" },
+  { value: DamageSeverity.SEVERE, label: "Severe", hint: "Urgent — risk to the next person using it" },
 ] as const;
 
 /** Ordering helper so a report can lead with its worst item. */
