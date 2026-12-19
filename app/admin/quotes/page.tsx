@@ -17,6 +17,7 @@ import { addDays, format } from "date-fns";
 import { DollarSign, Plus, Pencil, Trash2, Copy, Mail, Phone, Send, UserRoundPlus, X } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
 import { toast } from "@/hooks/use-toast";
+import { sendWithSafeguardOverride } from "@/components/v2/shared/safeguard-override";
 
 const STATUS_COLORS: Record<string, "secondary" | "default" | "success" | "destructive" | "outline"> = {
   DRAFT: "secondary",
@@ -242,7 +243,7 @@ export default function QuotesPage() {
     const recipient = window.prompt("Send quote to email:", defaultEmail ?? "");
     if (!recipient) return;
 
-    const res = await fetch(`/api/admin/quotes/${id}/send`, {
+    const res = await sendWithSafeguardOverride(`/api/admin/quotes/${id}/send`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ to: recipient }),

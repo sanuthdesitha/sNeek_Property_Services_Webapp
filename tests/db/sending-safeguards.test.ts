@@ -215,4 +215,27 @@ describe.skipIf(!url)("sending safeguards (database)", () => {
     await m.client.user.update({ where: { id: cleaners[3].id }, data: { isActive: true } });
     expect(m.send).not.toHaveBeenCalled();
   });
+  it("lets a confirmed manual-send override past quiet hours only, recorded on the row and audited (2026-12-19)", async () => {
+    await writeLimits({ quietHours: { enabled: true, start: "21:00", end: "07:00" } });
+    const night = new Date("2026-11-15T12:30:00Z"); // 23:30 Sydney (daylight time)
+    const override = { actorUserId: admin.id, reasons: ["QUIET_HOURS"] as const };
+    const request = (content: string, meta: Record<string, unknown>) => guardOutbound({
+      transport: "EMAIL", recipient: admin.email, subject: "Invoice INV-0081", content,
+      meta: { typeKey: "job.qa_and_accountability", entityKey: `Job:override-${content}`, ...meta },
+    }, night);
+    // An automatic send cannot carry an override.
+    expect(await request("auto", { override })).toMatchObject({ allowed: false, reason: "QUIET_HOURS" });
+    // Overriding something else leaves quiet hours in force.
+    expect(await request("other", { officeDecision: true, override: { actorUserId: admin.id, reasons: ["DUPLICATE"] } })).toMatchObject({ allowed: false, reason: "QUIET_HOURS" });
+    const sent = await request("manual", { officeDecision: true, override });
+    expect(sent.allowed).toBe(true);
+    expect(await m.client.outboundMessageEvent.findUnique({ where: { id: sent.eventId! } })).toMatchObject({ decision: "ALLOWED", reason: "OVERRIDDEN:QUIET_HOURS" });
+    const audit = await m.client.auditLog.findFirst({ where: { action: "SAFEGUARD_OVERRIDDEN", entityId: sent.eventId! } });
+    expect(audit).toMatchObject({ userId: admin.id, entity: "OutboundMessageEvent" });
+    expect(audit?.after).toMatchObject({ reasons: ["QUIET_HOURS"], transport: "EMAIL", typeKey: "job.qa_and_accountability" });
+    // The emergency stop is never overridden from a send button.
+    await setEmergencyStop(admin.id, true, "fixture");
+    expect(await request("stopped", { officeDecision: true, override: { actorUserId: admin.id, reasons: ["EMERGENCY_STOP", "QUIET_HOURS"] as never } })).toMatchObject({ allowed: false, reason: "EMERGENCY_STOP" });
+    await setEmergencyStop(admin.id, false, null);
+  });
 });

@@ -15,6 +15,7 @@ import { Loader2, Plus, Send, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { calculateGstBreakdown, getGstDisplayLabel } from "@/lib/pricing/gst";
 import { EXTRAS_CATALOG, EXTRAS_BY_ID } from "@/lib/pricing/extras-catalog";
+import { sendWithSafeguardOverride } from "@/components/v2/shared/safeguard-override";
 
 type LineItem = { label: string; unitPrice: number; qty: number; total: number };
 interface Option { id: string; name: string; email: string; }
@@ -200,7 +201,7 @@ export function NewQuoteForm({ leads, clients, services, gstEnabled }: NewQuoteF
       if (!res.ok) throw new Error(quote.error ?? "Failed to create quote.");
 
       if (send) {
-        const sendRes = await fetch(`/api/admin/quotes/${quote.id}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+        const sendRes = await sendWithSafeguardOverride(`/api/admin/quotes/${quote.id}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
         const sendBody = await sendRes.json().catch(() => ({}));
         if (!sendRes.ok) toast({ title: "Quote created, but send failed", description: sendBody.error ?? "Open the quote to resend.", variant: "destructive" });
         else toast({ title: "Quote sent", description: "Emailed to the recipient." });

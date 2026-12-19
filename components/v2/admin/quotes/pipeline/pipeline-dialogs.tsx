@@ -10,6 +10,7 @@ import * as React from "react";
 import { EActionDialog } from "@/components/v2/ui/action-dialog";
 import { EButton } from "@/components/v2/ui/primitives";
 import type { PipelineRow } from "@/lib/quotes/pipeline-types";
+import { sendWithSafeguardOverride } from "@/components/v2/shared/safeguard-override";
 
 const INPUT = "h-10 w-full rounded-[var(--e-radius-sm)] border border-[hsl(var(--e-input))] bg-[hsl(var(--e-surface))] px-2.5 text-[16px] sm:text-[0.8125rem]";
 
@@ -21,8 +22,8 @@ export type PipelineDialog =
 
 type DialogProps = { dialog: PipelineDialog | null; onClose: () => void; onDone: (message: string) => Promise<void> };
 
-async function call(url: string, method: string, body?: object): Promise<void> {
-  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+async function call(url: string, method: string, body?: object, request: typeof fetch = fetch): Promise<void> {
+  const res = await request(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const json = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) throw new Error(json.error ?? "The request was refused.");
 }
@@ -98,7 +99,7 @@ export function PipelineDialogs({ dialog, onClose, onDone }: DialogProps) {
     send: {
       title: `Send quote ${row.reference}`,
       action: "Send",
-      submit: () => run(() => call(`/api/admin/quotes/${row.id}/send`, "POST", recipient.trim() ? { to: recipient.trim() } : {}), `Quote sent${recipient.trim() ? ` to ${recipient.trim()}` : ""}`),
+      submit: () => run(() => call(`/api/admin/quotes/${row.id}/send`, "POST", recipient.trim() ? { to: recipient.trim() } : {}, sendWithSafeguardOverride as typeof fetch), `Quote sent${recipient.trim() ? ` to ${recipient.trim()}` : ""}`),
     },
     assign: {
       title: "Assign quote to client",

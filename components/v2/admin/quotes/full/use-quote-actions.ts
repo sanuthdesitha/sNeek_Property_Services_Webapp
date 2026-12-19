@@ -16,6 +16,7 @@ import { useEffect, useState, type MutableRefObject } from "react";
 import { toast } from "@/hooks/use-toast";
 import type { QuoteRequestedAddOn } from "@/lib/quotes/quote-record";
 import { STALE_QUOTE_CODE } from "@/lib/quotes/quote-stale-guard";
+import { sendWithSafeguardOverride } from "@/components/v2/shared/safeguard-override";
 
 export type EmailPreview = {
   quoteId: string;
@@ -31,9 +32,9 @@ export type EmailPreview = {
 
 type Json = Record<string, unknown>;
 
-async function call(url: string, method: string, body?: unknown): Promise<{ ok: boolean; data: Json; stale: boolean }> {
+async function call(url: string, method: string, body?: unknown, request: typeof fetch = fetch): Promise<{ ok: boolean; data: Json; stale: boolean }> {
   try {
-    const res = await fetch(url, { method, headers: body === undefined ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await request(url, { method, headers: body === undefined ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
     const data = (await res.json().catch(() => ({}))) as Json;
     return { ok: res.ok, data, stale: res.status === 409 && data.code === STALE_QUOTE_CODE };
   } catch {
@@ -175,7 +176,7 @@ export function useQuoteActions(onChanged: () => Promise<void>, tokenRef: Mutabl
   const confirmSend = () =>
     run("send", async () => {
       if (!emailPreview) return false;
-      const result = await call(`/api/admin/quotes/${emailPreview.quoteId}/send`, "POST", emailPreview.to ? { to: emailPreview.to } : {});
+      const result = await call(`/api/admin/quotes/${emailPreview.quoteId}/send`, "POST", emailPreview.to ? { to: emailPreview.to } : {}, sendWithSafeguardOverride as typeof fetch);
       if (!result.ok) {
         toast({ title: "Send failed", description: errorOf(result.data, "Could not send the quote."), variant: "destructive" });
         return false;

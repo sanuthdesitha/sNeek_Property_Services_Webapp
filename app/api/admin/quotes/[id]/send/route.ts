@@ -5,6 +5,7 @@ import { randomBytes } from "crypto";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { sendEmailDetailed } from "@/lib/notifications/email";
+import { readSafeguardOverride, safeguardRefusalResponse } from "@/lib/notifications/safeguards/override";
 import { buildQuoteHtml } from "@/lib/pricing/quote-report";
 import { buildAddOnListHtml } from "@/lib/pricing/addons-pdf";
 import { EXTRAS_BY_CATEGORY } from "@/lib/pricing/extras-catalog";
@@ -167,7 +168,10 @@ export async function POST(
 ) {
   try {
     const session = await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
-    const body = schema.parse(await req.json().catch(() => ({})));
+    const raw: unknown = await req.json().catch(() => ({}));
+    const body = schema.parse(raw);
+    // "Send anyway": honoured only for a live ADMIN or OPS_MANAGER acting as themselves.
+    const safeguardOverride = readSafeguardOverride(raw, session);
     const previewMode =
       body.preview === true || ["1", "true"].includes(req.nextUrl.searchParams.get("preview") ?? "");
 
@@ -322,7 +326,7 @@ export async function POST(
       html,
       attachments: attachments.length ? attachments : undefined,
       // A person pressed send: the client's own switches do not stop it.
-      safeguard: { typeKey: "client.documents", officeDecision: true },
+      safeguard: { typeKey: "client.documents", officeDecision: true, override: safeguardOverride },
     });
     const sent = sentResult.ok;
 
@@ -340,6 +344,8 @@ export async function POST(
     });
 
     if (!sent) {
+      // A safeguard stopped it: say which, so the sender can be asked "Send anyway?".
+      if (sentResult.suppressed) return safeguardRefusalResponse(sentResult.suppressed.reason, session);
       return NextResponse.json({ error: sentResult.error ?? "Email provider failed to send quote." }, { status: 502 });
     }
 
@@ -356,6 +362,7 @@ export async function POST(
       recipients,
       attachments: attachmentManifest.map((a) => a.filename),
       resend: quote.status !== QuoteStatus.DRAFT,
+      ...(safeguardOverride ? { safeguardOverridden: safeguardOverride.reasons } : {}),
     });
 
     return NextResponse.json({

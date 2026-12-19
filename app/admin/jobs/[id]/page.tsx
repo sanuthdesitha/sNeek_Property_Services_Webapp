@@ -41,6 +41,7 @@ import {
   getLaundryConfirmationLabel,
   parseLaundryConfirmationMeta,
 } from "@/lib/laundry/media";
+import { sendWithSafeguardOverride } from "@/components/v2/shared/safeguard-override";
 
 const STATUS_COLORS: Record<string, any> = {
   UNASSIGNED: "warning",
@@ -534,7 +535,7 @@ export default function JobDetailPage() {
     if (!to.trim()) return;
 
     setSharing(true);
-    const res = await fetch(`/api/admin/reports/${params.id}/share`, {
+    const res = await sendWithSafeguardOverride(`/api/admin/reports/${params.id}/share`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ to: to.trim() }),
