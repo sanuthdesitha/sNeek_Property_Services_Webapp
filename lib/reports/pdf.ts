@@ -1,6 +1,7 @@
 import type { Page, BrowserContext } from "playwright";
 import { s3 } from "@/lib/s3";
 import { logger } from "@/lib/logger";
+import { describePdfFailure } from "@/lib/reports/pdf-failure";
 import { decidePdfRequest, pdfOwnAssetHosts, useChromiumSandbox, chromiumSandboxRequired } from "@/lib/reports/pdf-request-policy";
 
 type PdfOptions = Parameters<Page["pdf"]>[0];
@@ -16,7 +17,7 @@ const PDF_IMAGE_QUALITY = Number(process.env.PDF_IMAGE_QUALITY ?? 75);
 const PDF_FETCH_TIMEOUT_MS = Number(process.env.PDF_FETCH_TIMEOUT_MS ?? 12000);
 const PDF_RENDER_TIMEOUT_MS = Number(process.env.PDF_RENDER_TIMEOUT_MS ?? 30000);
 const PDF_IMAGE_WAIT_TIMEOUT_MS = Number(process.env.PDF_IMAGE_WAIT_TIMEOUT_MS ?? 20000);
-const PDF_TOTAL_TIMEOUT_MS = Number(process.env.PDF_TOTAL_TIMEOUT_MS ?? 60_000);
+const PDF_TOTAL_TIMEOUT_MS = Number(process.env.PDF_TOTAL_TIMEOUT_MS ?? 90_000);
 
 /**
  * Single-flight semaphore — serializes ALL Chromium launches across the
@@ -88,39 +89,63 @@ export async function renderPdfFromHtml(
   }
 }
 
+const PDF_LAUNCH_TIMEOUT_MS = Number(process.env.PDF_LAUNCH_TIMEOUT_MS ?? 20_000);
+
+type PdfBrowser = Awaited<ReturnType<typeof import("playwright")["chromium"]["launch"]>>;
+
+
+async function launchPdfBrowser(chromiumSandbox: boolean): Promise<PdfBrowser> {
+  const { chromium } = await import("playwright");
+  try {
+    return await chromium.launch({ chromiumSandbox, timeout: PDF_LAUNCH_TIMEOUT_MS });
+  } catch (bundledError) {
+    // The bundled browser is the supported one; an installed Edge or Chrome is
+    // a last resort for machines without it.
+    const fallback = await chromium
+      .launch({ channel: "msedge", chromiumSandbox, timeout: PDF_LAUNCH_TIMEOUT_MS })
+      .catch(() => chromium.launch({ channel: "chrome", chromiumSandbox, timeout: PDF_LAUNCH_TIMEOUT_MS }))
+      .catch(() => null);
+    if (fallback) return fallback;
+    throw bundledError;
+  }
+}
+
+/**
+ * Chromium's sandbox stays on unless the process runs as root or
+ * PDF_CHROMIUM_SANDBOX=off (lib/reports/pdf-request-policy.ts). A standard
+ * Docker container cannot run it (no user namespaces). Depending on the
+ * build, Chromium then refuses to start, hangs, or starts and crashes when it
+ * opens the page (2026-12-19: production PDFs failed this way after the image
+ * moved to a non-root user). So any failure of a sandboxed attempt, not only
+ * a failed start, is retried once without the sandbox and remembered for this
+ * process; PDF_CHROMIUM_SANDBOX=on makes that failure final instead.
+ */
 async function renderPdfFromHtmlImpl(
   html: string,
   errorContext: string,
   pdfOptions?: PdfOptions
 ): Promise<Buffer> {
-  const { chromium } = await import("playwright");
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
-  let launchError: unknown = null;
-
-  // Chromium's sandbox stays on unless the process runs as root or
-  // PDF_CHROMIUM_SANDBOX=off (lib/reports/pdf-request-policy.ts). A standard
-  // Docker container cannot start it (no user namespaces), so by default a
-  // failed sandboxed start is retried once without it and remembered for this
-  // process; PDF_CHROMIUM_SANDBOX=on makes that failure final instead.
-  let chromiumSandbox = useChromiumSandbox() && !sandboxUnavailable;
+  const sandboxed = useChromiumSandbox() && !sandboxUnavailable;
   try {
-    browser = await chromium.launch({ chromiumSandbox }).catch(async (err) => {
-      if (!chromiumSandbox || chromiumSandboxRequired()) throw err;
-      sandboxUnavailable = true;
-      chromiumSandbox = false;
-      logger.warn("Chromium could not start its sandbox here; PDFs render without it (set PDF_CHROMIUM_SANDBOX=on to refuse instead)");
-      return chromium.launch({ chromiumSandbox });
-    });
+    return await renderOnce(html, errorContext, sandboxed, pdfOptions);
   } catch (err) {
-    launchError = err;
-    browser = await chromium
-      .launch({ channel: "msedge", chromiumSandbox })
-      .catch(async () => chromium.launch({ channel: "chrome", chromiumSandbox }));
+    if (!sandboxed || chromiumSandboxRequired()) throw err;
+    sandboxUnavailable = true;
+    logger.warn(
+      { reason: describePdfFailure(err), context: errorContext },
+      "Sandboxed Chromium failed; PDFs render without the sandbox from now on (set PDF_CHROMIUM_SANDBOX=on to refuse instead)",
+    );
+    return renderOnce(html, errorContext, false, pdfOptions);
   }
+}
 
-  if (!browser) {
-    throw launchError ?? new Error(`Could not launch browser for ${errorContext}.`);
-  }
+async function renderOnce(
+  html: string,
+  errorContext: string,
+  chromiumSandbox: boolean,
+  pdfOptions?: PdfOptions
+): Promise<Buffer> {
+  const browser = await launchPdfBrowser(chromiumSandbox);
 
   const sharp = await loadSharp();
   let context: BrowserContext | null = null;
@@ -307,3 +332,5 @@ export async function getJobReportPdfBuffer(
   if (!report.htmlContent) return null;
   return renderPdfFromHtml(report.htmlContent, "job report PDF generation");
 }
+
+export { describePdfFailure };

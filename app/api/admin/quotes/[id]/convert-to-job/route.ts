@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { z } from "zod";
-import { Role, QuoteStatus, type JobType } from "@prisma/client";
+import { Role, QuoteStatus, LeadStatus, type JobType } from "@prisma/client";
+import { ClientCreateError, createClientWithLogin } from "@/lib/clients/create-client";
+import { resolveAccountCreator } from "@/lib/accounts/account-creator";
+import { clientLoginRefusal } from "@/lib/accounts/create-account-rules";
 import { reserveJobNumber } from "@/lib/jobs/job-number";
 import { assignPreferredCleanerIfAvailable } from "@/lib/jobs/preferred-cleaner";
 import {
@@ -36,8 +39,25 @@ const newPropertySchema = z.object({
   longitude: z.number().finite().optional(),
 });
 
+/**
+ * A quote with no client can name one while converting (2026-12-19): an
+ * existing client, or a new one made through the normal add-client service,
+ * optionally with a portal invitation. The idempotency key makes a retried
+ * convert reuse the client the first attempt created.
+ */
+const newClientSchema = z.object({
+  name: z.string().trim().min(1, "The client needs a name.").max(200),
+  email: z.string().trim().email("Enter a valid email, or leave it empty.").max(320).optional(),
+  phone: z.string().trim().max(40).optional(),
+  portalInvite: z.boolean().default(false),
+  idempotencyKey: z.string().trim().min(8).max(100),
+});
+
 const schema = z
   .object({
+    // Only for a quote with no client: who the property and job belong to.
+    existingClientId: z.string().min(1).optional(),
+    newClient: newClientSchema.optional(),
     // Link an existing property…
     propertyId: z.string().min(1).optional(),
     // …or create one from the service address.
@@ -203,8 +223,8 @@ export async function POST(
   { params }: { params: { id: string } }
 ) {
   try {
-    await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
-    const { propertyId, newProperty, createJob, scheduledDate } = schema.parse(await req.json());
+    const session = await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
+    const { propertyId, newProperty, createJob, scheduledDate, existingClientId, newClient } = schema.parse(await req.json());
 
     const quote = await db.quote.findUnique({ where: { id: params.id } });
     if (!quote) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -234,10 +254,56 @@ export async function POST(
         { status: 400 }
       );
     }
+    if ((existingClientId || newClient) && quote.clientId) {
+      return NextResponse.json({ error: "This quote already has a client. Reload and try again." }, { status: 409 });
+    }
+    if (existingClientId && newClient) {
+      return NextResponse.json({ error: "Choose an existing client or a new one, not both." }, { status: 400 });
+    }
+
+    // ── Client: the quote's own, a chosen existing one, or a new one ─────────
+    let clientId: string | null = quote.clientId;
+    let clientOutcome: { id: string; created: boolean; invited: boolean; warning?: string } | null = null;
+    if (existingClientId) {
+      const chosen = await db.client.findUnique({ where: { id: existingClientId }, select: { id: true, isActive: true } });
+      if (!chosen || !chosen.isActive) return NextResponse.json({ error: "That client was not found or is archived." }, { status: 400 });
+      clientId = chosen.id;
+      clientOutcome = { id: chosen.id, created: false, invited: false };
+    } else if (newClient) {
+      if (newClient.portalInvite) {
+        const refusal = clientLoginRefusal(await resolveAccountCreator(session));
+        if (refusal) return NextResponse.json({ error: refusal }, { status: 403 });
+      }
+      const created = await createClientWithLogin(
+        {
+          name: newClient.name,
+          email: newClient.email ?? null,
+          phone: newClient.phone ?? null,
+          address: newProperty?.address ?? quote.serviceAddress ?? null,
+          suburb: newProperty?.suburb ?? quote.serviceSuburb ?? null,
+          latitude: newProperty?.latitude ?? null,
+          longitude: newProperty?.longitude ?? null,
+          portalLogin: newClient.portalInvite,
+        },
+        { id: session.user.id, role: String(session.user.role), heldRoles: (session.user.heldRoles ?? [session.user.role]).map(String) },
+        `quote-convert:${quote.id}:${newClient.idempotencyKey}`,
+      );
+      const login = created.login;
+      clientId = created.client.id;
+      clientOutcome = {
+        id: created.client.id,
+        created: !created.replayed,
+        invited: Boolean(login),
+        warning: login && login.email.state !== "ACCEPTED"
+          ? `Client added, but the invitation could not be emailed${login.email.error ? `: ${login.email.error}` : ""}.`
+          : undefined,
+      };
+    }
+
     // A brand-new property must hang off a client (Property.clientId is required).
-    if (!propertyId && newProperty && !quote.clientId) {
+    if (!propertyId && newProperty && !clientId) {
       return NextResponse.json(
-        { error: "Assign this quote to a client before creating a property from its address." },
+        { error: "Choose or create a client for this quote before creating a property from its address." },
         { status: 400 }
       );
     }
@@ -264,6 +330,15 @@ export async function POST(
     // ── Core mutations run transactionally: resolve/create the property, (opt.)
     // create the first job, and flip the quote to CONVERTED together. ─────────
     const result = await db.$transaction(async (tx) => {
+      // Attach the chosen or new client to the quote (and its lead) only if the
+      // quote is still unassigned, so a concurrent edit is not overwritten.
+      if (!quote.clientId && clientId) {
+        const assigned = await tx.quote.updateMany({ where: { id: params.id, clientId: null }, data: { clientId } });
+        if (assigned.count !== 1) throw new Error("This quote was given a client meanwhile. Reload and try again.");
+        if (quote.leadId) {
+          await tx.quoteLead.updateMany({ where: { id: quote.leadId, clientId: null }, data: { clientId, status: LeadStatus.CONVERTED } });
+        }
+      }
       // Resolve the target property.
       let targetPropertyId: string;
       if (propertyId) {
@@ -274,7 +349,7 @@ export async function POST(
         if (!property) throw new Error("Property not found.");
         // The chosen property must belong to the quote's client (if any) —
         // otherwise the job, and its billing, attach to the wrong client.
-        if (quote.clientId && property.clientId !== quote.clientId) {
+        if (clientId && property.clientId !== clientId) {
           throw new Error("That property belongs to a different client than the quote.");
         }
         targetPropertyId = property.id;
@@ -289,7 +364,7 @@ export async function POST(
         // same required fields as the property-create route (geocode optional).
         const created = await tx.property.create({
           data: {
-            clientId: quote.clientId!,
+            clientId: clientId!,
             name: newProperty!.name?.trim() || newProperty!.address.trim(),
             address: newProperty!.address.trim(),
             suburb: newProperty!.suburb.trim(),
@@ -427,8 +502,11 @@ export async function POST(
       }).catch(() => {});
     }
 
-    return NextResponse.json({ job, propertyId: targetPropertyId, agreedScopeTemplateId });
+    return NextResponse.json({ job, propertyId: targetPropertyId, agreedScopeTemplateId, client: clientOutcome });
   } catch (err: any) {
+    if (err instanceof ClientCreateError) {
+      return NextResponse.json({ error: err.message, field: err.field ?? null }, { status: err.status });
+    }
     const status =
       err.message === "UNAUTHORIZED"
         ? 401
