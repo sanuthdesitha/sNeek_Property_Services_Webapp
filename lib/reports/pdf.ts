@@ -2,7 +2,8 @@ import type { Page, BrowserContext } from "playwright";
 import { s3 } from "@/lib/s3";
 import { logger } from "@/lib/logger";
 import { describePdfFailure } from "@/lib/reports/pdf-failure";
-import { decidePdfRequest, pdfOwnAssetHosts, useChromiumSandbox, chromiumSandboxRequired } from "@/lib/reports/pdf-request-policy";
+import { existsSync } from "node:fs";
+import { decidePdfRequest, pdfOwnAssetHosts, useChromiumSandbox, chromiumSandboxRequired, runningInContainer } from "@/lib/reports/pdf-request-policy";
 
 type PdfOptions = Parameters<Page["pdf"]>[0];
 
@@ -27,6 +28,37 @@ const PDF_TOTAL_TIMEOUT_MS = Number(process.env.PDF_TOTAL_TIMEOUT_MS ?? 90_000);
  * little but CPU stays sane.
  */
 let pdfLock: Promise<void> = Promise.resolve();
+
+/**
+ * What the last render did, step by step, so the PDF check can say where a
+ * slow or stuck render spent its time (2026-12-19: production renders took
+ * 90 seconds and the step was unknown).
+ */
+export type PdfRenderDiagnostics = {
+  context: string;
+  startedAt: string;
+  queuedMs: number;
+  ok: boolean;
+  reason: string | null;
+  steps: { step: string; sandbox: boolean; ms: number }[];
+  /** The step that was running when the render failed or timed out. */
+  stuckAt: string | null;
+};
+let lastRender: PdfRenderDiagnostics | null = null;
+let currentRender: PdfRenderDiagnostics | null = null;
+
+export function lastPdfRenderDiagnostics(): PdfRenderDiagnostics | null {
+  return lastRender ? { ...lastRender, steps: [...lastRender.steps] } : null;
+}
+
+function markStep(step: string, sandbox: boolean, startedAt: number) {
+  if (!currentRender) return;
+  currentRender.steps.push({ step, sandbox, ms: Date.now() - startedAt });
+}
+
+function beginStep(step: string) {
+  if (currentRender) currentRender.stuckAt = step;
+}
 function acquirePdfLock(): Promise<() => void> {
   let release!: () => void;
   const next = new Promise<void>((resolve) => {
@@ -72,10 +104,21 @@ export async function renderPdfFromHtml(
   pdfOptions?: PdfOptions
 ): Promise<Buffer> {
   // Serialize PDF generation — see acquirePdfLock() comment.
+  const queuedAt = Date.now();
   const releaseLock = await acquirePdfLock();
+  const diagnostics: PdfRenderDiagnostics = {
+    context: errorContext,
+    startedAt: new Date().toISOString(),
+    queuedMs: Date.now() - queuedAt,
+    ok: false,
+    reason: null,
+    steps: [],
+    stuckAt: null,
+  };
+  currentRender = diagnostics;
 
   try {
-    return await Promise.race([
+    const pdf = await Promise.race([
       renderPdfFromHtmlImpl(html, errorContext, pdfOptions),
       new Promise<Buffer>((_, reject) =>
         setTimeout(
@@ -84,12 +127,28 @@ export async function renderPdfFromHtml(
         ),
       ),
     ]);
+    diagnostics.ok = true;
+    diagnostics.stuckAt = null;
+    return pdf;
+  } catch (err) {
+    diagnostics.reason = describePdfFailure(err);
+    logger.error({ diagnostics }, "PDF render failed");
+    throw err;
   } finally {
+    lastRender = diagnostics;
+    if (currentRender === diagnostics) currentRender = null;
     releaseLock();
   }
 }
 
 const PDF_LAUNCH_TIMEOUT_MS = Number(process.env.PDF_LAUNCH_TIMEOUT_MS ?? 20_000);
+/**
+ * One render attempt's limit. A sandboxed Chromium that cannot run can hang
+ * instead of failing; without this the first attempt used the whole budget
+ * and the retry without the sandbox never ran ("rendering timed out").
+ */
+const PDF_ATTEMPT_TIMEOUT_MS = Number(process.env.PDF_ATTEMPT_TIMEOUT_MS ?? 40_000);
+const IN_CONTAINER = runningInContainer((path) => { try { return existsSync(path); } catch { return false; } });
 
 type PdfBrowser = Awaited<ReturnType<typeof import("playwright")["chromium"]["launch"]>>;
 
@@ -125,7 +184,7 @@ async function renderPdfFromHtmlImpl(
   errorContext: string,
   pdfOptions?: PdfOptions
 ): Promise<Buffer> {
-  const sandboxed = useChromiumSandbox() && !sandboxUnavailable;
+  const sandboxed = useChromiumSandbox(process.env, process.getuid?.() ?? null, IN_CONTAINER) && !sandboxUnavailable;
   try {
     return await renderOnce(html, errorContext, sandboxed, pdfOptions);
   } catch (err) {
@@ -139,13 +198,54 @@ async function renderPdfFromHtmlImpl(
   }
 }
 
+/** Run one attempt, closing its browser and failing if it takes too long. */
 async function renderOnce(
   html: string,
   errorContext: string,
   chromiumSandbox: boolean,
   pdfOptions?: PdfOptions
 ): Promise<Buffer> {
-  const browser = await launchPdfBrowser(chromiumSandbox);
+  let launched: PdfBrowser | null = null;
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      expired = true;
+      // Closing the browser makes the stuck step fail instead of hanging on.
+      void launched?.close().catch(() => {});
+      reject(new Error(`PDF render attempt ${chromiumSandbox ? "with" : "without"} the Chromium sandbox took over ${Math.round(PDF_ATTEMPT_TIMEOUT_MS / 1000)} seconds`));
+    }, PDF_ATTEMPT_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([
+      renderWithBrowser(html, errorContext, chromiumSandbox, pdfOptions, (browser) => {
+        launched = browser;
+        // A browser that starts after the limit is closed straight away.
+        if (expired) void browser.close().catch(() => {});
+      }),
+      timeout,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function renderWithBrowser(
+  html: string,
+  errorContext: string,
+  chromiumSandbox: boolean,
+  pdfOptions: PdfOptions | undefined,
+  onLaunched: (browser: PdfBrowser) => void,
+): Promise<Buffer> {
+  const stepStart = Date.now();
+  const step = async <T,>(name: string, run: () => Promise<T>): Promise<T> => {
+    beginStep(`${name}${chromiumSandbox ? " (sandbox)" : ""}`);
+    const value = await run();
+    markStep(name, chromiumSandbox, stepStart);
+    return value;
+  };
+  const browser = await step("launch", () => launchPdfBrowser(chromiumSandbox));
+  onLaunched(browser);
 
   const sharp = await loadSharp();
   let context: BrowserContext | null = null;
@@ -155,7 +255,7 @@ async function renderOnce(
     // The templates need no scripts (the image wait below runs through
     // Playwright, which works with page scripts off). Service workers and
     // downloads are off too.
-    context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: "block", acceptDownloads: false });
+    context = await step("context", () => browser.newContext({ javaScriptEnabled: false, serviceWorkers: "block", acceptDownloads: false }));
     const ownHosts = pdfOwnAssetHosts();
 
     // Every request passes the policy first: no file:, no navigation, no
@@ -215,12 +315,17 @@ async function renderOnce(
       }
     });
 
-    page = await context.newPage();
-    await page.setContent(html, {
+    const openContext = context;
+    page = await step("open page", () => openContext.newPage());
+    const openPage = page;
+    beginStep("load content");
+    await openPage.setContent(html, {
       waitUntil: "domcontentloaded",
       timeout: PDF_RENDER_TIMEOUT_MS,
     });
-    await page
+    markStep("load content", chromiumSandbox, stepStart);
+    beginStep("wait for images");
+    await openPage
       .evaluate(async (timeoutMs) => {
         const images = Array.from(document.images || []);
         if (!images.length) return;
@@ -240,12 +345,13 @@ async function renderOnce(
       },
       PDF_IMAGE_WAIT_TIMEOUT_MS)
       .catch(() => {});
-    await page.waitForLoadState("networkidle", { timeout: 1500 }).catch(() => {});
-    const pdf = await page.pdf({
+    await openPage.waitForLoadState("networkidle", { timeout: 1500 }).catch(() => {});
+    markStep("wait for images", chromiumSandbox, stepStart);
+    const pdf = await step("print", () => openPage.pdf({
       format: "A4",
       printBackground: true,
       ...pdfOptions,
-    });
+    }));
     return Buffer.from(pdf);
   } finally {
     // Always close in reverse order. Each step is independently guarded —
