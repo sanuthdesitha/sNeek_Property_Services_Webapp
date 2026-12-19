@@ -8,7 +8,7 @@
 export type QuoteLineItem = { label: string; unitPrice: number; qty: number; total: number };
 export type QuoteReferenceImage = { key: string; url: string; label?: string };
 export type QuoteRequestedAddOn = { id?: string; label: string; price: number; note?: string; requestedAt?: string };
-export type QuoteParty = { id: string; name: string; email: string; address?: string | null; suburb?: string | null };
+export type QuoteParty = { id: string; name: string; email: string; phone?: string | null; address?: string | null; suburb?: string | null };
 
 /** The stored quote reshaped for seeding the builder in edit mode. */
 export interface QuoteEditSeed {
@@ -71,7 +71,7 @@ export type QuoteSnapshot = {
 };
 
 type DateLike = Date | string | null | undefined;
-type PartyLike = { id: string; name: string; email?: string | null; address?: string | null; suburb?: string | null } | null | undefined;
+type PartyLike = { id: string; name: string; email?: string | null; phone?: string | null; address?: string | null; suburb?: string | null } | null | undefined;
 
 /** The fields read from a stored quote (Prisma row on the server, JSON on the client). */
 export type QuoteRecordInput = {
@@ -119,6 +119,7 @@ function party(value: PartyLike, fallback?: QuoteParty | null): QuoteParty | nul
     id: value.id,
     name: value.name,
     email: value.email ?? known?.email ?? "",
+    ...((value.phone ?? known?.phone) ? { phone: value.phone ?? known?.phone } : {}),
     address: value.address ?? known?.address ?? null,
     suburb: value.suburb ?? known?.suburb ?? null,
   };

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { reportHtmlHeaders } from "@/lib/security/report-html-headers";
+import { pdfUnavailableResponse } from "@/lib/reports/pdf-response";
 import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
@@ -42,10 +42,8 @@ export async function GET(
           "Content-Disposition": `attachment; filename="quote-${quote.id}.pdf"`,
         },
       });
-    } catch {
-      return new NextResponse(html, {
-        headers: reportHtmlHeaders({ "Content-Disposition": `inline; filename="quote-${quote.id}.html"` }),
-      });
+    } catch (renderError) {
+      return pdfUnavailableResponse(renderError, "quote PDF generation");
     }
   } catch (err: any) {
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;

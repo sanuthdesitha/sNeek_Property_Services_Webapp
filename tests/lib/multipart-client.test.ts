@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  CONCURRENCY_THREE_BYTES_PER_SECOND, CONCURRENCY_TWO_BYTES_PER_SECOND, OFFLINE_WAIT_MS, PART_ATTEMPTS, PART_BACKOFF_MS,
+  CONCURRENCY_THREE_BYTES_PER_SECOND, CONCURRENCY_TWO_BYTES_PER_SECOND, CONCURRENCY_FOUR_BYTES_PER_SECOND,
+  CONCURRENCY_FIVE_BYTES_PER_SECOND, CONCURRENCY_SIX_BYTES_PER_SECOND, MAX_CONCURRENCY, OFFLINE_WAIT_MS, PART_ATTEMPTS, PART_BACKOFF_MS,
   PART_CEILING_MS, PART_STALL_MS, chooseConcurrency, uploadMultipart,
   resetDirectRefusalMemory, DIRECT_REFUSAL_MEMORY_MS,
 } from "@/lib/uploads/multipart-client";
@@ -643,9 +644,38 @@ describe("XHR part transfers", () => {
     expect(chooseConcurrency(CONCURRENCY_TWO_BYTES_PER_SECOND - 1)).toBe(1);
     expect(chooseConcurrency(CONCURRENCY_TWO_BYTES_PER_SECOND)).toBe(2);
     expect(chooseConcurrency(CONCURRENCY_THREE_BYTES_PER_SECOND)).toBe(3);
+    expect(chooseConcurrency(CONCURRENCY_FOUR_BYTES_PER_SECOND)).toBe(4);
+    expect(chooseConcurrency(CONCURRENCY_FIVE_BYTES_PER_SECOND)).toBe(5);
+    expect(chooseConcurrency(CONCURRENCY_SIX_BYTES_PER_SECOND)).toBe(6);
+    expect(chooseConcurrency(CONCURRENCY_SIX_BYTES_PER_SECOND * 100)).toBe(MAX_CONCURRENCY);
   });
 
-  it("drops to one part at a time after any stall", async () => {
+  it("uses six parts at once on a fast connection", async () => {
+    control();
+    FakeXhr.onSend = xhr => {
+      setTimeout(() => { xhr.progress(xhr.body!.size); xhr.respond(200, { etag: `e${FakeXhr.instances.length}` }); }, 1_000);
+    };
+    const result = uploadMultipart(new Blob([new Uint8Array(MB5 * 12)]), "clip.mp4", "video/mp4", undefined, undefined, "jobs", async () => {});
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(result).resolves.toHaveProperty("key", KEY);
+    expect(FakeXhr.instances).toHaveLength(12);
+    expect(FakeXhr.maxOpen).toBe(6);
+  });
+
+  it("raises parts in flight again after a stall once parts finish cleanly", async () => {
+    control();
+    FakeXhr.onSend = xhr => {
+      // The probe stalls once, then every part is fast.
+      if (FakeXhr.instances.length === 1) return;
+      setTimeout(() => { xhr.progress(xhr.body!.size); xhr.respond(200, { etag: `e${FakeXhr.instances.length}` }); }, 500);
+    };
+    const result = uploadMultipart(new Blob([new Uint8Array(MB5 * 16)]), "clip.mp4", "video/mp4", undefined, undefined, "jobs", async () => {});
+    await vi.advanceTimersByTimeAsync(PART_STALL_MS + 60_000);
+    await expect(result).resolves.toHaveProperty("key", KEY);
+    expect(FakeXhr.maxOpen).toBeGreaterThan(1);
+  });
+
+  it("goes one part at a time straight after a stall", async () => {
     control();
     FakeXhr.onSend = xhr => {
       // The probe stalls once, then every part is fast.

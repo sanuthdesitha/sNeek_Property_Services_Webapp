@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { describePdfFailure } from "@/lib/reports/pdf-failure";
 import { NotificationChannel, NotificationStatus, QuoteStatus, Role } from "@prisma/client";
 import { randomBytes } from "crypto";
 import { requireRole } from "@/lib/auth/session";
@@ -230,14 +231,19 @@ export async function POST(
     const html = buildQuoteHtml(quote, { ...branding, viewOnlineUrl: publicUrl });
 
     const attachments: Array<{ filename: string; content: Buffer }> = [];
+    // Every attachment that could not be made is listed with its reason, so a
+    // failed PDF render is visible in the preview and the send result instead
+    // of silently missing (2026-12-19).
+    const skippedAttachments: Array<{ filename: string; reason: string }> = [];
 
     // Quote PDF — the same document, sans the email-only CTA button.
     try {
       const { renderPdfFromHtml } = await import("@/lib/reports/pdf");
       const quotePdf = await renderPdfFromHtml(buildQuoteHtml(quote, branding), "quote PDF");
       if (quotePdf) attachments.push({ filename: "quote.pdf", content: quotePdf as Buffer });
-    } catch {
-      // quote PDF is non-critical — the email body carries the full quote
+    } catch (err) {
+      // The email body carries the full quote, so the email still goes.
+      skippedAttachments.push({ filename: "quote.pdf", reason: `PDF could not be created: ${describePdfFailure(err)}` });
     }
 
     // Best-effort: attach the service checklist (covered/not-covered + extras)
@@ -257,8 +263,9 @@ export async function POST(
         const pdf = await renderPdfFromHtml(checklistHtml, "quote checklist PDF");
         if (pdf) attachments.push({ filename: "service-checklist.pdf", content: pdf as Buffer });
       }
-    } catch {
-      // checklist PDF is non-critical
+    } catch (err) {
+      // The checklist PDF never blocks the quote email.
+      skippedAttachments.push({ filename: "service-checklist.pdf", reason: `PDF could not be created: ${describePdfFailure(err)}` });
     }
 
     // Optional add-ons list — full catalog grouped by category; prices only
@@ -274,15 +281,15 @@ export async function POST(
       const { renderPdfFromHtml } = await import("@/lib/reports/pdf");
       const pdf = await renderPdfFromHtml(addOnsHtml, "quote add-on list PDF");
       if (pdf) attachments.push({ filename: "optional-add-ons.pdf", content: pdf as Buffer });
-    } catch {
-      // add-on list PDF is non-critical
+    } catch (err) {
+      // The add-on list never blocks the quote email.
+      skippedAttachments.push({ filename: "optional-add-ons.pdf", reason: `PDF could not be created: ${describePdfFailure(err)}` });
     }
 
     // Reference images — read from storage by their upload key (the saved URL
     // is never requested; security review 2026-12-14), best-effort. A skipped
     // image is listed in `skippedAttachments` with its reason.
     const referenceImages = parseReferenceImages(quote.referenceImages);
-    const skippedAttachments: Array<{ filename: string; reason: string }> = [];
     for (let i = 0; i < referenceImages.length; i++) {
       const image = referenceImages[i];
       const filename = referenceImageFilename(image, i);

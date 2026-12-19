@@ -11,6 +11,7 @@ import {
   invoiceFileStem,
   requireInvoicePayeeSession,
 } from "@/lib/invoicing/access";
+import { pdfUnavailableResponse } from "@/lib/reports/pdf-response";
 
 // Payee = session.user.id, always. Never a caller-supplied id, which is what
 // makes it safe for this route to serve QA inspectors as well as cleaners.
@@ -49,7 +50,12 @@ async function buildInvoicePdfResponse(
 ) {
   const data = await getCleanerInvoiceData({ ...input, excludeInvoicedJobs: true });
   const html = buildCleanerInvoiceHtml(data);
-  const pdf = await renderCleanerInvoicePdf(html);
+  let pdf: Buffer;
+  try {
+    pdf = await renderCleanerInvoicePdf(html);
+  } catch (renderError) {
+    return pdfUnavailableResponse(renderError, "cleaner invoice PDF");
+  }
   const fileName = `${invoiceFileStem(data.payeeRole)}-${data.start
     .toISOString()
     .slice(0, 10)}-to-${data.end.toISOString().slice(0, 10)}.pdf`;
@@ -73,7 +79,7 @@ export async function GET(req: NextRequest) {
     const showHours = searchParams.get("showHours") !== "false";
     const inline = searchParams.get("inline") === "1" || searchParams.get("inline") === "true";
 
-    return buildInvoicePdfResponse(
+    return await buildInvoicePdfResponse(
       {
         userId: session.user.id,
         startDate,
@@ -95,7 +101,7 @@ export async function POST(req: NextRequest) {
   try {
     const session = await requireInvoicePayeeSession();
     const body = schema.parse(await req.json().catch(() => ({})));
-    return buildInvoicePdfResponse(
+    return await buildInvoicePdfResponse(
       {
         userId: session.user.id,
         startDate: body.startDate,
