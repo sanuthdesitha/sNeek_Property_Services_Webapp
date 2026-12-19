@@ -24,6 +24,14 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.18-cleaning-focus-job-types",
+    date: "2026-12-18",
+    author: "Cleaning focus by job type and property",
+    items: [
+      { change: "Today's cleaning focus card is a priority list: each focus with the cleaner's jobs today that it applies to (by property and job type). Cleaners without a matching job see nothing, and the popup on opening a job is gone.", covered: { tourKey: "cleaner.today", version: 5, stepIds: ["focus"] } },
+    ],
+  },
+  {
     release: "2026.12.18-cleaner-permission-lists",
     date: "2026-12-18",
     author: "Cleaner permission lists in Settings",

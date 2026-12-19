@@ -63,7 +63,7 @@ async function makeJob(name: string, data: { propertyId?: string; status?: "ASSI
 }
 
 function subject(jobId: string, userId = id("cleaner"), propertyId = id("property-a"), day = DAY): FocusJobSubject {
-  return { jobId, userId, propertyId, scheduledDate: new Date(`${day}T00:00:00.000Z`) };
+  return { jobId, userId, propertyId, scheduledDate: new Date(`${day}T00:00:00.000Z`), jobType: "AIRBNB_TURNOVER" };
 }
 
 describe.skipIf(!url)("cleaning focus (PostgreSQL)", () => {
@@ -166,7 +166,7 @@ describe.skipIf(!url)("cleaning focus (PostgreSQL)", () => {
     // A not-possible reason satisfies the gate; the office sees it on the job.
     await changeFocusProof(subject(job.id), focus.id, "IN_PROGRESS", { action: "notPossible", reason: "There are no wardrobes at this property" });
     expect(await missingFocusProof(subject(job.id))).toBeNull();
-    const office = await officeJobFocus({ id: job.id, propertyId: id("property-a"), scheduledDate: job.scheduledDate });
+    const office = await officeJobFocus({ id: job.id, propertyId: id("property-a"), scheduledDate: job.scheduledDate, jobType: "AIRBNB_TURNOVER" });
     expect(office).toMatchObject({ status: "found", appliesNow: true, proof: { notPossibleReason: "There are no wardrobes at this property", recordedBy: "Casey Cleaner" }, seen: [{ name: "Casey Cleaner" }] });
   });
 
@@ -252,17 +252,20 @@ describe.skipIf(!url)("cleaning focus (PostgreSQL)", () => {
     expect(period.counts!.NOT_FINISHED).toBeGreaterThanOrEqual(1);
   });
 
-  it("Today's card: active today with the pilot on for the cleaner; nothing when off or no focus today", async () => {
+  it("Today's card: lists today's matching jobs with the pilot on; nothing for other job types, when off or with no focus today", async () => {
     const todayKey = await organisationTodayKey();
     const end = new Date(`${todayKey}T00:00:00.000Z`);
     end.setUTCDate(end.getUTCDate() + 6);
+    const today = [{ jobId: "today-job", propertyId: id("property-a"), propertyName: "Property A", jobType: "AIRBNB_TURNOVER", time: "10:00" }];
     await setPilot("ON");
-    expect(await cleanerDashboardFocus(id("cleaner"), todayKey, [])).toEqual({ status: "none" });
+    expect(await cleanerDashboardFocus(id("cleaner"), todayKey, today)).toEqual({ status: "none" });
     await createFocusPeriod(admin, { ...wardrobes, startDate: todayKey, endDate: end.toISOString().slice(0, 10) });
-    expect(await cleanerDashboardFocus(id("cleaner"), todayKey, [])).toMatchObject({ status: "active", heading: "This week's focus", title: "Inside wardrobes", propertyNames: null });
-    await setPilot("SCOPED", { userIds: [id("partner")] });
+    expect(await cleanerDashboardFocus(id("cleaner"), todayKey, today)).toMatchObject({ status: "active", items: [{ heading: "This week's focus", title: "Inside wardrobes", jobs: [{ jobId: "today-job", propertyName: "Property A" }] }] });
+    expect(await cleanerDashboardFocus(id("cleaner"), todayKey, [{ ...today[0], jobType: "GENERAL_CLEAN" }])).toEqual({ status: "none" });
     expect(await cleanerDashboardFocus(id("cleaner"), todayKey, [])).toEqual({ status: "none" });
+    await setPilot("SCOPED", { userIds: [id("partner")] });
+    expect(await cleanerDashboardFocus(id("cleaner"), todayKey, today)).toEqual({ status: "none" });
     await setPilot("OFF");
-    expect(await cleanerDashboardFocus(id("partner"), todayKey, [])).toEqual({ status: "none" });
+    expect(await cleanerDashboardFocus(id("partner"), todayKey, today)).toEqual({ status: "none" });
   });
 });

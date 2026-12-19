@@ -182,11 +182,12 @@ export default async function CleanerTodayPage() {
   const weekCount = jobs.filter((job) => !isOffer(job) && job.scheduledDate >= todayStart && job.scheduledDate < nextWeek).length;
   const visibleAttention = (attentionResult ?? []).filter((item) => Number(item.count) > 0);
 
-  // Cleaning focus (pilot "Cleaning focus"): the period active today, for this
-  // cleaner or one of today's job properties; nothing when none applies.
-  const todayProperties = Array.from(new Map(todayJobs.map((job) => [job.propertyId, { id: job.propertyId, name: job.property.name }])).values());
+  // Cleaning focus (pilot "Cleaning focus"): a priority on this cleaner's
+  // jobs still to do today whose day, property and job type a focus covers;
+  // nothing when none applies.
+  const focusJobs = routeJobs.map((job) => ({ jobId: job.id, propertyId: job.propertyId, propertyName: job.property.name, jobType: job.jobType, time: job.startTime }));
   const cleaningFocus = await organisationTodayKey()
-    .then((focusDayKey) => cleanerDashboardFocus(session.user.id, focusDayKey, todayProperties))
+    .then((focusDayKey) => cleanerDashboardFocus(session.user.id, focusDayKey, focusJobs))
     .catch(() => ({ status: "unavailable" as const }));
 
   const myDayRows: MyDayRow[] = todayJobs.map((job) => ({
@@ -224,7 +225,7 @@ export default async function CleanerTodayPage() {
         <ClockStateCard state={clock} />
       </div>
 
-      {/* This week's or fortnight's cleaning focus: the one extra thing at every property. */}
+      {/* Cleaning focus: the extra area to clean on today's matching jobs, as a priority. */}
       {cleaningFocus.status !== "none" ? (
         <div {...tourTarget("cleaner.today.focus")}>
           <CleaningFocusCard focus={cleaningFocus} />

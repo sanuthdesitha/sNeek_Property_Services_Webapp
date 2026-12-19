@@ -12,6 +12,7 @@ import {
   effectiveLastDay,
   findOverlap,
   focusCoversDate,
+  focusCoversJobType,
   focusCoversProperty,
   focusForJob,
   focusHeading,
@@ -31,8 +32,10 @@ const window = (patch: Partial<FocusWindow> = {}): FocusWindow => ({
   endedOn: null,
   allProperties: true,
   propertyIds: [],
+  jobTypes: ["AIRBNB_TURNOVER"],
   ...patch,
 });
+const T = ["AIRBNB_TURNOVER"];
 
 describe("dates", () => {
   it("defaults the end to 14 days in all, 7 in one tap, across month ends", () => {
@@ -64,38 +67,62 @@ describe("dates", () => {
 describe("one focus per job date and property", () => {
   it("refuses a second all-properties focus on a shared day, allows the next day", () => {
     const saved = [window()];
-    expect(findOverlap({ startDate: "2026-12-14", endDate: "2026-12-20", endedOn: null, allProperties: true, propertyIds: [] }, saved)?.id).toBe("f1");
-    expect(findOverlap({ startDate: "2026-12-15", endDate: "2026-12-28", endedOn: null, allProperties: true, propertyIds: [] }, saved)).toBeNull();
+    expect(findOverlap({ startDate: "2026-12-14", endDate: "2026-12-20", endedOn: null, allProperties: true, propertyIds: [], jobTypes: T }, saved)?.id).toBe("f1");
+    expect(findOverlap({ startDate: "2026-12-15", endDate: "2026-12-28", endedOn: null, allProperties: true, propertyIds: [], jobTypes: T }, saved)).toBeNull();
   });
 
   it("selected properties clash only when they share a property (or one side is all properties)", () => {
     const saved = [window({ allProperties: false, propertyIds: ["p1", "p2"] })];
-    expect(findOverlap({ startDate: "2026-12-03", endDate: "2026-12-09", endedOn: null, allProperties: false, propertyIds: ["p3"] }, saved)).toBeNull();
-    expect(findOverlap({ startDate: "2026-12-03", endDate: "2026-12-09", endedOn: null, allProperties: false, propertyIds: ["p2"] }, saved)?.id).toBe("f1");
-    expect(findOverlap({ startDate: "2026-12-03", endDate: "2026-12-09", endedOn: null, allProperties: true, propertyIds: [] }, saved)?.id).toBe("f1");
+    expect(findOverlap({ startDate: "2026-12-03", endDate: "2026-12-09", endedOn: null, allProperties: false, propertyIds: ["p3"], jobTypes: T }, saved)).toBeNull();
+    expect(findOverlap({ startDate: "2026-12-03", endDate: "2026-12-09", endedOn: null, allProperties: false, propertyIds: ["p2"], jobTypes: T }, saved)?.id).toBe("f1");
+    expect(findOverlap({ startDate: "2026-12-03", endDate: "2026-12-09", endedOn: null, allProperties: true, propertyIds: [], jobTypes: T }, saved)?.id).toBe("f1");
   });
 
   it("an edit does not clash with itself; an ended focus frees the days from the day it ended", () => {
-    expect(findOverlap({ id: "f1", startDate: "2026-12-01", endDate: "2026-12-07", endedOn: null, allProperties: true, propertyIds: [] }, [window()])).toBeNull();
+    expect(findOverlap({ id: "f1", startDate: "2026-12-01", endDate: "2026-12-07", endedOn: null, allProperties: true, propertyIds: [], jobTypes: T }, [window()])).toBeNull();
     const ended = [window({ endedOn: "2026-12-05" })];
-    expect(findOverlap({ startDate: "2026-12-05", endDate: "2026-12-18", endedOn: null, allProperties: true, propertyIds: [] }, ended)).toBeNull();
-    expect(findOverlap({ startDate: "2026-12-04", endDate: "2026-12-18", endedOn: null, allProperties: true, propertyIds: [] }, ended)?.id).toBe("f1");
+    expect(findOverlap({ startDate: "2026-12-05", endDate: "2026-12-18", endedOn: null, allProperties: true, propertyIds: [], jobTypes: T }, ended)).toBeNull();
+    expect(findOverlap({ startDate: "2026-12-04", endDate: "2026-12-18", endedOn: null, allProperties: true, propertyIds: [], jobTypes: T }, ended)?.id).toBe("f1");
   });
 
   it("picks the focus for a job by day and property", () => {
     const focuses = [window({ id: "a", allProperties: false, propertyIds: ["p1"] }), window({ id: "b", startDate: "2026-12-15", endDate: "2026-12-28" })];
-    expect(focusForJob(focuses, { dateKey: "2026-12-02", propertyId: "p1" })?.id).toBe("a");
-    expect(focusForJob(focuses, { dateKey: "2026-12-02", propertyId: "p9" })).toBeNull();
-    expect(focusForJob(focuses, { dateKey: "2026-12-20", propertyId: "p9" })?.id).toBe("b");
+    expect(focusForJob(focuses, { dateKey: "2026-12-02", propertyId: "p1", jobType: "AIRBNB_TURNOVER" })?.id).toBe("a");
+    expect(focusForJob(focuses, { dateKey: "2026-12-02", propertyId: "p9", jobType: "AIRBNB_TURNOVER" })).toBeNull();
+    expect(focusForJob(focuses, { dateKey: "2026-12-20", propertyId: "p9", jobType: "AIRBNB_TURNOVER" })?.id).toBe("b");
     expect(focusCoversProperty({ allProperties: false, propertyIds: ["p1"] }, null)).toBe(false);
+  });
+
+  it("applies only to the job types it lists: a general clean or end of lease gets no turnover focus", () => {
+    const focuses = [window({ id: "a" })];
+    expect(focusForJob(focuses, { dateKey: "2026-12-02", propertyId: "p1", jobType: "GENERAL_CLEAN" })).toBeNull();
+    expect(focusForJob(focuses, { dateKey: "2026-12-02", propertyId: "p1", jobType: "END_OF_LEASE" })).toBeNull();
+    expect(focusForJob(focuses, { dateKey: "2026-12-02", propertyId: "p1", jobType: null })).toBeNull();
+    expect(focusCoversJobType(window({ jobTypes: ["AIRBNB_TURNOVER", "COMMERCIAL_RECURRING"] }), "COMMERCIAL_RECURRING")).toBe(true);
+  });
+
+  it("lets two focuses share days when their job types differ, but not when one type is shared", () => {
+    const saved = [window()];
+    expect(findOverlap({ startDate: "2026-12-03", endDate: "2026-12-09", endedOn: null, allProperties: true, propertyIds: [], jobTypes: ["COMMERCIAL_RECURRING"] }, saved)).toBeNull();
+    expect(findOverlap({ startDate: "2026-12-03", endDate: "2026-12-09", endedOn: null, allProperties: true, propertyIds: [], jobTypes: ["COMMERCIAL_RECURRING", "AIRBNB_TURNOVER"] }, saved)?.id).toBe("f1");
+  });
+
+  it("lets separate focuses run on the same days at different properties", () => {
+    const saved = [window({ allProperties: false, propertyIds: ["p1"] })];
+    expect(findOverlap({ startDate: "2026-12-01", endDate: "2026-12-14", endedOn: null, allProperties: false, propertyIds: ["p2"], jobTypes: T }, saved)).toBeNull();
   });
 });
 
 describe("input", () => {
   const valid = { title: "Inside wardrobes", instructions: "Vacuum the floor and shelves, wipe the rail.", startDate: "2026-12-01", endDate: "2026-12-14" };
 
-  it("defaults to proof required and all properties", () => {
-    expect(focusInput.parse(valid)).toMatchObject({ proofRequired: true, allProperties: true, propertyIds: [] });
+  it("defaults to proof required, all properties for the API and Airbnb turnovers only", () => {
+    expect(focusInput.parse(valid)).toMatchObject({ proofRequired: true, allProperties: true, propertyIds: [], jobTypes: ["AIRBNB_TURNOVER"] });
+  });
+
+  it("refuses an empty or unknown job type list", () => {
+    expect(focusInput.safeParse({ ...valid, jobTypes: [] }).success).toBe(false);
+    expect(focusInput.safeParse({ ...valid, jobTypes: ["HOUSE_SITTING"] }).success).toBe(false);
   });
 
   it("refuses an end before the start, more than 28 days, a non-date and no chosen property", () => {

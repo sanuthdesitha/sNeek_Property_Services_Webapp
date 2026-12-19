@@ -17,8 +17,7 @@ import {
   FOCUS_REASON_MAX,
   dateFromKey,
   dateKeyOf,
-  focusCoversDate,
-  focusCoversProperty,
+  focusCoversJob,
   focusHeading,
   isFocusPhotoKey,
   proofSatisfied,
@@ -33,7 +32,7 @@ export class FocusJobError extends Error {
 }
 
 /** The job facts every decision needs. */
-export type FocusJobSubject = { jobId: string; userId: string; propertyId: string | null; scheduledDate: Date };
+export type FocusJobSubject = { jobId: string; userId: string; propertyId: string | null; scheduledDate: Date; jobType: string | null };
 
 const FINISHED: JobStatus[] = [JobStatus.SUBMITTED, JobStatus.QA_REVIEW, JobStatus.COMPLETED, JobStatus.INVOICED];
 
@@ -45,27 +44,29 @@ function windowOf(row: CleaningFocus): FocusWindow {
     endedOn: dateKeyOf(row.endedOn),
     allProperties: row.allProperties,
     propertyIds: row.propertyIds,
+    jobTypes: row.jobTypes,
   };
 }
 
 /**
- * The focus saved now that covers this day and property, not ended. Throws
- * when it cannot be read (each caller decides what a failed read means).
+ * The focus saved now that covers this day, property and job type, not
+ * ended. Throws when it cannot be read (each caller decides what a failed
+ * read means).
  */
-export async function focusCovering(dateKey: string, propertyId: string | null): Promise<CleaningFocus | null> {
+export async function focusCovering(dateKey: string, propertyId: string | null, jobType: string | null): Promise<CleaningFocus | null> {
   const day = dateFromKey(dateKey);
   const rows = await db.cleaningFocus.findMany({
     where: { endedAt: null, startDate: { lte: day }, endDate: { gte: day } },
     orderBy: [{ startDate: "asc" }, { createdAt: "asc" }],
     take: 20,
   });
-  return rows.find((row) => focusCoversDate(windowOf(row), dateKey) && focusCoversProperty(windowOf(row), propertyId)) ?? null;
+  return rows.find((row) => focusCoversJob(windowOf(row), { dateKey, propertyId, jobType })) ?? null;
 }
 
 /** The focus for this job and cleaner now: pilot on for them or the property, and a focus covering the job's day. */
 export async function focusForCleanerJob(subject: FocusJobSubject): Promise<CleaningFocus | null> {
   if (!(await isPilotOn("cleaning-focus", { userId: subject.userId, propertyId: subject.propertyId }))) return null;
-  return focusCovering(dateKeyOf(subject.scheduledDate)!, subject.propertyId);
+  return focusCovering(dateKeyOf(subject.scheduledDate)!, subject.propertyId, subject.jobType);
 }
 
 async function firstClockIn(jobId: string): Promise<Date | null> {
@@ -228,10 +229,10 @@ export type OfficeJobFocusView =
  * the job, else the focus saved now that covers the job's day and property
  * (whatever the pilot state, so the office sees what was asked).
  */
-export async function officeJobFocus(job: { id: string; propertyId: string | null; scheduledDate: Date }): Promise<OfficeJobFocusView> {
+export async function officeJobFocus(job: { id: string; propertyId: string | null; scheduledDate: Date; jobType: string | null }): Promise<OfficeJobFocusView> {
   const proof = await db.cleaningFocusProof.findFirst({ where: { jobId: job.id }, orderBy: { updatedAt: "desc" }, include: { focus: true } });
   const dateKey = dateKeyOf(job.scheduledDate)!;
-  const focus = proof?.focus ?? (await focusCovering(dateKey, job.propertyId));
+  const focus = proof?.focus ?? (await focusCovering(dateKey, job.propertyId, job.jobType));
   if (!focus) return { status: "none" };
   const seenRows = await db.cleaningFocusSeen.findMany({ where: { focusId: focus.id, jobId: job.id }, orderBy: { seenAt: "asc" } });
   const ids = Array.from(new Set([...seenRows.map((row) => row.userId), proof?.recordedById, proof?.updatedById].filter((id): id is string => Boolean(id))));
@@ -241,7 +242,7 @@ export async function officeJobFocus(job: { id: string; propertyId: string | nul
   return {
     status: "found",
     focus: { id: focus.id, title: focus.title, instructions: focus.instructions, startDate: window.startDate, endDate: window.endDate, proofRequired: focus.proofRequired, ended: Boolean(focus.endedAt) },
-    appliesNow: !focus.endedAt && focusCoversDate(window, dateKey) && focusCoversProperty(window, job.propertyId),
+    appliesNow: !focus.endedAt && focusCoversJob(window, { dateKey, propertyId: job.propertyId, jobType: job.jobType }),
     proof: proof
       ? {
           photoKeys: proof.photoKeys,
@@ -257,38 +258,60 @@ export async function officeJobFocus(job: { id: string; propertyId: string | nul
   };
 }
 
-/** The cleaner's Today card: the focus active today for them (all properties, or one of today's job properties). */
-export type DashboardFocus =
-  | { status: "none" }
-  | { status: "unavailable" }
-  | { status: "active"; title: string; instructions: string; startDate: string; endDate: string; heading: string; proofRequired: boolean; propertyNames: string[] | null };
+/** One of today's jobs that has a focus, as the Today card lists it. */
+export type DashboardFocusJob = { jobId: string; time: string | null; propertyName: string };
 
-export async function cleanerDashboardFocus(userId: string, todayKey: string, todayProperties: ReadonlyArray<{ id: string; name: string }>): Promise<DashboardFocus> {
+/** One focus with the cleaner's jobs today that it applies to. */
+export type DashboardFocusItem = {
+  focusId: string;
+  title: string;
+  instructions: string;
+  startDate: string;
+  endDate: string;
+  heading: string;
+  proofRequired: boolean;
+  jobs: DashboardFocusJob[];
+};
+
+/** The cleaner's Today card: the focuses on their own jobs today (nothing when none applies). */
+export type DashboardFocus = { status: "none" } | { status: "unavailable" } | { status: "active"; items: DashboardFocusItem[] };
+
+/** What the Today card needs of one of the cleaner's jobs today. */
+export type DashboardFocusSubject = { jobId: string; propertyId: string | null; propertyName: string; jobType: string | null; time: string | null };
+
+/**
+ * The focuses on this cleaner's jobs today, in the order of the jobs: each
+ * job is matched by day, property and job type, and only when the pilot is on
+ * for the cleaner or that property. A cleaner without a matching job sees
+ * nothing (2026-12-18: a focus is a priority on today's jobs, not a notice to
+ * everyone).
+ */
+export async function cleanerDashboardFocus(userId: string, todayKey: string, todayJobs: ReadonlyArray<DashboardFocusSubject>): Promise<DashboardFocus> {
   try {
-    const subjects = [{ userId }, ...todayProperties.map((property) => ({ userId, propertyId: property.id }))];
-    const pilotOn = (await Promise.all(subjects.map((subject) => isPilotOn("cleaning-focus", subject)))).some(Boolean);
-    if (!pilotOn) return { status: "none" };
+    if (todayJobs.length === 0) return { status: "none" };
     const day = dateFromKey(todayKey);
     const rows = await db.cleaningFocus.findMany({ where: { endedAt: null, startDate: { lte: day }, endDate: { gte: day } }, orderBy: [{ startDate: "asc" }, { createdAt: "asc" }], take: 20 });
-    for (const row of rows) {
+    if (rows.length === 0) return { status: "none" };
+    const items = new Map<string, DashboardFocusItem>();
+    for (const job of todayJobs) {
+      const row = rows.find((candidate) => focusCoversJob(windowOf(candidate), { dateKey: todayKey, propertyId: job.propertyId, jobType: job.jobType }));
+      if (!row) continue;
+      if (!(await isPilotOn("cleaning-focus", { userId, propertyId: job.propertyId }))) continue;
       const window = windowOf(row);
-      if (!focusCoversDate(window, todayKey)) continue;
-      if (row.allProperties) {
-        if (!(await isPilotOn("cleaning-focus", { userId }))) {
-          const scoped = await Promise.all(todayProperties.map((property) => isPilotOn("cleaning-focus", { userId, propertyId: property.id })));
-          if (!scoped.some(Boolean)) continue;
-        }
-        return { status: "active", title: row.title, instructions: row.instructions, startDate: window.startDate, endDate: window.endDate, heading: focusHeading(window.startDate, window.endDate), proofRequired: row.proofRequired, propertyNames: null };
-      }
-      const here = [];
-      for (const property of todayProperties) {
-        if (row.propertyIds.includes(property.id) && (await isPilotOn("cleaning-focus", { userId, propertyId: property.id }))) here.push(property.name);
-      }
-      if (here.length > 0) {
-        return { status: "active", title: row.title, instructions: row.instructions, startDate: window.startDate, endDate: window.endDate, heading: focusHeading(window.startDate, window.endDate), proofRequired: row.proofRequired, propertyNames: Array.from(new Set(here)) };
-      }
+      const item = items.get(row.id) ?? {
+        focusId: row.id,
+        title: row.title,
+        instructions: row.instructions,
+        startDate: window.startDate,
+        endDate: window.endDate,
+        heading: focusHeading(window.startDate, window.endDate),
+        proofRequired: row.proofRequired,
+        jobs: [],
+      };
+      item.jobs.push({ jobId: job.jobId, time: job.time, propertyName: job.propertyName });
+      items.set(row.id, item);
     }
-    return { status: "none" };
+    return items.size > 0 ? { status: "active", items: Array.from(items.values()) } : { status: "none" };
   } catch (error) {
     console.error("[cleaning-focus] the cleaner's focus could not be read", error);
     return { status: "unavailable" };
