@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { NotificationChannel, NotificationStatus, Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
+import { readSafeguardOverride, safeguardRefusalResponse } from "@/lib/notifications/safeguards/override";
 import { db } from "@/lib/db";
 import { sendEmailDetailed } from "@/lib/notifications/email";
 import { z } from "zod";
@@ -44,8 +45,11 @@ export async function POST(
   { params }: { params: { jobId: string } }
 ) {
   try {
-    await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
-    const body = schema.parse(await req.json().catch(() => ({})));
+    const session = await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
+    const raw: unknown = await req.json().catch(() => ({}));
+    const body = schema.parse(raw);
+    // "Send anyway": honoured only for a live ADMIN or OPS_MANAGER acting as themselves.
+    const safeguardOverride = readSafeguardOverride(raw, session);
 
     const job = await db.job.findUnique({
       where: { id: params.jobId },
@@ -124,7 +128,7 @@ export async function POST(
       html: emailTemplate.html,
       attachments: [attachment],
       // A person pressed share: the client's own switches do not stop it.
-      safeguard: { typeKey: "client.documents", officeDecision: true },
+      safeguard: { typeKey: "client.documents", officeDecision: true, override: safeguardOverride },
     });
     const sent = sentResult.ok;
 
@@ -142,6 +146,8 @@ export async function POST(
     });
 
     if (!sent) {
+      // A safeguard stopped it: say which, so the sender can be asked "Send anyway?".
+      if (sentResult.suppressed) return safeguardRefusalResponse(sentResult.suppressed.reason, session);
       return NextResponse.json({ error: sentResult.error ?? "Email provider failed to send report." }, { status: 502 });
     }
 

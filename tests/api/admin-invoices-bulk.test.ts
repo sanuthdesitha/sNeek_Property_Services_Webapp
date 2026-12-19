@@ -126,7 +126,13 @@ describe("single-invoice routes call the same shared actions", () => {
   it("send, xero-push and PATCH delegate to the lib functions the bulk route uses", async () => {
     await singleSend(new NextRequest("http://localhost/api/admin/invoices/d1/send", { method: "POST", body: JSON.stringify({ to: "a@b.test" }) }), { params: { id: "d1" } });
     // Wave D send options are explicit; none sent = today's behaviour (no link, no push).
-    expect(m.send).toHaveBeenCalledWith({ invoiceId: "d1", to: "a@b.test", origin: "http://localhost", actorId: "ops", options: { includePaymentLink: false, pushToXero: false } });
+    expect(m.send).toHaveBeenCalledWith({
+      invoiceId: "d1", to: "a@b.test", origin: "http://localhost", actorId: "ops", options: { includePaymentLink: false, pushToXero: false },
+      manual: { canOverride: true, override: null, previewSkipped: false },
+    });
+    // "Send anyway" (2026-12-19): an OPS_MANAGER's confirmed override and a send without the preview.
+    await singleSend(new NextRequest("http://localhost/api/admin/invoices/d1/send", { method: "POST", body: JSON.stringify({ previewSkipped: true, safeguardOverride: { reasons: ["QUIET_HOURS", "EMERGENCY_STOP"] } }) }), { params: { id: "d1" } });
+    expect(m.send).toHaveBeenLastCalledWith(expect.objectContaining({ manual: { canOverride: true, override: { actorUserId: "ops", reasons: ["QUIET_HOURS"] }, previewSkipped: true } }));
     await singleXero(new NextRequest("http://localhost/api/admin/invoices/d1/xero-push", { method: "POST" }), { params: { id: "d1" } });
     expect(m.xero).toHaveBeenCalledWith("d1", "ops");
     const patched = await singlePatch(new NextRequest("http://localhost/api/admin/invoices/d2", { method: "PATCH", body: JSON.stringify({ status: "APPROVED" }) }), { params: { id: "d2" } });

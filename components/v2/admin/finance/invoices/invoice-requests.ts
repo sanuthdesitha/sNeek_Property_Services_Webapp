@@ -3,14 +3,16 @@
  * old estate-invoices.tsx sent; collected here so dialogs and row actions do
  * not each rebuild them.
  */
+import { sendWithSafeguardOverride } from "@/components/v2/shared/safeguard-override";
+
 export type RequestOutcome<TBody = Record<string, unknown>> = {
   ok: boolean;
   status: number;
   body: TBody & { error?: string };
 };
 
-async function send<TBody>(url: string, init?: RequestInit): Promise<RequestOutcome<TBody>> {
-  const response = await fetch(url, init);
+async function send<TBody>(url: string, init?: RequestInit, request: typeof fetch = fetch): Promise<RequestOutcome<TBody>> {
+  const response = await request(url, init);
   const body = (await response.json().catch(() => ({}))) as TBody & { error?: string };
   return { ok: response.ok, status: response.status, body };
 }
@@ -75,10 +77,20 @@ export function createBlankInvoiceRequest(input: { clientId: string; periodStart
 /** Send options are explicit; leaving them out keeps the old behaviour (no link, no push). */
 export type SendRequestOptions = { includePaymentLink?: boolean; pushToXero?: boolean };
 
-export function sendInvoiceRequest(id: string, to: string, options: SendRequestOptions = {}) {
+/** `previewSkipped`: the sender confirmed sending without the preview having loaded (recorded). */
+export type SendRequestExtras = { previewSkipped?: boolean };
+
+/** A manual send: when a sending safeguard stops it, an ADMIN or OPS_MANAGER is asked "Send anyway?". */
+export function sendInvoiceRequest(id: string, to: string, options: SendRequestOptions = {}, extras: SendRequestExtras = {}) {
   return send<{ paymentLink?: string; xeroPush?: { outcome: "pushed" | "already-pushed" | "failed"; error?: string } }>(
     `/api/admin/invoices/${id}/send`,
-    json("POST", { ...(to ? { to } : {}), ...(options.includePaymentLink ? { includePaymentLink: true } : {}), ...(options.pushToXero ? { pushToXero: true } : {}) }),
+    json("POST", {
+      ...(to ? { to } : {}),
+      ...(options.includePaymentLink ? { includePaymentLink: true } : {}),
+      ...(options.pushToXero ? { pushToXero: true } : {}),
+      ...(extras.previewSkipped ? { previewSkipped: true } : {}),
+    }),
+    sendWithSafeguardOverride as typeof fetch,
   );
 }
 

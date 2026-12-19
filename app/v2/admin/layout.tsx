@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { PortalShell, type NavItem } from "@/components/v2/portal/portal-shell";
+import { SafeguardOverrideHost } from "@/components/v2/shared/safeguard-override";
 import type { AdminAttentionCounts } from "@/lib/admin/attention-counts";
 import {
   LayoutDashboard,
@@ -145,6 +146,8 @@ export default function V2AdminLayout({ children }: { children: React.ReactNode 
       <PortalShell accent="admin" wordmark="sNeek" nav={nav} roleLabel="Admin">
         {children}
       </PortalShell>
+      {/* "Send anyway?" when a sending safeguard stops a manual send. */}
+      <SafeguardOverrideHost />
     </div>
   );
 }

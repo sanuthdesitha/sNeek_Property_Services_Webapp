@@ -46,9 +46,12 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
+import { useFramedPreview } from "@/hooks/use-framed-preview";
+import { FramedPreviewFrame } from "@/components/v2/ui/framed-preview";
 import { downloadFromApi } from "@/lib/client/download";
 import { cn } from "@/lib/utils";
 import { useBasicConfirmDialog } from "@/components/shared/use-basic-confirm";
+import { sendWithSafeguardOverride } from "@/components/v2/shared/safeguard-override";
 import { TwoStepConfirmDialog } from "@/components/shared/two-step-confirm-dialog";
 import { REASON_CHOICES } from "@/lib/confirmations/reasons";
 import { sensitiveVerificationText, type SensitiveCredentialsInput } from "@/lib/security/pin-rules";
@@ -275,6 +278,9 @@ export function ClientInvoicesPage() {
 
   // Send dialog
   const [showSend, setShowSend] = useState(false);
+  // The send preview is fetched, not framed directly: the app refuses to be framed (2026-12-19).
+  const sendPreviewHref = showSend && selected ? `/api/admin/invoices/${selected.id}/pdf?inline=1` : null;
+  const { preview: sendPreview, retry: retrySendPreview } = useFramedPreview(sendPreviewHref, "pdf");
   const [sendEmail, setSendEmail] = useState("");
   const [sendReviewed, setSendReviewed] = useState(false);
 
@@ -438,11 +444,22 @@ export function ClientInvoicesPage() {
 
   async function sendInvoice() {
     if (!selected) return;
+    // Without a loaded preview the sender may still send, after confirming it (recorded).
+    const previewSkipped = sendPreview.state !== "ready";
+    if (previewSkipped) {
+      const ok = await confirm({
+        title: "Send anyway?",
+        description: `The invoice preview has not loaded${sendPreview.state === "failed" ? ` (${sendPreview.message})` : ""}. Send ${selected.invoiceNumber} without seeing it? This is recorded in the invoice history.`,
+        confirmLabel: "Send anyway",
+      });
+      if (!ok) return;
+    }
     setBusy("send");
-    const res = await fetch(`/api/admin/invoices/${selected.id}/send`, {
+    // A manual send: when a sending safeguard stops it, an ADMIN or OPS_MANAGER is asked "Send anyway?".
+    const res = await sendWithSafeguardOverride(`/api/admin/invoices/${selected.id}/send`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(sendEmail ? { to: sendEmail } : {}),
+      body: JSON.stringify({ ...(sendEmail ? { to: sendEmail } : {}), ...(previewSkipped ? { previewSkipped: true } : {}) }),
     });
     const body = await res.json().catch(() => ({}));
     setBusy(null);
@@ -946,11 +963,7 @@ export function ClientInvoicesPage() {
             </p>
             {selected && (
               <div className="rounded-lg border overflow-hidden bg-muted/20">
-                <iframe
-                  title="Invoice preview"
-                  src={`/api/admin/invoices/${selected.id}/pdf?inline=1`}
-                  className="h-[52vh] w-full"
-                />
+                <FramedPreviewFrame preview={sendPreview} title="Invoice preview" href={sendPreviewHref} onRetry={retrySendPreview} className="h-[52vh] w-full" />
               </div>
             )}
             {selected && (

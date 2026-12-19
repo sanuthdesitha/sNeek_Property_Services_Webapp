@@ -24,6 +24,21 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.19-send-anyway",
+    date: "2026-12-19",
+    author: "Previews in the window and Send anyway",
+    items: [
+      {
+        change: "The invoice Send window shows the PDF in the window; sending before it shows, or past a sending safeguard, asks Send anyway and records it.",
+        covered: { tourKey: "admin.finance.send", version: 6, stepIds: ["sendAnyway"] },
+      },
+      {
+        change: "Quote send, report share and the message composer ask Send anyway when a sending safeguard stops a send.",
+        noVisibleChange: "Only a confirmation that appears after a stopped send; no control on these pages changed.",
+      },
+    ],
+  },
+  {
     release: "2026.12.19-guest-features-by-job-type",
     date: "2026-12-19",
     author: "Guest features follow the job type",

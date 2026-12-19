@@ -26,6 +26,8 @@ import { deriveTypeKey, messageClassFor, quietPolicyFor, type MessageClass } fro
 import { limitGroupFor, transportsInGroup, type GuardedTransport, type SafeguardSettings, type SuppressionReason } from "./config";
 import { decideOutbound, isInQuietHours, type GuardFacts, type PauseHit } from "./decide";
 import { readSafeguardSettings } from "./store";
+import { OVERRIDE_REASON_PREFIX, isOverridableReason } from "./override-shared";
+import type { SafeguardOverride } from "./override";
 
 /** What a producer may tell the gate. Only the security class can be asserted. */
 export type SafeguardMeta = {
@@ -52,6 +54,13 @@ export type SafeguardMeta = {
   officeDecision?: boolean;
   /** Internal: a message held over quiet hours being sent once. */
   releasedFromHold?: boolean;
+  /**
+   * An ADMIN or OPS_MANAGER confirmed "Send anyway" for this manual send
+   * (read by the route with readSafeguardOverride). Honoured only with
+   * `officeDecision`, and only for the overridable safeguards; recorded on
+   * the safeguard row and in the audit log under that person.
+   */
+  override?: SafeguardOverride | null;
 };
 
 /** The payload kept while a message is held over quiet hours. */
@@ -183,6 +192,18 @@ function prepare(request: OutboundRequest): Prepared {
   };
 }
 
+/** The safeguards a person overrode for this send; only for a manual (office) send. */
+function overridesFor(meta: SafeguardMeta | null | undefined): ReadonlySet<SuppressionReason> | undefined {
+  if (!meta?.officeDecision || !meta.override?.actorUserId) return undefined;
+  const reasons = meta.override.reasons.filter(isOverridableReason);
+  return reasons.length ? new Set<SuppressionReason>(reasons) : undefined;
+}
+
+/** An overridden message is ALLOWED and keeps what was overridden in its reason. */
+function overriddenReason(overridden: readonly SuppressionReason[] | undefined): string | null {
+  return overridden?.length ? `${OVERRIDE_REASON_PREFIX}${overridden.join(",")}` : null;
+}
+
 async function decideUnderLock(
   prepared: Prepared,
   request: OutboundRequest,
@@ -238,6 +259,7 @@ async function decideUnderLock(
       inQuietHours,
       releasedFromHold: request.meta?.releasedFromHold === true,
       holdable,
+      overrides: overridesFor(request.meta),
     };
     const decision = decideOutbound(facts, limits);
     const event = await tx.outboundMessageEvent.create({ data: {
@@ -249,10 +271,27 @@ async function decideUnderLock(
       contentHash: prepared.hash,
       messageClass: prepared.messageClass,
       decision: decision.decision,
-      reason: decision.decision === "ALLOWED" ? null : decision.reason,
+      reason: decision.decision === "ALLOWED" ? overriddenReason(decision.overridden) : decision.reason,
       subject: prepared.subject,
       ...(decision.decision === "HELD" && request.holdPayload ? { heldPayload: request.holdPayload as unknown as Prisma.InputJsonValue } : {}),
     }, select: { id: true } });
+    const override = request.meta?.override;
+    if (decision.decision === "ALLOWED" && decision.overridden?.length && override) {
+      // Who let this one message past which safeguards (never the address or the body).
+      await tx.auditLog.create({ data: {
+        userId: override.actorUserId,
+        action: "SAFEGUARD_OVERRIDDEN",
+        entity: "OutboundMessageEvent",
+        entityId: event.id,
+        after: {
+          reasons: decision.overridden,
+          transport: prepared.transport,
+          typeKey: prepared.typeKey,
+          entityKey: prepared.entityKey,
+          recipientUserId: account?.id ?? request.meta?.recipientUserId ?? null,
+        },
+      } });
+    }
     return { decision, eventId: event.id };
   }, { timeout: 15_000 });
 }
@@ -273,7 +312,12 @@ export async function guardOutbound(request: OutboundRequest, now = new Date()):
         logger.error({ err: error, typeKey: prepared.typeKey }, "[safeguards] breaker evaluation failed");
       });
     }
-    if (decision.decision === "ALLOWED") return { allowed: true, eventId, messageClass: prepared.messageClass };
+    if (decision.decision === "ALLOWED") {
+      if (decision.overridden?.length) {
+        logger.warn({ transport: prepared.transport, typeKey: prepared.typeKey, overridden: decision.overridden }, "[safeguards] safeguard overridden for a manual send");
+      }
+      return { allowed: true, eventId, messageClass: prepared.messageClass };
+    }
     logger.warn({ transport: prepared.transport, typeKey: prepared.typeKey, reason: decision.reason }, "[safeguards] outbound message not sent");
     return { allowed: false, eventId, reason: decision.reason, held: decision.decision === "HELD", messageClass: prepared.messageClass };
   } catch (error) {

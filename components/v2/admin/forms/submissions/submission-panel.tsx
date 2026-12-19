@@ -10,6 +10,8 @@
  * kept as history on the server and listed here.
  */
 import * as React from "react";
+import { useFramedPreview } from "@/hooks/use-framed-preview";
+import { FramedPreviewFrame } from "@/components/v2/ui/framed-preview";
 import { format } from "date-fns";
 import { ESidePanel } from "@/components/v2/ui/side-panel";
 import { EButton } from "@/components/v2/ui/primitives";
@@ -147,7 +149,7 @@ export function SubmissionPanel({ submissionId, canWrite, onClose, onChanged }: 
             <EButton size="sm" variant="outline" aria-expanded={showReport} onClick={() => setShowReport((value) => !value)}>{showReport ? "Hide report preview" : "Show report preview"}</EButton>
             {showReport ? (
               <div className="h-[60vh] overflow-hidden rounded-[var(--e-radius)] border border-[hsl(var(--e-border))]">
-                <iframe title="Report preview" src={`/api/reports/${detail.jobId}/download?format=html`} className="h-full w-full bg-white" />
+                <ReportPreview jobId={detail.jobId} />
               </div>
             ) : null}
           </div>
@@ -156,4 +158,11 @@ export function SubmissionPanel({ submissionId, canWrite, onClose, onChanged }: 
       ) : null}
     </ESidePanel>
   );
+}
+
+/** The job report's HTML, fetched and shown sandboxed (a direct frame is refused by the app's framing rules). */
+function ReportPreview({ jobId }: { jobId: string }) {
+  const href = `/api/reports/${encodeURIComponent(jobId)}/download?format=html`;
+  const { preview, retry } = useFramedPreview(href, "html");
+  return <FramedPreviewFrame preview={preview} title="Report preview" href={href} onRetry={retry} className="h-full w-full" />;
 }

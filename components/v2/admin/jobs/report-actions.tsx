@@ -21,6 +21,7 @@ import {
   ECardTitle,
 } from "@/components/v2/ui/primitives";
 import { downloadFromApi } from "@/lib/client/download";
+import { sendWithSafeguardOverride } from "@/components/v2/shared/safeguard-override";
 
 export function ReportActions({
   jobId,
@@ -144,7 +145,7 @@ export function ReportActions({
     if (!to) return;
     setSharing(true);
     try {
-      const res = await fetch(`/api/admin/reports/${jobId}/share`, {
+      const res = await sendWithSafeguardOverride(`/api/admin/reports/${jobId}/share`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ to }),
