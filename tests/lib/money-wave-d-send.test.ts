@@ -102,4 +102,25 @@ describe("send options", () => {
     expect(String(result.body.error)).toContain("The stored total does not match the lines");
     expect(m.email).not.toHaveBeenCalled();
   });
+
+  it("a safeguard stop answers 409 with the reason and Send anyway; nothing is marked sent (2026-12-19)", async () => {
+    m.email.mockResolvedValue({ ok: false, skipped: true, error: "Not sent (sending safeguard): quiet hours (dropped; the inbox copy remains).", suppressed: { reason: "QUIET_HOURS", held: false } });
+    const result = await sendClientInvoice({ invoiceId: "inv", origin: "o", actorId: "admin", manual: { canOverride: true } });
+    expect(result.status).toBe(409);
+    expect(result.body).toMatchObject({ safeguard: { code: "SAFEGUARD_BLOCKED", reason: "QUIET_HOURS", overridable: true } });
+    expect(m.update).not.toHaveBeenCalled();
+    expect(m.audit.mock.calls.at(-1)?.[0].data.after).toMatchObject({ outcome: "not-sent", safeguardReason: "QUIET_HOURS" });
+    // A bulk send (no person to ask) is not offered the override.
+    const bulk = await sendClientInvoice({ invoiceId: "inv", origin: "o", actorId: "admin" });
+    expect(bulk.body).toMatchObject({ safeguard: { overridable: false } });
+  });
+
+  it("passes a confirmed override to the gate and records it, and a send without the preview", async () => {
+    const override = { actorUserId: "admin", reasons: ["QUIET_HOURS" as const] };
+    const result = await sendClientInvoice({ invoiceId: "inv", origin: "o", actorId: "admin", manual: { canOverride: true, override, previewSkipped: true } });
+    expect(result.status).toBe(200);
+    expect(m.email.mock.calls[0][0].safeguard).toEqual({ typeKey: "client.documents", officeDecision: true, override });
+    const sentAudit = m.audit.mock.calls.map((call) => call[0].data).find((data) => data.action === "CLIENT_INVOICE_SENT");
+    expect(sentAudit?.after).toMatchObject({ outcome: "sent", safeguardOverridden: ["QUIET_HOURS"], previewSkipped: true });
+  });
 });

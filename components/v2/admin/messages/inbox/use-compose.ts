@@ -11,6 +11,7 @@
 import * as React from "react";
 import { channelOutcome, channelsFor, reconcileTransport, type Channel, type ChannelOutcome, type ComposeRecipient, type Transport, type VariableSources } from "@/lib/messages/compose-checks";
 import type { MessageTemplate } from "./template-insert";
+import { sendWithSafeguardOverride } from "@/components/v2/shared/safeguard-override";
 
 function useDebounced<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = React.useState(value);
@@ -129,7 +130,7 @@ export function useCompose(initialRecipient: ComposeRecipient | null) {
     const next: ChannelOutcome[] = [];
     for (const channel of channels) {
       try {
-        const res = await fetch("/api/admin/messages/send", {
+        const res = await sendWithSafeguardOverride("/api/admin/messages/send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

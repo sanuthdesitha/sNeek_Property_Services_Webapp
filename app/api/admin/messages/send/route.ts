@@ -3,6 +3,8 @@ import { capabilityRefusal } from "@/lib/rbac/capability-http";
 import { Role } from "@prisma/client";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth/session";
+import { canOverrideSafeguards, readSafeguardOverride, safeguardRefusalBody } from "@/lib/notifications/safeguards/override";
+import type { SuppressionReason } from "@/lib/notifications/safeguards/config";
 import { resolveTemplate, type VariableContext } from "@/lib/messages/variables";
 import { sendEmailDetailed } from "@/lib/notifications/email";
 import { sendSmsDetailed } from "@/lib/notifications/sms";
@@ -41,6 +43,14 @@ const schema = z.object({
     .optional(),
 });
 
+/** Not sent by a safeguard: still "skipped" for the composer, with the "Send anyway?" block. */
+function safeguardRefused(channel: "EMAIL" | "SMS", reason: SuppressionReason, session: Parameters<typeof canOverrideSafeguards>[0]) {
+  return NextResponse.json(
+    { ok: false, channel, skipped: true, ...safeguardRefusalBody(reason, canOverrideSafeguards(session)) },
+    { status: 409 },
+  );
+}
+
 export async function POST(req: NextRequest) {
   let session;
   try {
@@ -68,6 +78,8 @@ export async function POST(req: NextRequest) {
 
   const { channel, recipientEmail, recipientPhone, subject, body, context } =
     parsed.data;
+  // "Send anyway": honoured only for a live ADMIN or OPS_MANAGER acting as themselves.
+  const safeguardOverride = readSafeguardOverride(payload, session);
 
   const ctx: VariableContext = {
     client: context?.clientId ? { id: context.clientId } : undefined,
@@ -94,9 +106,11 @@ export async function POST(req: NextRequest) {
       subject: resolvedSubject ?? "(no subject)",
       html: resolvedBody.replace(/\n/g, "<br/>"),
       // A person composed and sent this one message.
-      safeguard: { typeKey: "client.office_messages", officeDecision: true },
+      safeguard: { typeKey: "client.office_messages", officeDecision: true, override: safeguardOverride },
     });
     if (!result.skipped) await recordComposerSend("EMAIL", resolvedSubject, result.ok, result.error, result.externalId);
+    // A safeguard stopped it: say which, so the sender can be asked "Send anyway?".
+    if (result.suppressed) return safeguardRefused("EMAIL", result.suppressed.reason, session);
     return NextResponse.json({
       ok: result.ok,
       channel: "EMAIL",
@@ -115,8 +129,9 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
   }
-  const smsResult = await sendSmsDetailed(recipientPhone, resolvedBody, undefined, { typeKey: "client.office_messages", officeDecision: true });
+  const smsResult = await sendSmsDetailed(recipientPhone, resolvedBody, undefined, { typeKey: "client.office_messages", officeDecision: true, override: safeguardOverride });
   if (smsResult.status === "sent" || smsResult.status === "failed") await recordComposerSend("SMS", resolvedSubject, smsResult.ok, smsResult.error);
+  if (smsResult.suppressed) return safeguardRefused("SMS", smsResult.suppressed.reason, session);
   return NextResponse.json({
     ok: smsResult.ok,
     channel: "SMS",

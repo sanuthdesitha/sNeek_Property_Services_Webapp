@@ -9,6 +9,7 @@
  */
 import { limitGroupFor, type GuardedTransport, type SafeguardLimits, type SuppressionReason } from "./config";
 import type { MessageClass, QuietPolicy } from "./classify";
+import { isOverridableReason } from "./override-shared";
 
 export type PauseHit = "TYPE" | "RECIPIENT" | "SUBJECT";
 
@@ -31,10 +32,17 @@ export type GuardFacts = {
   releasedFromHold: boolean;
   /** The transport can hold this payload (email or SMS without attachments). */
   holdable: boolean;
+  /**
+   * Safeguards an ADMIN or OPS_MANAGER chose to override for this one manual
+   * send (lib/notifications/safeguards/override-shared.ts lists which ones can
+   * be). Never the emergency stop, a disabled account or the alert limit.
+   */
+  overrides?: ReadonlySet<SuppressionReason>;
 };
 
 export type GuardDecision =
-  | { decision: "ALLOWED" }
+  /** `overridden`: the safeguards a person overrode to let this one through. */
+  | { decision: "ALLOWED"; overridden?: SuppressionReason[] }
   | { decision: "SUPPRESSED"; reason: SuppressionReason }
   | { decision: "HELD"; reason: "QUIET_HOURS_HELD" };
 
@@ -48,28 +56,39 @@ export function decideOutbound(facts: GuardFacts, limits: SafeguardLimits): Guar
   const security = facts.messageClass === "SECURITY";
   const alert = facts.messageClass === "ALERT";
   const group = limits[limitGroupFor(facts.transport)];
+  const overridden: SuppressionReason[] = [];
+  /** A safeguard that would stop the message, unless a person overrode it. */
+  const stops = (reason: SuppressionReason): boolean => {
+    if (!isOverridableReason(reason) || !facts.overrides?.has(reason)) return true;
+    overridden.push(reason);
+    return false;
+  };
+  const allowed = (): GuardDecision => (overridden.length ? { decision: "ALLOWED", overridden } : { decision: "ALLOWED" });
 
   if (facts.recipientInactive && !security) return { decision: "SUPPRESSED", reason: "INACTIVE_ACCOUNT" };
   if (facts.emergencyStop && !security) return { decision: "SUPPRESSED", reason: "EMERGENCY_STOP" };
-  if (facts.pause && !security && !alert) return { decision: "SUPPRESSED", reason: PAUSE_REASON[facts.pause] };
+  if (facts.pause && !security && !alert && stops(PAUSE_REASON[facts.pause])) return { decision: "SUPPRESSED", reason: PAUSE_REASON[facts.pause] };
   // Every class, security included: an identical message twice is never useful.
-  if (facts.duplicateRecently) return { decision: "SUPPRESSED", reason: "DUPLICATE" };
-  if (facts.sameSubjectRecently && (facts.messageClass === "NORMAL" || facts.messageClass === "BULK")) {
+  if (facts.duplicateRecently && stops("DUPLICATE")) return { decision: "SUPPRESSED", reason: "DUPLICATE" };
+  if (facts.sameSubjectRecently && (facts.messageClass === "NORMAL" || facts.messageClass === "BULK") && stops("SAME_SUBJECT")) {
     return { decision: "SUPPRESSED", reason: "SAME_SUBJECT" };
   }
   if (alert) {
     if (facts.transport === "EMAIL" && facts.alertEmailsLastHour >= limits.alertEmailsPerHour) return { decision: "SUPPRESSED", reason: "ALERT_LIMIT" };
-    return { decision: "ALLOWED" };
+    return allowed();
   }
   if (!security) {
-    if (facts.sentLastHour >= group.perHour) return { decision: "SUPPRESSED", reason: "CAPPED_HOURLY" };
-    if (facts.sentLastDay >= group.perDay) return { decision: "SUPPRESSED", reason: "CAPPED_DAILY" };
+    if (facts.sentLastHour >= group.perHour && stops("CAPPED_HOURLY")) return { decision: "SUPPRESSED", reason: "CAPPED_HOURLY" };
+    if (facts.sentLastDay >= group.perDay && stops("CAPPED_DAILY")) return { decision: "SUPPRESSED", reason: "CAPPED_DAILY" };
   }
   if (facts.inQuietHours && facts.recipientIsStaff && !facts.releasedFromHold && facts.quietPolicy !== "EXEMPT") {
-    if (facts.quietPolicy === "HOLD" && facts.holdable) return { decision: "HELD", reason: "QUIET_HOURS_HELD" };
-    return { decision: "SUPPRESSED", reason: "QUIET_HOURS" };
+    const held = facts.quietPolicy === "HOLD" && facts.holdable;
+    // Overriding quiet hours sends now: the person chose not to wait.
+    if (stops(held ? "QUIET_HOURS_HELD" : "QUIET_HOURS")) {
+      return held ? { decision: "HELD", reason: "QUIET_HOURS_HELD" } : { decision: "SUPPRESSED", reason: "QUIET_HOURS" };
+    }
   }
-  return { decision: "ALLOWED" };
+  return allowed();
 }
 
 function minutesOf(value: string): number {
