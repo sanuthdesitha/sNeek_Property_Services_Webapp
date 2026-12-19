@@ -227,6 +227,12 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
   }
 
   const status = view ? sourceText(view) : null;
+  const noticeBlock = notice ? (
+    <EAlert tone={notice.tone} title={notice.tone === "success" ? "Done" : "Not saved"}>
+      {notice.text}{" "}
+      {notice.stale ? <button type="button" className="font-[600] underline" onClick={() => { setDraft(null); setMode("preview"); setNotice(null); reload(); }}>Reload and discard my changes</button> : null}
+    </EAlert>
+  ) : null;
 
   return (
     <ECard>
@@ -262,12 +268,7 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
             {view.selected.source === "none" ? (
               <EButton asChild size="sm" variant="outline"><Link href="/v2/admin/forms?tab=forms">Open Forms to publish one</Link></EButton>
             ) : null}
-            {notice ? (
-              <EAlert tone={notice.tone} title={notice.tone === "success" ? "Done" : "Not saved"}>
-                {notice.text}{" "}
-                {notice.stale ? <button type="button" className="font-[600] underline" onClick={() => { setDraft(null); setMode("preview"); setNotice(null); reload(); }}>Reload and discard my changes</button> : null}
-              </EAlert>
-            ) : null}
+            {mode === "closed" ? noticeBlock : null}
             <div className="flex flex-wrap gap-2">
               {view.selected.source !== "none" ? (
                 <EButton size="sm" variant={mode === "preview" ? "primary" : "outline"} aria-pressed={mode === "preview"} disabled={saving} onClick={() => setMode(mode === "preview" ? "closed" : "preview")}>Preview as cleaner</EButton>
@@ -301,6 +302,8 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
             {mode !== "closed" && view.selected.source !== "none" ? (
               <PreviewList sections={view.selected.sections} editing={mode === "edit"} hidden={hiddenSet} onToggleHidden={toggleHidden} disabled={saving} />
             ) : null}
+            {/* With the preview open the result shows by the Save button, where a phone is scrolled to. */}
+            {mode !== "closed" ? noticeBlock : null}
             {mode === "edit" && draft ? (
               <div className="flex flex-wrap gap-2">
                 <EButton disabled={saving} onClick={() => void save(draft)}>{saving ? "Saving…" : "Save checklist"}</EButton>
