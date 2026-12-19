@@ -5,15 +5,14 @@ import { reserveJobNumber } from "@/lib/jobs/job-number";
 import { geocodeAddress } from "@/lib/jobs/eta";
 import { encryptSecret } from "@/lib/security/encryption";
 import { readFormMeta, readAdminOverrides, type OnboardingFormMeta } from "@/lib/onboarding/form-meta";
-import { getChecklistLibrary, seedChecklistLibraryFromCatalog } from "@/lib/checklists/library";
+import { getAppSettings } from "@/lib/settings";
+import { resolveJobFormTemplate } from "@/lib/forms/resolve-job-template";
 import {
-  buildDefaultSelections,
-  generatePropertyTemplates,
-  mergeSelections,
-  sanitizeSelections,
-  type ProfileCustomItem,
-} from "@/lib/checklists/compose";
-import { featuresFromAppliances, sanitizeFeatures } from "@/lib/checklists/features";
+  onboardingFeatures,
+  onboardingHiddenFieldIds,
+  specialRequestTasks,
+  uncoveredJobTypesWarning,
+} from "@/lib/onboarding/approval/live-checklist";
 import { ensurePropertyDefaultStock } from "@/lib/inventory/default-items";
 import { logger } from "@/lib/logger";
 import { partnerTimesForNewRun } from "@/lib/laundry/partner-schedule-server";
@@ -324,34 +323,6 @@ function buildAccessGuide(
   return entries;
 }
 
-/**
- * Special requests → checklist custom items (ProfileCustomItem shape the compose
- * lib expects). Priority + area are folded into the label/instructions, and
- * HIGH/URGENT requests demand a proof photo. Ids are stable so re-approval stays
- * idempotent.
- */
-function specialRequestCustomItems(survey: SurveyWithChildren): ProfileCustomItem[] {
-  return survey.specialRequests
-    .filter((r) => typeof r.description === "string" && r.description.trim())
-    .map((r, idx) => {
-      const description = r.description.trim();
-      const label = (r.area ? `${r.area}: ${description}` : description).slice(0, 120);
-      const instructions = [
-        r.priority && r.priority !== "NORMAL" ? `Priority: ${r.priority}` : null,
-        r.area ? `Area: ${r.area}` : null,
-        description.length > 120 || r.area ? description : null,
-      ]
-        .filter(Boolean)
-        .join(" • ");
-      return {
-        id: `sr-${r.id || idx}`.slice(0, 64),
-        label,
-        ...(instructions ? { instructions } : {}),
-        ...(r.priority === "HIGH" || r.priority === "URGENT" ? { requiresPhoto: true } : {}),
-      };
-    });
-}
-
 export async function approveSurvey(input: ApproveInput): Promise<ApproveResult> {
   const loaded = await db.propertyOnboardingSurvey.findUnique({
     where: { id: input.surveyId },
@@ -450,7 +421,17 @@ export async function approveSurvey(input: ApproveInput): Promise<ApproveResult>
   const accessGuide = buildAccessGuide(survey, meta);
   const inventoryEnabled = deriveInventoryEnabled(scenarios);
 
-  // ── Transaction: client → property → integration → laundry → jobs ──
+  // ── Live checklist (2026-12-19): amenities and own tasks are saved with the
+  // property; its checklist is then built live from the standard forms. ──
+  const checklistOverride =
+    overrides.checklist && typeof overrides.checklist === "object" && !Array.isArray(overrides.checklist)
+      ? (overrides.checklist as Record<string, unknown>)
+      : null;
+  const propertyFeatures = onboardingFeatures(survey.appliances ?? [], scenarios.hasPets === true, checklistOverride);
+  const propertyTasks = specialRequestTasks(survey.specialRequests, new Date());
+  const hiddenFieldIds = onboardingHiddenFieldIds(overrides);
+
+  // ── Transaction: client → property → checklist extras → integration → laundry → jobs ──
   let result;
   try {
     result = await runApprovalTransaction();
@@ -471,109 +452,44 @@ export async function approveSurvey(input: ApproveInput): Promise<ApproveResult>
     throw err;
   }
 
-  // ── Post-step: per-property checklist (best-effort, never blocks approval) ──
-  // Copies the amenity features onto the property, saves the checklist profile
-  // (from the wizard's Checklist step if reviewed, else library defaults), and
-  // generates the property-specific form templates for the selected job types.
+  // ── Post-step: checklist coverage (best-effort, never blocks approval) ──
+  // The checklist is built live, so nothing is generated here. Warn when a
+  // selected job type has no published standard form: its jobs would open
+  // with no checklist.
   const coverageWarnings: string[] = [];
   try {
-    const checklistOverride =
-      overrides.checklist && typeof overrides.checklist === "object"
-        ? (overrides.checklist as Record<string, unknown>)
-        : null;
-    const features = {
-      ...featuresFromAppliances(survey.appliances ?? []),
-      // hasPets → petFriendly so the pet-hair checklist section is included.
-      // Applied BEFORE the admin's explicit override so a deliberate toggle wins.
-      ...(scenarios.hasPets === true ? { petFriendly: true } : {}),
-      ...sanitizeFeatures(checklistOverride?.features),
-    };
-    await db.property.update({
-      where: { id: result.propertyId },
-      data: { features: features as Prisma.InputJsonValue },
-    });
-
-    let library = await getChecklistLibrary();
-    if (library.length === 0) {
-      await seedChecklistLibraryFromCatalog();
-      library = await getChecklistLibrary();
-    }
-    const propertyForRules = await db.property.findUnique({
-      where: { id: result.propertyId },
-      select: {
-        hasBalcony: true,
-        bedrooms: true,
-        bathrooms: true,
-        laundryEnabled: true,
-        inventoryEnabled: true,
-        sofaBedCount: true,
-        features: true,
-      },
-    });
-    if (propertyForRules) {
-      const defaults = buildDefaultSelections(library, propertyForRules);
-      const saved = checklistOverride?.selections
-        ? sanitizeSelections(checklistOverride.selections)
-        : null;
-      const selections = saved ? mergeSelections(defaults, saved) : defaults;
-
-      // Special requests → custom checklist tasks (deduped by id so re-approval
-      // is idempotent). HIGH/URGENT requests require a proof photo.
-      const requestItems = specialRequestCustomItems(survey);
-      if (requestItems.length > 0) {
-        const existingIds = new Set(selections.customItems.map((c) => c.id));
-        for (const item of requestItems) {
-          if (!existingIds.has(item.id)) selections.customItems.push(item);
-        }
-      }
-
-      await db.propertyChecklistProfile.upsert({
-        where: { propertyId: result.propertyId },
-        create: {
-          propertyId: result.propertyId,
-          selections: selections as unknown as Prisma.InputJsonValue,
-          status: "DRAFT",
-        },
-        update: {
-          selections: selections as unknown as Prisma.InputJsonValue,
-        },
-      });
-      const templateJobTypes = requestedJobTypes.filter((jobType): jobType is JobType =>
-        Object.values(JobType).includes(jobType as JobType)
+    const templateJobTypes = requestedJobTypes.filter((jobType): jobType is JobType =>
+      Object.values(JobType).includes(jobType as JobType)
+    );
+    if (templateJobTypes.length > 0) {
+      const [templates, settings] = await Promise.all([
+        db.formTemplate.findMany({
+          where: { serviceType: { in: templateJobTypes }, isActive: true },
+          select: { id: true, name: true, version: true, serviceType: true, isActive: true, isJobScoped: true, publishedAt: true, updatedAt: true, createdAt: true },
+        }),
+        getAppSettings(),
+      ]);
+      const uncovered = templateJobTypes.filter((jobType) =>
+        resolveJobFormTemplate({ jobType, propertyId: result.propertyId, jobTemplateId: null, overrides: settings.propertyFormTemplateOverrides, templates }).template === null
       );
-      if (templateJobTypes.length > 0) {
-        const { generated } = await generatePropertyTemplates({
-          propertyId: result.propertyId,
-          jobTypes: templateJobTypes,
-          actorUserId: input.adminReviewerId,
+      const warning = uncoveredJobTypesWarning(uncovered);
+      if (warning) {
+        coverageWarnings.push(warning);
+        logger.warn(
+          { surveyId: survey.id, propertyId: result.propertyId, uncovered },
+          "Onboarding approval: selected job type(s) have no published standard checklist"
+        );
+        const currentNotes = input.adminNotes ?? survey.adminNotes ?? "";
+        await db.propertyOnboardingSurvey.update({
+          where: { id: survey.id },
+          data: { adminNotes: [currentNotes, `⚠ ${warning}`].filter(Boolean).join("\n\n") },
         });
-        // Coverage check: warn (non-fatal) if a selected job type produced no form
-        // so approval never silently leaves a service without a checklist.
-        const covered = new Set(Object.keys(generated));
-        const uncovered = templateJobTypes.filter((jobType) => !covered.has(jobType));
-        if (uncovered.length > 0) {
-          const warning = `No checklist form was generated for: ${uncovered
-            .map((jt) => jt.replace(/_/g, " ").toLowerCase())
-            .join(", ")}. Set these up from the property's Forms tab.`;
-          coverageWarnings.push(warning);
-          logger.warn(
-            { surveyId: survey.id, propertyId: result.propertyId, uncovered },
-            "Onboarding approval: selected job type(s) produced no checklist form"
-          );
-          const currentNotes = input.adminNotes ?? survey.adminNotes ?? "";
-          await db.propertyOnboardingSurvey.update({
-            where: { id: survey.id },
-            data: {
-              adminNotes: [currentNotes, `⚠ ${warning}`].filter(Boolean).join("\n\n"),
-            },
-          });
-        }
       }
     }
   } catch (err) {
     logger.error(
       { err, surveyId: survey.id, propertyId: result.propertyId },
-      "Onboarding checklist materialisation failed (non-fatal — set it up from the property's Forms tab)"
+      "Onboarding checklist coverage check failed (non-fatal)"
     );
   }
 
@@ -693,6 +609,18 @@ export async function approveSurvey(input: ApproveInput): Promise<ApproveResult>
         laundryEnabled: survey.laundryDetail?.hasLaundry ?? false,
         preferredCleanerUserId:
           typeof meta.preferredCleanerUserId === "string" ? meta.preferredCleanerUserId : undefined,
+        features: propertyFeatures as Prisma.InputJsonValue,
+      },
+    });
+
+    // 2b. The property's checklist extras, so every job type builds live.
+    await tx.propertyChecklistExtras.create({
+      data: {
+        propertyId: property.id,
+        tasks: propertyTasks as unknown as Prisma.InputJsonValue,
+        hiddenFieldIds: hiddenFieldIds as Prisma.InputJsonValue,
+        revision: 1,
+        updatedById: input.adminReviewerId,
       },
     });
 

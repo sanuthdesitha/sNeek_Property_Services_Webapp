@@ -3,6 +3,7 @@ import { withDeviceApplicability } from "./device-status";
 import "server-only";
 import { withLaundryAreaEvidence } from "./laundry-area";
 import { withJobTypeExceptions } from "./short-stay-exceptions";
+import { buildLiveChecklist, readExtras } from "@/lib/checklists/live-build";
 import type { JobType } from "@prisma/client";
 import { collectMonthlyItems, collectRotationalItems, filterRotationalSchema, type RotationStateRow } from "@/lib/accountability/rotation-schema";
 import { monthlyKeysShownOnPendingCleans, type MonthlyPendingReader } from "@/lib/accountability/monthly-pending";
@@ -20,7 +21,7 @@ export async function resolveEffectiveJobForm(
   settings: { propertyFormTemplateOverrides?: TemplateOverridesMap | null; timezone?: string | null },
   options: {
     provisionReworkAnchor?: boolean;
-    database?: Pick<typeof db, "formTemplate"> & Partial<Pick<typeof db, "propertyRotationState" | "property" | "formSubmission">>;
+    database?: Pick<typeof db, "formTemplate"> & Partial<Pick<typeof db, "propertyRotationState" | "property" | "formSubmission" | "propertyChecklistExtras">>;
     /** Clock for "Monthly" questions (tests); defaults to now. */
     now?: Date;
   } = {}
@@ -37,9 +38,16 @@ export async function resolveEffectiveJobForm(
   const selected = generatedRework
     ? await (options.provisionReworkAnchor ? ensureReworkFormTemplate(job.jobType) : findReworkFormTemplate(job.jobType, database))
     : resolution.template;
+  // Live checklist build: only for the standard form (never a property's own
+  // copy or a job pin) and only at properties that have checklist extras.
+  const liveBuild = !generatedRework && selected && resolution.source === "global_latest"
+    ? await liveExtrasFor(job.propertyId, database)
+    : null;
   const schema = generatedRework
     ? buildReworkFormSchema(areas, { categorized: jobMeta.reworkCategorized })
-    : selected?.schema;
+    : liveBuild
+      ? buildLiveChecklist(selected!.schema as Record<string, unknown>, liveBuild.extras, liveBuild.facts, job.jobType)
+      : selected?.schema;
   let template = selected
     ? { ...selected, schema: assembleJobForm(schema, jobMeta.additionals) }
     : !generatedRework && jobMeta.additionals.length > 0
@@ -92,6 +100,8 @@ export async function resolveEffectiveJobForm(
     submittable: Boolean(selected),
     // Preserve the read API's existing normal-resolution metadata, even for rework.
     templateSource: resolution.source === "none" ? "global_latest" as const : resolution.source,
+    /** The standard form was built live with this property's extras. */
+    liveBuild: Boolean(liveBuild),
     configuredPropertyTemplateId: resolution.configuredPropertyTemplateId,
   };
 }
@@ -110,4 +120,25 @@ async function roomCountsFor(
   });
   if (!property) throw new Error("Property room counts are unavailable");
   return { bedrooms: property.bedrooms, bathrooms: property.bathrooms };
+}
+
+/**
+ * The property's checklist extras and the facts its amenity sections need.
+ * Null when the property has no extras row (the standard form is used as it
+ * is) or when this reader has no extras table (unit-test doubles).
+ */
+async function liveExtrasFor(
+  propertyId: string,
+  database: Partial<Pick<typeof db, "propertyChecklistExtras">>,
+) {
+  if (!database.propertyChecklistExtras) return null;
+  const row = await database.propertyChecklistExtras.findUnique({
+    where: { propertyId },
+    select: {
+      tasks: true, hiddenFieldIds: true, revision: true,
+      property: { select: { hasBalcony: true, bedrooms: true, bathrooms: true, laundryEnabled: true, inventoryEnabled: true, sofaBedCount: true, features: true } },
+    },
+  });
+  if (!row) return null;
+  return { extras: readExtras(row), facts: row.property };
 }

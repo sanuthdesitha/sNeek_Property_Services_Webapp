@@ -6,7 +6,6 @@ import { Camera, ChevronDown, Plus, Trash2 } from "lucide-react";
 import { EButton } from "@/components/v2/ui/primitives";
 import { EField } from "@/components/v2/admin/estate-kit";
 import { EToneNotice, ETonePill } from "@/components/v2/ui/tone-band";
-import { PropertyChecklistProfile } from "@/components/v2/admin/properties/property-checklist-profile";
 import { ONBOARDING_JOB_TYPES } from "@/lib/onboarding/workspace/sections";
 import { jobTypeLabel, mainJobType } from "@/lib/onboarding/workspace/readiness";
 import type { OnboardingRate, OnboardingRoomPhoto, OnboardingSchedule, OnboardingScheduleCadence } from "@/lib/onboarding/workspace/types";
@@ -16,6 +15,7 @@ import type { CalendarValues, PhotosValues, PricingValues, RulesValues, ScopeVal
 import { useSectionDraft } from "./use-onboarding-workspace";
 import { AutoTextField, ONB_INPUT_CLASS, onbInput, ONB_MUTED, PillToggle, newLocalId, numberText, parseNumberInput } from "./onboarding-kit";
 import { uploadOfficePhoto } from "./steps-access";
+import { OnboardingLiveChecklist } from "./onboarding-live-checklist";
 import type { StepProps } from "./steps-property";
 
 type Estimate = { estimatedHours: number; suggestedCleanerCount: number; estimatedPrice: number; warnings: string[] };
@@ -109,12 +109,12 @@ export function ScopeStep({ view, values, send, surveyId }: StepProps<ScopeValue
       <section aria-labelledby="checklist-disclosure" className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border))]">
         <h3 id="checklist-disclosure">
           <button type="button" aria-expanded={checklistOpen} aria-controls="checklist-panel" className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-left text-[0.875rem] font-[600]" onClick={() => { setChecklistOpen((open) => !open); setChecklistMounted(true); }}>
-            <span>Checklist and preview {view.checklistReviewed ? <ETonePill tone="good">Reviewed</ETonePill> : <span className={ONB_MUTED}>· library defaults until saved</span>}</span>
+            <span>Checklist {view.checklistReviewed ? <ETonePill tone="good">Reviewed</ETonePill> : <span className={ONB_MUTED}>· standard checklist until reviewed</span>}</span>
             <ChevronDown className={`h-4 w-4 transition-transform ${checklistOpen ? "rotate-180" : ""}`} aria-hidden />
           </button>
         </h3>
         <div id="checklist-panel" hidden={!checklistOpen} className="border-t border-[hsl(var(--e-border))] p-3">
-          {checklistMounted ? <PropertyChecklistProfile propertyId={surveyId} apiBase={`/api/admin/onboarding/surveys/${surveyId}/checklist`} mode="survey" /> : null}
+          {checklistMounted ? <OnboardingLiveChecklist key={surveyId} surveyId={surveyId} /> : null}
         </div>
       </section>
       <p className={ONB_MUTED}>Recurring schedule: {view.values.calendar.icalUrl ? "None, calendar-driven" : "None set"}.</p>

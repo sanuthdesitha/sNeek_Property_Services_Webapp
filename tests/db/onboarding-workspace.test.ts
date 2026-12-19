@@ -92,7 +92,7 @@ const PROPERTY_FIELDS = [
 ] as const;
 
 async function createdSetup(propertyId: string) {
-  const property = await m.client.property.findUniqueOrThrow({ where: { id: propertyId }, include: { integration: true, jobs: true, laundryTasks: true, checklistProfile: true, propertyStock: true, clientRates: true } });
+  const property = await m.client.property.findUniqueOrThrow({ where: { id: propertyId }, include: { integration: true, jobs: true, laundryTasks: true, checklistExtras: true, propertyStock: true, clientRates: true } });
   const pick = Object.fromEntries(PROPERTY_FIELDS.map((field) => [field, property[field]]));
   return {
     pick,
@@ -102,8 +102,8 @@ async function createdSetup(propertyId: string) {
     integration: property.integration ? { icalUrl: property.integration.icalUrl, provider: property.integration.provider, isEnabled: property.integration.isEnabled } : null,
     jobs: property.jobs.map((job: any) => ({ jobType: job.jobType, status: job.status, estimatedHours: job.estimatedHours, notes: job.notes })).sort((a: any, b: any) => a.jobType.localeCompare(b.jobType)),
     laundryTasks: property.laundryTasks.length,
-    checklistModules: property.checklistProfile ? (property.checklistProfile.selections as any).modules : null,
-    checklistCustomCount: property.checklistProfile ? (property.checklistProfile.selections as any).customItems.length : null,
+    // The checklist is built live (2026-12-19): special requests become the property's own tasks.
+    checklistTasks: property.checklistExtras ? (property.checklistExtras.tasks as any[]).map((task) => ({ label: task.label, requiresPhoto: task.requiresPhoto, jobTypes: task.jobTypes })) : null,
     stockCount: property.propertyStock.length,
     clientRates: property.clientRates.map((rate: any) => ({ jobType: rate.jobType, baseCharge: rate.baseCharge, billingUnit: rate.billingUnit })),
   };

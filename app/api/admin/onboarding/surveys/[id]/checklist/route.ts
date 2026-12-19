@@ -118,9 +118,13 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       );
     }
 
-    const overrides = readAdminOverrides(survey.adminOverrides);
+    // Keep every stored key, formMeta included (readAdminOverrides drops it).
+    const stored =
+      survey.adminOverrides && typeof survey.adminOverrides === "object" && !Array.isArray(survey.adminOverrides)
+        ? (survey.adminOverrides as Record<string, unknown>)
+        : {};
     const nextOverrides = {
-      ...overrides,
+      ...stored,
       checklist: {
         selections: sanitizeSelections(body.selections),
         ...(body.features ? { features: sanitizeFeatures(body.features) } : {}),
