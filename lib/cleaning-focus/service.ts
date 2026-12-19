@@ -54,6 +54,8 @@ export type FocusPeriodView = {
   proofRequired: boolean;
   allProperties: boolean;
   properties: Array<{ id: string; name: string }>;
+  /** The job types it applies to. */
+  jobTypes: string[];
   status: FocusPeriodStatus;
   /** Jobs in the period by outcome; null when they could not be counted (never shown as zero). */
   counts: FocusOutcomeCounts | null;
@@ -70,7 +72,12 @@ export type FocusPeriodView = {
 
 export type FocusListView = {
   periods: FocusPeriodView[];
-  properties: Array<{ id: string; name: string }>;
+  /**
+   * Active properties with the job types they had in the last 180 days or have
+   * booked ahead (`jobTypes` null when they could not be read: the form then
+   * lists every property, never a shorter list).
+   */
+  properties: Array<{ id: string; name: string; jobTypes: string[] | null }>;
   pilot: FocusPilotStatus;
   todayKey: string;
   timeZone: string;
@@ -95,7 +102,7 @@ const ENDED_SHOWN_DAYS = 90;
 const JOBS_READ_CAP = 2000;
 const EXCLUDED_JOB_STATUSES = ["CANCELLED"] as const;
 
-function toWindow(row: Pick<CleaningFocus, "id" | "startDate" | "endDate" | "endedOn" | "allProperties" | "propertyIds">): FocusWindow {
+function toWindow(row: Pick<CleaningFocus, "id" | "startDate" | "endDate" | "endedOn" | "allProperties" | "propertyIds" | "jobTypes">): FocusWindow {
   return {
     id: row.id,
     startDate: dateKeyOf(row.startDate)!,
@@ -103,6 +110,7 @@ function toWindow(row: Pick<CleaningFocus, "id" | "startDate" | "endDate" | "end
     endedOn: dateKeyOf(row.endedOn),
     allProperties: row.allProperties,
     propertyIds: row.propertyIds,
+    jobTypes: row.jobTypes,
   };
 }
 
@@ -137,6 +145,7 @@ async function jobsOfFocus(row: CleaningFocus): Promise<{ jobs: Array<{ id: stri
         scheduledDate: { gte: dateFromKey(window.startDate), lte: dateFromKey(lastDay) },
         status: { notIn: [...EXCLUDED_JOB_STATUSES] },
         cleanSkipStatus: { not: "SKIPPED" },
+        jobType: { in: row.jobTypes },
         ...(window.allProperties ? {} : { propertyId: { in: [...window.propertyIds] } }),
       }
     : null;
@@ -197,6 +206,7 @@ export async function listFocusPeriods(now: Date = new Date()): Promise<FocusLis
       proofRequired: row.proofRequired,
       allProperties: row.allProperties,
       properties: row.propertyIds.map((id) => ({ id, name: propertyNames.get(id) ?? "Unknown property" })),
+      jobTypes: [...row.jobTypes],
       status: periodStatus(window, row.endedAt, todayKey),
       counts: counted?.counts ?? null,
       jobsTotal: counted?.total ?? null,
@@ -209,7 +219,34 @@ export async function listFocusPeriods(now: Date = new Date()): Promise<FocusLis
       endedAt: row.endedAt ? row.endedAt.toISOString() : null,
     });
   }
-  return { periods, properties, pilot, todayKey, timeZone: settings?.timezone || "Australia/Sydney" };
+  const typesByProperty = await propertyJobTypes(now).catch((error) => {
+    console.error("[cleaning-focus] the job types of properties could not be read", error);
+    return null;
+  });
+  return {
+    periods,
+    properties: properties.map((property) => ({ ...property, jobTypes: typesByProperty ? typesByProperty.get(property.id) ?? [] : null })),
+    pilot,
+    todayKey,
+    timeZone: settings?.timezone || "Australia/Sydney",
+  };
+}
+
+const PROPERTY_JOB_TYPES_LOOKBACK_DAYS = 180;
+
+/** Job types each property had in the last 180 days or has booked ahead. */
+async function propertyJobTypes(now: Date): Promise<Map<string, string[]>> {
+  const since = new Date(now.getTime() - PROPERTY_JOB_TYPES_LOOKBACK_DAYS * 86_400_000);
+  const rows = await db.job.groupBy({
+    by: ["propertyId", "jobType"],
+    where: { scheduledDate: { gte: since }, status: { notIn: [...EXCLUDED_JOB_STATUSES] } },
+  });
+  const map = new Map<string, string[]>();
+  for (const row of rows) {
+    if (!row.propertyId) continue;
+    map.set(row.propertyId, [...(map.get(row.propertyId) ?? []), row.jobType]);
+  }
+  return map;
 }
 
 /** Every job of one period with its proof (the period's "Jobs in this period" list). */
@@ -267,14 +304,14 @@ async function assertPropertiesExist(input: FocusInput): Promise<string[]> {
 async function assertNoOverlap(tx: FocusTx, candidate: Omit<FocusWindow, "id"> & { id?: string }): Promise<void> {
   const others = await tx.cleaningFocus.findMany({
     where: { startDate: { lte: dateFromKey(candidate.endDate) }, endDate: { gte: dateFromKey(candidate.startDate) } },
-    select: { id: true, title: true, startDate: true, endDate: true, endedOn: true, allProperties: true, propertyIds: true },
+    select: { id: true, title: true, startDate: true, endDate: true, endedOn: true, allProperties: true, propertyIds: true, jobTypes: true },
   });
   const clash = findOverlap(candidate, others.map((other) => ({ ...toWindow(other), title: other.title })));
   if (clash) {
     const range = formatDateRange(clash.startDate, effectiveLastDay(clash) ?? clash.endDate);
     throw new FocusServiceError(
       409,
-      `"${clash.title}" (${range}) already covers some of these days at ${clash.allProperties || candidate.allProperties ? "the same properties" : "a chosen property"}. A job can have only one focus: change the dates or properties, or end that focus first.`,
+      `"${clash.title}" (${range}) already covers some of these days for the same job type at ${clash.allProperties || candidate.allProperties ? "the same properties" : "a chosen property"}. A job can have only one focus: change the dates, properties or job types, or end that focus first.`,
       "FOCUS_OVERLAP",
     );
   }
@@ -289,6 +326,7 @@ function dataOf(input: FocusInput, propertyIds: string[]) {
     proofRequired: input.proofRequired,
     allProperties: input.allProperties,
     propertyIds: input.allProperties ? [] : propertyIds,
+    jobTypes: Array.from(new Set(input.jobTypes)),
   };
 }
 
@@ -299,7 +337,7 @@ export async function createFocusPeriod(actor: FocusActor, raw: unknown): Promis
   const propertyIds = await assertPropertiesExist(input);
   return db.$transaction(async (tx) => {
     await lockFocusPlan(tx);
-    await assertNoOverlap(tx, { startDate: input.startDate, endDate: input.endDate, endedOn: null, allProperties: input.allProperties, propertyIds });
+    await assertNoOverlap(tx, { startDate: input.startDate, endDate: input.endDate, endedOn: null, allProperties: input.allProperties, propertyIds, jobTypes: input.jobTypes });
     const created = await tx.cleaningFocus.create({ data: { ...dataOf(input, propertyIds), createdById: actor.id, createdByRole: actor.role } });
     await tx.auditLog.create({
       data: { userId: actor.id, action: "CLEANING_FOCUS_CREATED", entity: "CleaningFocus", entityId: created.id, after: auditValue({ ...created, actorRole: actor.role }) },
@@ -327,7 +365,7 @@ export async function patchFocusPeriod(actor: FocusActor, focusId: string, raw: 
       throw new FocusServiceError(409, "Someone changed this focus. Reload to see the latest version; your changes are kept here.", "CONFLICT");
     }
     if (patch.action === "edit") {
-      await assertNoOverlap(tx, { id: focusId, startDate: patch.focus.startDate, endDate: patch.focus.endDate, endedOn: null, allProperties: patch.focus.allProperties, propertyIds });
+      await assertNoOverlap(tx, { id: focusId, startDate: patch.focus.startDate, endDate: patch.focus.endDate, endedOn: null, allProperties: patch.focus.allProperties, propertyIds, jobTypes: patch.focus.jobTypes });
     }
     const data: Prisma.CleaningFocusUpdateManyMutationInput =
       patch.action === "end"

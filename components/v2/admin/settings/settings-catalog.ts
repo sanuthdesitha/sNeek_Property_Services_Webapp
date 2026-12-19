@@ -403,7 +403,7 @@ export const SETTINGS_DESTINATIONS = [
     // with the Quality settings pack.
     key: "cleaning-focus",
     label: "Cleaning focus",
-    description: "One extra area to clean at every property for a week or two, rotated so untouched areas get done: shown to cleaners on Today and on each job, with proof in Wrap up.",
+    description: "One extra area to clean for a week or two at chosen properties and job types, rotated so untouched areas get done: shown to cleaners on Today beside matching jobs, with proof in Wrap up.",
     group: "quality",
     adminOnly: false,
     href: "/v2/admin/settings/cleaning-focus",

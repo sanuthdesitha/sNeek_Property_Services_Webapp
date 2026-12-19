@@ -7040,6 +7040,9 @@ model CleaningFocus {
   /// True = every property; false = only `propertyIds`.
   allProperties Boolean   @default(true)
   propertyIds   String[]  @default([])
+  /// Job types it applies to (2026-12-18). Short-stay turnovers by default;
+  /// a general clean or end of lease gets a focus only when its type is listed.
+  jobTypes      JobType[] @default([AIRBNB_TURNOVER])
   /// Actual actor and the role acted as (never an impersonated target).
   createdById   String
   createdByRole Role

@@ -39,11 +39,11 @@ const postSchema = z.discriminatedUnion("action", [
 async function assignedJob(jobId: string, userId: string) {
   const assignment = await db.jobAssignment.findFirst({ where: { jobId, userId, removedAt: null }, select: { id: true } });
   if (!assignment) return null;
-  return db.job.findUnique({ where: { id: jobId }, select: { id: true, status: true, propertyId: true, scheduledDate: true } });
+  return db.job.findUnique({ where: { id: jobId }, select: { id: true, status: true, propertyId: true, scheduledDate: true, jobType: true } });
 }
 
-function subjectOf(job: { id: string; propertyId: string | null; scheduledDate: Date }, userId: string): FocusJobSubject {
-  return { jobId: job.id, userId, propertyId: job.propertyId, scheduledDate: job.scheduledDate };
+function subjectOf(job: { id: string; propertyId: string | null; scheduledDate: Date; jobType: string }, userId: string): FocusJobSubject {
+  return { jobId: job.id, userId, propertyId: job.propertyId, scheduledDate: job.scheduledDate, jobType: job.jobType };
 }
 
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {

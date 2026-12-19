@@ -84,7 +84,7 @@ import { LAUNDRY_SKIP_REASONS } from "@/lib/laundry/constants";
 import { FinalCheckupDialog } from "@/components/v2/cleaner/final-checkup-dialog";
 import { useReminderConfirm } from "@/components/v2/cleaner/property-reminder-notes";
 import { StartBriefingDialog } from "@/components/v2/cleaner/start-briefing-dialog";
-import { CleaningFocusDialog, FOCUS_PROOF_CARD_ID, useCleaningFocus } from "@/components/v2/cleaner/cleaning-focus";
+import { FOCUS_PROOF_CARD_ID, useCleaningFocus } from "@/components/v2/cleaner/cleaning-focus";
 import { TimingReconfirm, readTimingAckPayload } from "@/components/v2/cleaner/job-stages/timing-reconfirm";
 import {
   startBriefingHash,
@@ -2157,13 +2157,8 @@ export function JobWorkspace({ jobId, draftIdentity }: { jobId: string; draftIde
         </div>
       </EModal>
 
-      {/* Cleaning focus — once per job per cleaner, after the other popups; never blocks clock-in. */}
-      {!locked ? (
-        <CleaningFocusDialog
-          api={cleaningFocus}
-          suppressed={importantOpen || Boolean(briefingPrompt) || Boolean(gpsBlocked) || Boolean(offSitePrompt) || finalCheckupOpen}
-        />
-      ) : null}
+      {/* Cleaning focus: no popup since 2026-12-18. Cleaners see it as a
+          priority on Today and give the proof in Wrap up. */}
 
       {/* Start briefing — opens on clock-in when the job carries anything the
           cleaner must have read first (timing rules, tasks, the job note). */}
