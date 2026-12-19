@@ -6,7 +6,8 @@
  * and edits the property's own tasks and the items not done here. The
  * checklist is built live from the published standard form, so it never
  * needs regenerating. Properties with their own form copy (older setup) say
- * so; that copy keeps working until it is moved to the standard.
+ * so; that copy keeps working until it is moved to the standard with
+ * "Compare with standard" (step 5), which can be undone.
  */
 import * as React from "react";
 import Link from "next/link";
@@ -15,6 +16,7 @@ import { EAlert, EButton, ECard, ECardBody, ECardHeader, ECardTitle } from "@/co
 import { EPill } from "@/components/v2/ui/pill";
 import type { PropertyChecklistView } from "@/lib/checklists/live-build-service";
 import type { PreviewSection } from "@/lib/checklists/live-build";
+import { MoveToLivePanel, type MoveDone } from "@/components/v2/admin/properties/move-to-live-panel";
 
 type TaskDraft = { id: string; label: string; instructions: string; requiresPhoto: boolean; jobTypes: string[] };
 type Draft = { tasks: TaskDraft[]; hidden: Record<string, string[]> };
@@ -81,7 +83,7 @@ function sourceText(view: PropertyChecklistView): { pill: string; tone: "ok" | "
     case "standard":
       return { pill: "Standard", tone: "info", text: `Jobs get the standard ${name} as it is. Build it live to add this property's amenity sections and own tasks.` };
     case "own-copy":
-      return { pill: "Own copy", tone: "warn", text: `This property uses its own form copy ${name} (older setup). Standard changes do not reach it. Its builder is under “Older setup” below.` };
+      return { pill: "Own copy", tone: "warn", text: `This property uses its own form copy ${name} (older setup). Standard changes do not reach it. Use “Compare with standard” to move it to the standard + this property's extras.` };
     case "none":
       return { pill: "No checklist", tone: "bad", text: `No standard checklist is published for ${selected.label}. Jobs of this type open with no checklist.` };
   }
@@ -162,10 +164,13 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
   const [jobType, setJobType] = React.useState<string | null>(null);
   const { load, reload } = useChecklistView(propertyId, jobType);
   const view = load.view;
-  const [mode, setMode] = React.useState<"closed" | "preview" | "edit">("closed");
+  const [mode, setMode] = React.useState<"closed" | "preview" | "edit" | "compare">("closed");
   const [draft, setDraft] = React.useState<Draft | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [notice, setNotice] = React.useState<{ tone: "success" | "danger"; text: string; stale?: boolean } | null>(null);
+  /** The last switch from an own copy, kept for Undo until something else happens. */
+  const [moved, setMoved] = React.useState<MoveDone | null>(null);
+  const [undoing, setUndoing] = React.useState(false);
 
   const selectedType = view?.selected.jobType ?? jobType ?? "";
   const hiddenSet = React.useMemo(() => new Set((mode === "edit" && draft ? draft.hidden[selectedType] : view?.extras?.hiddenFieldIds[selectedType]) ?? []), [mode, draft, view, selectedType]);
@@ -191,6 +196,41 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
     });
   }
 
+  function switched(done: MoveDone) {
+    setMode("closed");
+    setDraft(null);
+    setMoved(done);
+    setNotice({
+      tone: "success",
+      text: `${done.label} now uses the standard + this property's extras: ${done.keptTasks} kept as ${done.keptTasks === 1 ? "task" : "tasks"}, ${done.notDoneHere} not done here.${done.ownCopyArchived ? ` “${done.ownCopyName}” is archived.` : ""}`,
+    });
+    reload();
+  }
+
+  async function undoMove() {
+    if (!moved || undoing) return;
+    setUndoing(true);
+    try {
+      const res = await fetch(`/api/admin/properties/${encodeURIComponent(propertyId)}/checklist/move`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "undo", jobType: moved.jobType, ownTemplateId: moved.ownTemplateId }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setNotice({ tone: "danger", text: typeof body?.error === "string" ? body.error : "The switch was not undone." });
+        return;
+      }
+      setMoved(null);
+      setNotice({ tone: "success", text: `${moved.label} uses its own copy “${moved.ownCopyName}” again. Tasks added by the switch stay in the property tasks.` });
+      reload();
+    } catch {
+      setNotice({ tone: "danger", text: "The switch was not undone. Check the connection and try again." });
+    } finally {
+      setUndoing(false);
+    }
+  }
+
   async function save(next: Draft) {
     if (!view || saving) return;
     const blank = next.tasks.findIndex((task) => !task.label.trim());
@@ -200,6 +240,7 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
     }
     setSaving(true);
     setNotice(null);
+    setMoved(null);
     try {
       const res = await fetch(`/api/admin/properties/${encodeURIComponent(propertyId)}/checklist`, {
         method: "PUT",
@@ -230,6 +271,7 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
   const noticeBlock = notice ? (
     <EAlert tone={notice.tone} title={notice.tone === "success" ? "Done" : "Not saved"}>
       {notice.text}{" "}
+      {moved && notice.tone === "success" ? <button type="button" className="font-[600] underline" disabled={undoing} onClick={() => void undoMove()}>{undoing ? "Undoing…" : "Undo"}</button> : null}
       {notice.stale ? <button type="button" className="font-[600] underline" onClick={() => { setDraft(null); setMode("preview"); setNotice(null); reload(); }}>Reload and discard my changes</button> : null}
     </EAlert>
   ) : null;
@@ -243,7 +285,7 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
         </div>
         <label className="flex items-center gap-2 text-[0.8125rem]">
           <span>Job type</span>
-          <select className="min-h-11 rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] px-2" value={selectedType} disabled={saving || !view} onChange={(event) => { setJobType(event.target.value); if (mode === "edit") setMode("edit"); }}>
+          <select className="min-h-11 rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] px-2" value={selectedType} disabled={saving || undoing || !view} onChange={(event) => { setJobType(event.target.value); if (mode === "compare") setMode("closed"); }}>
             {(view?.jobTypes ?? []).map((option) => (
               <option key={option.jobType} value={option.jobType}>{option.label}{option.jobsAtProperty ? ` (${option.jobsAtProperty} ${option.jobsAtProperty === 1 ? "job" : "jobs"})` : ""}</option>
             ))}
@@ -276,6 +318,9 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
               {!ownCopy ? (
                 <EButton size="sm" variant={mode === "edit" ? "primary" : "outline"} aria-pressed={mode === "edit"} disabled={saving} onClick={() => (mode === "edit" ? setMode("closed") : startEdit())}>Edit property tasks</EButton>
               ) : null}
+              {ownCopy ? (
+                <EButton size="sm" variant={mode === "compare" ? "primary" : "outline"} aria-pressed={mode === "compare"} disabled={saving || undoing} onClick={() => { setMode(mode === "compare" ? "closed" : "compare"); setNotice(null); setMoved(null); }}>Compare with standard</EButton>
+              ) : null}
               {view.selected.source === "standard" && mode !== "edit" ? (
                 <EButton size="sm" disabled={saving} onClick={() => void save({ tasks: [], hidden: {} })}>{saving ? "Building…" : "Build live for this property"}</EButton>
               ) : null}
@@ -299,7 +344,10 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
                 <p className={MUTED}>Tick “Not done here” on any standard or amenity item below to leave it out at this property.</p>
               </section>
             ) : null}
-            {mode !== "closed" && view.selected.source !== "none" ? (
+            {mode === "compare" && ownCopy ? (
+              <MoveToLivePanel key={`${propertyId}:${selectedType}`} propertyId={propertyId} jobType={selectedType} onSwitched={switched} />
+            ) : null}
+            {(mode === "preview" || mode === "edit") && view.selected.source !== "none" ? (
               <PreviewList sections={view.selected.sections} editing={mode === "edit"} hidden={hiddenSet} onToggleHidden={toggleHidden} disabled={saving} />
             ) : null}
             {/* With the preview open the result shows by the Save button, where a phone is scrolled to. */}
