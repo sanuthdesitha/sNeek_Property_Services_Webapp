@@ -373,7 +373,7 @@ export default function ClientJobDetailPage() {
               <CardContent className="py-4 text-sm text-amber-900">
                 <p className="font-medium">Skipped — no clean</p>
                 <p className="text-xs text-amber-800">
-                  This turnover has been marked as skipped and will not be cleaned.
+                  This clean has been marked as skipped and will not go ahead.
                   {job.cleanSkipReason ? ` Reason: ${job.cleanSkipReason}` : ""}
                 </p>
               </CardContent>

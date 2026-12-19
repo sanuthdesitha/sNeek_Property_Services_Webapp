@@ -9,6 +9,7 @@ import {
 } from "@/lib/jobs/early-checkout-requests";
 import { deliverNotificationToRecipients } from "@/lib/notifications/delivery";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
+import { isShortStay } from "@/lib/services/profile";
 
 const createSchema = z.object({
   jobId: z.string().trim().min(1),
@@ -47,6 +48,7 @@ export async function POST(req: NextRequest) {
       select: {
       id: true,
       jobNumber: true,
+      jobType: true,
       propertyId: true,
       startTime: true,
       dueTime: true,
@@ -61,6 +63,9 @@ export async function POST(req: NextRequest) {
     });
     if (!job) {
       return NextResponse.json({ error: "Job not found." }, { status: 404 });
+    }
+    if (!isShortStay(job.jobType)) {
+      return NextResponse.json({ error: "Early check-in and late checkout requests apply only to short-stay turnovers." }, { status: 400 });
     }
 
     const created = await createEarlyCheckoutRequest({

@@ -33,6 +33,7 @@ import { isRestartTransition, startArtifactResetFields } from "@/lib/jobs/job-re
 
 import { assertJobCanBeDeleted, JOB_DELETE_FINANCIAL_CONFLICT } from "@/lib/jobs/delete-financial-guard";
 import { reviewReturnArrangementsForJob } from "@/lib/lost-found/return-decisions";
+import { isShortStay } from "@/lib/services/profile";
 
 const CONTINUATION_KEY = "job_continuation_requests_v1";
 const FINISHED_JOB_STATUSES = new Set<JobStatus>([
@@ -243,6 +244,17 @@ export async function PATCH(
     const currentMeta = parseJobInternalNotes(current.internalNotes);
     const nextEarlyCheckin = normalizeRule(body.earlyCheckin) ?? currentMeta.earlyCheckin;
     const nextLateCheckout = normalizeRule(body.lateCheckout) ?? currentMeta.lateCheckout;
+    // Early check-in and late checkout are guest times: only a short-stay
+    // turnover has them. Turning one on for another job type is refused;
+    // turning one off (or leaving an old one) is always allowed.
+    const nextJobType = typeof body.jobType === "string" ? body.jobType : current.jobType;
+    const turningOn = (rule: ReturnType<typeof normalizeRule>) => Boolean(rule?.enabled);
+    if (!isShortStay(nextJobType) && (turningOn(normalizeRule(body.earlyCheckin)) || turningOn(normalizeRule(body.lateCheckout)))) {
+      return NextResponse.json(
+        { error: "GUEST_TIMING_SHORT_STAY_ONLY", message: "Early check-in and late checkout apply only to short-stay turnovers." },
+        { status: 400 }
+      );
+    }
     if (body.scheduledDate) {
       data.scheduledDate = new Date(body.scheduledDate);
     }

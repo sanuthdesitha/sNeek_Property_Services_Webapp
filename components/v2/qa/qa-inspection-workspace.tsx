@@ -895,7 +895,7 @@ function AccountabilityItemV2({
                 <ESwitch
                   checked={Boolean(state.guestReadyImpact)}
                   onCheckedChange={(v) => onPatch({ guestReadyImpact: v })}
-                  label="Guest-ready impact"
+                  label="Readiness impact"
                 />
               </div>
             </div>

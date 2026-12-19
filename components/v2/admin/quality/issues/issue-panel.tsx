@@ -314,7 +314,7 @@ export function IssuePanel({
             {issue.falseConfirmation && issue.falseConfirmation !== "NONE" ? (
               <EPill tone={falseConfirmationTone(issue.falseConfirmation)}>{`${falseConfirmationLabel(issue.falseConfirmation)} false confirmation`}</EPill>
             ) : null}
-            {issue.guestReadyImpact ? <EPill tone="bad">Guest-ready impact</EPill> : null}
+            {issue.guestReadyImpact ? <EPill tone="bad">Readiness impact</EPill> : null}
             {issue.cleanerMarkedComplete ? <EPill tone="info">Cleaner marked complete</EPill> : null}
             {isNoAfterPhoto(issue) ? <EPill>No after photo</EPill> : null}
           </div>

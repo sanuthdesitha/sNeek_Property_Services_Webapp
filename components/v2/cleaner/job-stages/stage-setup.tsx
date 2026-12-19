@@ -20,6 +20,7 @@ import { ClockCard, BriefingCard } from "@/components/v2/cleaner/job-stages/part
 import { BookingCard } from "@/components/v2/cleaner/booking-card";
 import type { WorkspaceApi } from "@/components/v2/cleaner/job-stages/shared";
 import { toneNoticeClass } from "@/components/v2/ui/tone-band";
+import { isShortStay } from "@/lib/services/profile";
 
 export function StageSetup({ api }: { api: WorkspaceApi }) {
   const {
@@ -65,14 +66,15 @@ export function StageSetup({ api }: { api: WorkspaceApi }) {
           the arrival it was supposed to warn about. */}
 
       {/* Guest count / booking details from the iCal sync — first thing the
-          cleaner needs to know when setting the property up. */}
-      <BookingCard
+          cleaner needs to know when setting the property up. Short-stay
+          turnovers only: other cleans have no guests (2026-12-18). */}
+      {isShortStay(api.job?.jobType) ? <BookingCard
         preparation={api.property?.inventoryEnabled && api.job?.propertyId ? { propertyId: api.job.propertyId, jobId: api.job.id, refreshToken: api.job.updatedAt } : undefined}
         reservation={api.payload?.jobMeta?.reservationContext}
         sofaBedCount={api.property?.sofaBedCount}
         checkoutTime={api.property?.defaultCheckoutTime}
         checkinTime={api.property?.defaultCheckinTime}
-      />
+      /> : null}
 
       {api.job?.propertyId ? <PropertyAccessGuide propertyId={api.job.propertyId} /> : null}
 

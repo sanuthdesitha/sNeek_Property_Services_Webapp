@@ -69,7 +69,7 @@ describe("buildQaResultEmail — names what actually went wrong", () => {
   });
 
   it("flags guest-ready impact", () => {
-    expect(build().html).toContain("Guest-ready impact");
+    expect(build().html).toContain("Readiness impact");
   });
 
   it("shows the score arithmetic using SETTINGS values, not hardcoded ones", () => {

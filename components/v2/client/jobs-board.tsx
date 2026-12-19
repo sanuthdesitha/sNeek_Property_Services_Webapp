@@ -397,7 +397,7 @@ function JobActionPanel({
           {mode === "skip" ? (
             <>
               <p className="text-[0.8125rem] text-[hsl(var(--e-text-secondary))]">
-                We will not clean this turnover if the team approves your request. You can withdraw
+                We will not do this clean if the team approves your request. You can withdraw
                 it any time before it is reviewed.
               </p>
               <div className="space-y-1.5">
@@ -406,7 +406,7 @@ function JobActionPanel({
                   id={`skip-${job.id}`}
                   value={skipReason}
                   onChange={(e) => setSkipReason(e.target.value)}
-                  placeholder="e.g. no guest this turnover"
+                  placeholder="e.g. no guest booked, or away that week"
                   maxLength={500}
                 />
               </div>
@@ -540,7 +540,7 @@ function JobCard({
         {skipStatus === "SKIPPED" ? (
           <div className={`mt-3 rounded-[var(--e-radius)] ${toneNoticeClass("attention")} px-3 py-2 text-[0.8125rem]`}>
             <span className="font-semibold">Skipped — no clean.</span>{" "}
-            {job.cleanSkipReason ? `Reason: ${job.cleanSkipReason}` : "This turnover will not be cleaned."}
+            {job.cleanSkipReason ? `Reason: ${job.cleanSkipReason}` : "This clean will not go ahead."}
           </div>
         ) : skipStatus === "REQUESTED" ? (
           <div className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--e-radius)] ${toneNoticeClass("attention")} px-3 py-2 text-[0.8125rem]`}>
