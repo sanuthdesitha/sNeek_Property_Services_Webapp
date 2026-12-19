@@ -62,15 +62,29 @@ export const PART_BACKOFF_MS = [1_000, 2_000, 4_000, 8_000] as const;
 /** How long to wait for the browser to report it is back online before failing. */
 export const OFFLINE_WAIT_MS = 5 * 60_000;
 /**
- * Concurrency after the first part is measured on its own.
- * - at least 256 KB/s (about 2 Mbps): 3 parts at once
- * - at least 96 KB/s (about 0.8 Mbps): 2 parts at once
+ * Parts in flight, chosen from the measured speed of the whole upload and
+ * re-chosen after every part, so a fast connection is used fully
+ * (2026-12-19: three parts at most left fast uplinks mostly idle).
+ * - at least 2 MB/s (about 16 Mbps): 6 parts at once
+ * - at least 1 MB/s (about 8 Mbps): 5
+ * - at least 512 KB/s (about 4 Mbps): 4
+ * - at least 256 KB/s (about 2 Mbps): 3
+ * - at least 96 KB/s (about 0.8 Mbps): 2
  * - slower: 1 part at a time, so each part keeps the whole uplink and is
  *   exposed to a dropout for the shortest time.
- * Any stall drops the rest of the upload to 1 part at a time.
+ * A stall halves the parts in flight; after STALL_RECOVERY_PARTS parts finish
+ * without another stall, one more part is allowed again. A single stall no
+ * longer slows the rest of a long upload to one part at a time.
  */
+export const MAX_CONCURRENCY = 6;
+export const CONCURRENCY_SIX_BYTES_PER_SECOND = 2 * 1024 * 1024;
+export const CONCURRENCY_FIVE_BYTES_PER_SECOND = 1024 * 1024;
+export const CONCURRENCY_FOUR_BYTES_PER_SECOND = 512 * 1024;
 export const CONCURRENCY_THREE_BYTES_PER_SECOND = 256 * 1024;
 export const CONCURRENCY_TWO_BYTES_PER_SECOND = 96 * 1024;
+export const STALL_RECOVERY_PARTS = 3;
+/** Parts relayed through the application server at once (the fallback route). */
+export const PROXY_MAX_CONCURRENCY = 3;
 /** Below about 0.4 Mbps a long video takes many minutes; say so in plain words. */
 export const SLOW_CONNECTION_BYTES_PER_SECOND = 48 * 1024;
 /** A flapping connection may skip the attempt count this many times per part. */
@@ -80,6 +94,9 @@ const URL_REFRESH_MIN_INTERVAL_MS = 5 * 60_000;
 
 export function chooseConcurrency(bytesPerSecond: number | null): number {
   if (bytesPerSecond === null) return 1;
+  if (bytesPerSecond >= CONCURRENCY_SIX_BYTES_PER_SECOND) return 6;
+  if (bytesPerSecond >= CONCURRENCY_FIVE_BYTES_PER_SECOND) return 5;
+  if (bytesPerSecond >= CONCURRENCY_FOUR_BYTES_PER_SECOND) return 4;
   if (bytesPerSecond >= CONCURRENCY_THREE_BYTES_PER_SECOND) return 3;
   if (bytesPerSecond >= CONCURRENCY_TWO_BYTES_PER_SECOND) return 2;
   return 1;
@@ -288,7 +305,18 @@ export async function uploadMultipart(
 
   const meter = new ThroughputMeter();
   let concurrency = 1;
-  let stalled = false;
+  // Upper bound set by stalls: halved on each stall, raised by one after
+  // STALL_RECOVERY_PARTS clean parts (see MAX_CONCURRENCY).
+  let stallCeiling = MAX_CONCURRENCY;
+  let cleanPartsSinceStall = 0;
+  // Parts relayed through the application share its small server, so that
+  // route keeps the earlier limit of three.
+  const concurrencyFor = (bytesPerSecond: number | null) =>
+    Math.max(1, Math.min(chooseConcurrency(bytesPerSecond), stallCeiling, useProxy ? PROXY_MAX_CONCURRENCY : MAX_CONCURRENCY));
+  const rechooseConcurrency = () => {
+    concurrency = concurrencyFor(meter.bytesPerSecond());
+    stats.concurrency = concurrency;
+  };
   const advised = new Set<ConnectionAdvice>();
   const advise = (advice: ConnectionAdvice) => {
     if (advised.has(advice)) return;
@@ -442,8 +470,9 @@ export async function uploadMultipart(
         if (error instanceof PartTransferError && (error.kind === "stall" || error.kind === "ceiling")) {
           stats.stalls++;
           stats.failureMode = "stalled";
-          stalled = true;
-          concurrency = 1;
+          stallCeiling = Math.max(1, Math.floor(concurrency / 2));
+          cleanPartsSinceStall = 0;
+          concurrency = Math.min(concurrency, stallCeiling);
           advise("slow");
         } else {
           stats.failureMode = "network";
@@ -471,6 +500,10 @@ export async function uploadMultipart(
     stats.partsCompleted = partsCompleted;
     stats.failureMode = null;
     stats.lastStatus = null;
+    if (++cleanPartsSinceStall >= STALL_RECOVERY_PARTS && stallCeiling < MAX_CONCURRENCY) {
+      stallCeiling++;
+      cleanPartsSinceStall = 0;
+    }
     publishProgress();
     const elapsed = Date.now() - attemptStartedAt;
     return elapsed > 0 ? Math.round(slice.size / (elapsed / 1000)) : null;
@@ -487,7 +520,7 @@ export async function uploadMultipart(
     const probe = pending.shift();
     if (probe === undefined) return;
     const probeSpeed = await uploadPart(probe);
-    if (!stalled) concurrency = chooseConcurrency(probeSpeed ?? meter.bytesPerSecond());
+    concurrency = concurrencyFor(probeSpeed ?? meter.bytesPerSecond());
     stats.concurrency = concurrency;
     await new Promise<void>((resolve, reject) => {
       let active = 0;
@@ -502,7 +535,7 @@ export async function uploadMultipart(
           const index = pending.shift()!;
           active++;
           uploadPart(index).then(
-            () => { active--; launch(); },
+            () => { active--; rechooseConcurrency(); launch(); },
             error => { active--; failure ??= { error }; launch(); },
           );
         }
