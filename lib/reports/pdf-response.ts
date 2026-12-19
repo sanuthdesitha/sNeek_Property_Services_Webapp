@@ -12,7 +12,9 @@ export function pdfUnavailableResponse(err: unknown, context: string): NextRespo
   logger.error({ reason, context }, "PDF render failed");
   return NextResponse.json(
     {
-      error: "The PDF could not be created right now. Please try again in a minute; if it keeps failing, the PDF service needs attention.",
+      // The reason is in the message so a screenshot of the error says what
+      // failed on the server (2026-12-19: production failures were invisible).
+      error: `The PDF could not be created. Reason: ${reason}`,
       code: "PDF_UNAVAILABLE",
       reason,
     },
