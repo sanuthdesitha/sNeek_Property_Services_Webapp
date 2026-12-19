@@ -80,7 +80,7 @@ export function useQuoteActions(onChanged: () => Promise<void>, tokenRef: Mutabl
     const res = await fetch(`/api/admin/quotes/${quoteId}/pdf`).catch(() => null);
     if (!res || !res.ok) {
       const body = res ? ((await res.json().catch(() => ({}))) as Json) : {};
-      toast({ title: "Could not render the quote", description: errorOf(body, "The PDF could not be rendered."), variant: "destructive" });
+      toast({ title: "Could not render the quote", description: errorOf(body, `The PDF could not be rendered (${res ? `HTTP ${res.status}` : "no response"}).`), variant: "destructive" });
       return null;
     }
     return res.blob();
@@ -101,7 +101,7 @@ export function useQuoteActions(onChanged: () => Promise<void>, tokenRef: Mutabl
       const res = await fetch("/api/admin/quotes/preview-pdf", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
       if (!res || !res.ok) {
         const data = res ? ((await res.json().catch(() => ({}))) as Json) : {};
-        return toast({ title: "Preview failed", description: errorOf(data, "Could not render the quote preview."), variant: "destructive" });
+        return toast({ title: "Preview failed", description: errorOf(data, `Could not render the quote preview (${res ? `HTTP ${res.status}` : "no response"}).`), variant: "destructive" });
       }
       const blob = await res.blob();
       setPdfUrl((prev) => {
