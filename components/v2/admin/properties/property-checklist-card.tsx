@@ -87,7 +87,7 @@ function sourceText(view: PropertyChecklistView): { pill: string; tone: "ok" | "
   }
 }
 
-function PreviewList({ sections, editing, hidden, onToggleHidden, disabled }: { sections: PreviewSection[]; editing: boolean; hidden: Set<string>; onToggleHidden: (id: string) => void; disabled: boolean }) {
+export function PreviewList({ sections, editing, hidden, onToggleHidden, disabled }: { sections: PreviewSection[]; editing: boolean; hidden: Set<string>; onToggleHidden: (id: string) => void; disabled: boolean }) {
   if (sections.length === 0) return <p className={MUTED}>Nothing to show for this job type.</p>;
   return (
     <div className="space-y-3">

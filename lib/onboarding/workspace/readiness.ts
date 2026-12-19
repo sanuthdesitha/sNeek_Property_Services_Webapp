@@ -168,7 +168,7 @@ export function computeReadiness(snapshot: ReadinessSnapshot): ReadinessSummary 
     item("rooms", false, "Rooms and beds", snapshot.roomCount > 0, snapshot.roomCount > 0 ? `${snapshot.bedrooms ?? "?"} bed, ${snapshot.bathrooms ?? "?"} bath, ${snapshot.roomCount} rooms listed` : "No rooms listed", skipped),
     item("laundry", false, "Linen and laundry", snapshot.laundryEnabled !== null, snapshot.laundryEnabled === null ? "Not answered" : snapshot.laundryEnabled ? snapshot.laundryPartnerName ?? "On, no partner chosen" : "No laundry service", skipped),
     item("stock", false, "Stock list", snapshot.stockRowCount > 0, snapshot.stockRowCount > 0 ? `${snapshot.stockRowCount} items` : "No stock list", skipped),
-    item("scope", false, "Checklist reviewed", snapshot.checklistReviewed, snapshot.checklistReviewed ? "Saved for this property" : "Library defaults; not reviewed yet", skipped),
+    item("scope", false, "Checklist reviewed", snapshot.checklistReviewed, snapshot.checklistReviewed ? "Saved for this property" : "Standard checklist; not reviewed yet", skipped),
     item("photos", false, "Photos per room", snapshot.photoTotal > 0 && snapshot.photoDone === snapshot.photoTotal, snapshot.photoTotal ? `${snapshot.photoDone} of ${snapshot.photoTotal} rooms` : "No reference photos", skipped),
     item("pricing", false, "Rates for every job type", allRated, allRated ? "Every ticked type has a rate" : "Some ticked types have no rate", skipped),
     item("calendar", false, "Calendar link", snapshot.hasCalendarLink, snapshot.hasCalendarLink ? "Linked" : "No calendar link", skipped),
