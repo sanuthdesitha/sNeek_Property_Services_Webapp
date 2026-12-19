@@ -48,7 +48,7 @@ export type PreviewItem = { id: string; label: string; type: string; origin: Che
 export type PreviewSection = { id: string; title: string; origin: ChecklistItemOrigin; items: PreviewItem[] };
 
 type SchemaField = { id?: unknown; type?: unknown; label?: unknown; children?: unknown; [key: string]: unknown };
-type SchemaSection = { id?: unknown; title?: unknown; fields?: unknown; [key: string]: unknown };
+type SchemaSection = { id?: unknown; title?: unknown; label?: unknown; fields?: unknown; [key: string]: unknown };
 type Schema = { sections?: unknown; [key: string]: unknown };
 
 const JOB_TYPE_SET = new Set<string>(SERVICE_JOB_TYPES);
@@ -131,11 +131,17 @@ function normalTitle(value: unknown): string {
   return String(value ?? "").trim().toLowerCase();
 }
 
+/** Forms name sections with `title` or (older forms) `label`. */
+function sectionName(section: SchemaSection): string {
+  const name = typeof section.title === "string" && section.title.trim() ? section.title : typeof section.label === "string" ? section.label : "";
+  return name.trim();
+}
+
 /** Amenity sections for this property and job type, not already in the standard form. */
 export function amenitySections(jobType: string, facts: PropertyForRules | null, existing: readonly SchemaSection[]): SchemaSection[] {
   if (!facts) return [];
   const ids = new Set(existing.map((section) => String(section.id ?? "")));
-  const titles = new Set(existing.map((section) => normalTitle(section.title)));
+  const titles = new Set(existing.map((section) => normalTitle(sectionName(section))));
   return FEATURE_MODULES.filter((module) => (module.jobTypes.length === 0 || module.jobTypes.includes(jobType as never)) && ruleApplies(module.appliesWhen, facts))
     .filter((module) => !ids.has(module.key) && !titles.has(normalTitle(module.title)))
     .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -203,7 +209,7 @@ export function previewLiveChecklist(standard: Schema | null, extras: PropertyCh
   const standardSections = sectionsOf(standard);
   const tasks = activeTasksFor(extras?.tasks ?? [], jobType);
   const out: PreviewSection[] = [
-    ...standardSections.map((section) => ({ id: String(section.id ?? ""), title: String(section.title ?? "Section"), origin: "standard" as const, items: previewItems(section.fields, "standard", hidden) })),
+    ...standardSections.map((section) => ({ id: String(section.id ?? ""), title: sectionName(section) || "Section", origin: "standard" as const, items: previewItems(section.fields, "standard", hidden) })),
     ...amenitySections(jobType, facts, standardSections).map((section) => ({ id: String(section.id), title: String(section.title), origin: "amenity" as const, items: previewItems(section.fields, "amenity", hidden) })),
   ];
   if (tasks.length > 0) {

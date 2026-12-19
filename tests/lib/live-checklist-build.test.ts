@@ -84,6 +84,15 @@ describe("previewLiveChecklist", () => {
   });
 });
 
+describe("older forms that name sections with label", () => {
+  const labelled = { sections: [{ id: "s1", label: "Balcony", fields: [{ id: "s1.a", type: "checkbox", label: "Sweep" }] }] };
+  it("shows the label as the section name and still skips the matching amenity", () => {
+    const preview = previewLiveChecklist(labelled, null, facts, "GENERAL_CLEAN");
+    expect(preview[0].title).toBe("Balcony");
+    expect(preview.filter((section) => section.title === "Balcony")).toHaveLength(1);
+  });
+});
+
 describe("sanitizers", () => {
   it("drops tasks without id or label, duplicates, unknown job types and bad dates", () => {
     const clean = sanitizePropertyTasks([
