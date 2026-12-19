@@ -17,6 +17,8 @@ import { assertSafePublicUrl } from "@/lib/security/ssrf";
  */
 export type PdfRequestDecision = { allow: true } | { allow: false; reason: string };
 
+export const PDF_ADDRESS_CHECK_TIMEOUT_MS = 5_000;
+
 const SUBRESOURCE_TYPES: ReadonlySet<string> = new Set(["image", "font", "stylesheet", "media"]);
 
 function hostOf(raw: string | undefined): string | null {
@@ -57,25 +59,43 @@ export async function decidePdfRequest(
   const ownHosts = options.ownHosts ?? pdfOwnAssetHosts();
   if (ownHosts.has(url.host.toLowerCase())) return { allow: true };
 
+  // The address check resolves the host name; a resolver that does not answer
+  // must not hold the render, so it is bounded and then refused.
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await (options.checkPublic ?? ((value: string) => assertSafePublicUrl(value, { allowHttp: true })))(rawUrl);
+    await Promise.race([
+      (options.checkPublic ?? ((value: string) => assertSafePublicUrl(value, { allowHttp: true })))(rawUrl),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("address check timed out")), PDF_ADDRESS_CHECK_TIMEOUT_MS); }),
+    ]);
     return { allow: true };
-  } catch {
-    return { allow: false, reason: "not a public address" };
+  } catch (err) {
+    return { allow: false, reason: err instanceof Error && err.message === "address check timed out" ? "address check timed out" : "not a public address" };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 /**
  * Chromium's own sandbox. Playwright turns it off by default; it is kept off
- * only where it cannot start: when the process runs as root (the current
- * Docker image), or when PDF_CHROMIUM_SANDBOX=off is set. PDF_CHROMIUM_SANDBOX=on
- * forces it on.
+ * where it cannot run: when the process runs as root, inside a container
+ * (2026-12-19: in the production Docker image a sandboxed Chromium started and
+ * then hung opening the page, so every PDF timed out), or when
+ * PDF_CHROMIUM_SANDBOX=off is set. PDF_CHROMIUM_SANDBOX=on forces it on.
  */
-export function useChromiumSandbox(env: NodeJS.ProcessEnv = process.env, uid: number | null = process.getuid?.() ?? null): boolean {
+export function useChromiumSandbox(
+  env: NodeJS.ProcessEnv = process.env,
+  uid: number | null = process.getuid?.() ?? null,
+  inContainer = false,
+): boolean {
   const setting = env.PDF_CHROMIUM_SANDBOX?.trim().toLowerCase();
   if (setting === "off" || setting === "false" || setting === "0") return false;
   if (setting === "on" || setting === "true" || setting === "1") return true;
-  return uid !== 0;
+  return uid !== 0 && !inContainer;
+}
+
+/** True inside Docker (or a similar container runtime). */
+export function runningInContainer(fileExists: (path: string) => boolean): boolean {
+  return fileExists("/.dockerenv") || fileExists("/run/.containerenv");
 }
 
 /** True only when someone asked for the sandbox by name; then a failure to start it is not papered over. */
