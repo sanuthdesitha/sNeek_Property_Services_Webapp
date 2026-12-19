@@ -60,6 +60,7 @@ import type { JobNotice } from "@/lib/jobs/notices";
 import { statusLabel } from "./job-row";
 import { NoticeImagesInput } from "./notice-images-input";
 import { JobPayCard } from "@/components/v2/shared/job-pay-card";
+import { isShortStay } from "@/lib/services/profile";
 
 const TZ = "Australia/Sydney";
 
@@ -572,8 +573,11 @@ export function JobManagePanel({
                     </div>
                   </EField>
                 </div>
+                {/* Guest times exist only on short-stay turnovers; an old value on
+                    another job type still shows so it can be turned off. */}
+                {isShortStay(job.jobType) || earlyPreset !== "none" || latePreset !== "none" ? (
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <EField label="Early check-in" hint="Airbnb: finish the clean before this time.">
+                  <EField label="Early check-in" hint="Short-stay guests: finish the clean before this time.">
                     <div className="flex gap-2">
                       <ESelect value={earlyPreset} onChange={(e) => setEarlyPreset(e.target.value as JobTimingPreset)}>
                         <option value="none">None</option>
@@ -586,7 +590,7 @@ export function JobManagePanel({
                       ) : null}
                     </div>
                   </EField>
-                  <EField label="Late checkout" hint="Airbnb: start the clean after this time.">
+                  <EField label="Late checkout" hint="Short-stay guests: start the clean after this time.">
                     <div className="flex gap-2">
                       <ESelect value={latePreset} onChange={(e) => setLatePreset(e.target.value as JobTimingPreset)}>
                         <option value="none">None</option>
@@ -599,6 +603,7 @@ export function JobManagePanel({
                     </div>
                   </EField>
                 </div>
+                ) : null}
                 <div className="flex justify-end gap-2 border-t border-[hsl(var(--e-border))] pt-4">
                   <EButton variant="gold" onClick={saveScheduleDetails} disabled={savingSchedule}>
                     {savingSchedule ? "Saving…" : "Save schedule details"}

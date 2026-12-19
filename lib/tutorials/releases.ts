@@ -24,6 +24,14 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.19-guest-features-by-job-type",
+    date: "2026-12-19",
+    author: "Guest features follow the job type",
+    items: [
+      { change: "Guest check-out, next check-in, early check-in and late checkout now appear only on short-stay (Airbnb) turnovers. General, deep, end-of-lease and other cleans show the property's own day instead.", covered: { tourKey: "admin.jobs.create", version: 2, stepIds: ["when"] } },
+    ],
+  },
+  {
     release: "2026.12.18-cleaning-focus-job-types",
     date: "2026-12-18",
     author: "Cleaning focus by job type and property",

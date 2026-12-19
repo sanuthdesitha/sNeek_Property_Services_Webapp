@@ -24,6 +24,7 @@ import {
 import type { NewJobDay, NewJobDayCheck, NewJobPropertyFacts } from "@/lib/jobs/new-job/types";
 import type { ReadState } from "./use-new-job-data";
 import { Faint, Segmented } from "./new-job-ui";
+import { isShortStay } from "@/lib/services/profile";
 
 export type WhenSectionProps = {
   draft: NewJobDraft;
@@ -103,18 +104,22 @@ export function syncedLabel(iso: string | null, timezone: string, todayKey: stri
 export function CalendarBand({ day, facts, timezone, todayKey, draft, compact }: { day: NewJobDay; facts: NewJobPropertyFacts | null; timezone: string; todayKey: string; draft: NewJobDraft; compact?: boolean }) {
   const planned = Number(draft.estimatedHours) > 0 ? Number(draft.estimatedHours) : null;
   const fits = planned !== null && day.windowHours !== null ? planned <= day.windowHours : null;
+  // Guests check out and in only on short-stay turnovers; other cleans show
+  // the day's window and other jobs only.
+  const shortStay = isShortStay(draft.jobType);
   return (
     <div className="overflow-hidden rounded-[var(--e-radius)] border border-[hsl(var(--e-band-info-line))]">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[hsl(var(--e-band-info-line))] bg-[hsl(var(--e-band-info-bg))] px-3 py-2">
         <div className="min-w-0">
-          <p className="text-[0.8125rem] font-[600] text-[hsl(var(--e-band-info-fg))]">{compact ? `${dayLabel(day.dayKey)} calendar` : `From the calendar, ${dayLabel(day.dayKey)}`}</p>
-          <p className="text-[0.75rem] text-[hsl(var(--e-band-info-muted))]">
+          <p className="text-[0.8125rem] font-[600] text-[hsl(var(--e-band-info-fg))]">{!shortStay ? `At this property, ${dayLabel(day.dayKey)}` : compact ? `${dayLabel(day.dayKey)} calendar` : `From the calendar, ${dayLabel(day.dayKey)}`}</p>
+          {shortStay ? <p className="text-[0.75rem] text-[hsl(var(--e-band-info-muted))]">
             {facts?.ical ? `${facts.ical.provider === "ICAL_HOSPITABLE" ? "Booking" : "Airbnb"} iCal · ${syncedLabel(facts.ical.lastSyncAt, timezone, todayKey)}${facts.ical.enabled ? "" : " · sync is off"}` : "No booking calendar connected for this property"}
-          </p>
+          </p> : null}
         </div>
-        {day.guestIn?.time ? <ETonePill tone="info">Guest in {day.guestIn.time}</ETonePill> : null}
+        {shortStay && day.guestIn?.time ? <ETonePill tone="info">Guest in {day.guestIn.time}</ETonePill> : null}
       </div>
-      <div className={cn("grid gap-3 px-3 py-2.5 text-[0.8125rem]", compact ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-3")}>
+      <div className={cn("grid gap-3 px-3 py-2.5 text-[0.8125rem]", compact || !shortStay ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-3")}>
+        {shortStay ? (<>
         <div>
           <p className="text-[0.75rem] text-[hsl(var(--e-text-secondary))]">Guest out</p>
           {day.guestOut ? (
@@ -133,6 +138,7 @@ export function CalendarBand({ day, facts, timezone, todayKey, draft, compact }:
             </>
           ) : <p className="text-[hsl(var(--e-text-secondary))]">No booking starts this day</p>}
         </div>
+        </>) : null}
         <div>
           <p className="text-[0.75rem] text-[hsl(var(--e-text-secondary))]">Window</p>
           {day.windowHours !== null ? (
@@ -178,7 +184,7 @@ export function SameDayLine({ day }: { day: NewJobDay }) {
 }
 
 export function WhenSection({ draft, setDraft, update, facts, day, timezone, todayKey, problemFields, compact = false, severalSlot, repeatsSlot }: WhenSectionProps) {
-  const isAirbnb = draft.jobType === "AIRBNB_TURNOVER";
+  const isAirbnb = isShortStay(draft.jobType);
   const first = day.data?.days[0] ?? null;
   const checkout = facts.data?.property.defaultCheckoutTime ?? null;
   const checkin = facts.data?.property.defaultCheckinTime ?? null;
@@ -191,10 +197,10 @@ export function WhenSection({ draft, setDraft, update, facts, day, timezone, tod
           <EInput id="new-job-date" type="date" value={draft.dayKey} min={todayKey} aria-invalid={problemFields.has("date") || undefined} onChange={(event) => update({ dayKey: event.target.value })} />
         </EField>
       ) : null}
-      <EField label="Start" hint={first?.guestOut?.time === draft.startTime || (!first?.guestOut && draft.startTime === checkout) ? "guest checkout" : undefined}>
+      <EField label="Start" hint={isAirbnb && (first?.guestOut?.time === draft.startTime || (!first?.guestOut && draft.startTime === checkout)) ? "guest checkout" : undefined}>
         <EInput id="new-job-start" type="time" value={draft.startTime} onChange={(event) => update({ startTime: event.target.value, timesEdited: true })} className="max-sm:text-[16px]" />
       </EField>
-      <EField label="Ready by" hint={first?.guestIn?.time === draft.dueTime || (!first?.guestIn && draft.dueTime === checkin) ? "next guest check-in" : undefined}>
+      <EField label="Ready by" hint={isAirbnb && (first?.guestIn?.time === draft.dueTime || (!first?.guestIn && draft.dueTime === checkin)) ? "next guest check-in" : undefined}>
         <EInput id="new-job-dueTime" type="time" value={draft.dueTime} aria-invalid={problemFields.has("dueTime") || undefined} onChange={(event) => update({ dueTime: event.target.value, timesEdited: true })} className="max-sm:text-[16px]" />
       </EField>
       {!compact ? (
@@ -251,7 +257,7 @@ export function WhenSection({ draft, setDraft, update, facts, day, timezone, tod
           {problemFields.has("date") ? <p role="alert" className="text-[0.8125rem] text-[hsl(var(--e-danger))]">Choose a date.</p> : null}
           {times}
           {problemFields.has("dueTime") ? <p role="alert" className="text-[0.8125rem] text-[hsl(var(--e-danger))]">Ready by {draft.dueTime} is before the start, {draft.startTime}.</p> : null}
-          {compact ? <details className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] p-3"><summary className="min-h-[32px] cursor-pointer text-[0.875rem] font-[550]">Early check-in, late checkout <Faint>· {draft.earlyCheckin.preset === "none" && draft.lateCheckout.preset === "none" ? "None" : "Set"} · priority {draftPriority(draft)}</Faint></summary><div className="pt-3">{timing}</div></details> : timing}
+          {compact && timing ? <details className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] p-3"><summary className="min-h-[32px] cursor-pointer text-[0.875rem] font-[550]">Early check-in, late checkout <Faint>· {draft.earlyCheckin.preset === "none" && draft.lateCheckout.preset === "none" ? "None" : "Set"} · priority {draftPriority(draft)}</Faint></summary><div className="pt-3">{timing}</div></details> : timing}
           <DayFacts draft={draft} facts={facts} day={day} timezone={timezone} todayKey={todayKey} compact={compact} />
         </>
       ) : null}
@@ -268,9 +274,10 @@ export function WhenSection({ draft, setDraft, update, facts, day, timezone, tod
 }
 
 function DayFacts({ draft, facts, day, timezone, todayKey, compact }: { draft: NewJobDraft; facts: ReadState<NewJobPropertyFacts>; day: ReadState<NewJobDayCheck>; timezone: string; todayKey: string; compact: boolean }) {
-  if (!draft.propertyId) return <Faint>Choose a property to see its booking calendar for the day.</Faint>;
-  if (!draft.dayKey) return <Faint>Choose a date to see the booking calendar and other jobs that day.</Faint>;
-  if (day.status === "loading" && !day.data) return <Faint>Checking the calendar for {dayLabel(draft.dayKey)}…</Faint>;
+  const what = isShortStay(draft.jobType) ? "booking calendar" : "other jobs";
+  if (!draft.propertyId) return <Faint>Choose a property to see its {what} for the day.</Faint>;
+  if (!draft.dayKey) return <Faint>Choose a date to see the {isShortStay(draft.jobType) ? "booking calendar and other jobs" : "other jobs"} that day.</Faint>;
+  if (day.status === "loading" && !day.data) return <Faint>Checking {dayLabel(draft.dayKey)}…</Faint>;
   if (day.status === "error" && !day.data) {
     return (
       <p role="alert" className="text-[0.8125rem] text-[hsl(var(--e-danger))]">

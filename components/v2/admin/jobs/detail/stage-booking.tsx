@@ -9,6 +9,7 @@ import { Phone } from "lucide-react";
 import { EBadge } from "@/components/v2/ui/primitives";
 import { buildGuestCountLabel, telHref } from "@/lib/jobs/guest-summary";
 import type { TimelineStage } from "@/lib/jobs/job-page/timeline";
+import { isShortStay } from "@/lib/services/profile";
 import { JobDetailManage } from "../job-detail-reviews";
 import { JobDisclosure } from "./job-disclosure";
 import type { JobPageData } from "./job-page-data";
@@ -23,6 +24,8 @@ function when(value: Date | string | null | undefined, timeZone: string, pattern
 function ArrivingGuest({ data }: { data: JobPageData }) {
   const guest = data.model.nextGuest;
   if (!guest.hasAnything) {
+    // Only a short-stay turnover expects a next guest; other cleans say nothing.
+    if (!isShortStay(data.job.jobType)) return null;
     return (
       <StageSection className="grow basis-64">
         <Muted>No incoming booking on the feed for this turnover.</Muted>

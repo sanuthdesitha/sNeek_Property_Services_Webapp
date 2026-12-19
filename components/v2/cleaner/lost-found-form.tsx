@@ -224,7 +224,7 @@ export function LostFoundForm({
         <ECardHeader>
           <ECardTitle>Report a found item</ECardTitle>
           <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">
-            Photograph and log the item so the office can reunite it with the guest.
+            Photograph and log the item so the office can return it to its owner.
           </p>
         </ECardHeader>
         <ECardBody className="space-y-4">
