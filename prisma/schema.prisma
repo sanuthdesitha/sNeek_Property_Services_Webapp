@@ -1297,6 +1297,7 @@ model Property {
   maintenanceItems    PropertyMaintenanceItem[]
   heldStockDeliveries HeldStockDelivery[]
   checklistProfile    PropertyChecklistProfile?
+  checklistExtras     PropertyChecklistExtras?
   rotationStates      PropertyRotationState[]
   qaIssues            QaIssue[]
   cleanerStats        CleanerPropertyStat[]
@@ -1501,6 +1502,27 @@ model ChecklistModuleItem {
 /// per-job-type item flags), custom items, and the approval + generated
 /// FormTemplate linkage. Approving materialises FormTemplate(s) and registers
 /// them in AppSettings.propertyFormTemplateOverrides for this property only.
+/// Live checklist build (2026-12-19). A property with this row gets its job
+/// checklist built when the job is read: the published standard form for the
+/// job type, the amenity sections the property qualifies for, and these
+/// property tasks, minus the standard items hidden here. A property's own
+/// form copy (settings.propertyFormTemplateOverrides) still wins over it.
+model PropertyChecklistExtras {
+  id             String   @id @default(cuid())
+  propertyId     String   @unique
+  /// [{ id, label, instructions, requiresPhoto, jobTypes: JobType[] (empty = every type), createdAt, removedAt }]
+  /// Removed tasks keep a removedAt tombstone so their ids are never reused.
+  tasks          Json     @default("[]")
+  /// { [jobType]: fieldId[] } standard or amenity items not done at this property.
+  hiddenFieldIds Json     @default("{}")
+  /// Bumped on every save; a save that read an older revision is refused.
+  revision       Int      @default(0)
+  updatedById    String?
+  property       Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
 model PropertyChecklistProfile {
   id                   String    @id @default(cuid())
   propertyId           String    @unique
