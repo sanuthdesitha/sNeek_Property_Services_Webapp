@@ -43,7 +43,13 @@ export type PdfRenderDiagnostics = {
   steps: { step: string; sandbox: boolean; ms: number }[];
   /** The step that was running when the render failed or timed out. */
   stuckAt: string | null;
+  /** Images still not loaded when the page was printed (left out of the PDF); null = not counted. */
+  imagesNotLoaded: number | null;
 };
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 let lastRender: PdfRenderDiagnostics | null = null;
 let currentRender: PdfRenderDiagnostics | null = null;
 
@@ -51,13 +57,14 @@ export function lastPdfRenderDiagnostics(): PdfRenderDiagnostics | null {
   return lastRender ? { ...lastRender, steps: [...lastRender.steps] } : null;
 }
 
-function markStep(step: string, sandbox: boolean, startedAt: number) {
-  if (!currentRender) return;
-  currentRender.steps.push({ step, sandbox, ms: Date.now() - startedAt });
+// Steps are written to the render they belong to (captured when its attempt
+// starts), so a late step from an expired attempt never lands in a later render.
+function markStep(diag: PdfRenderDiagnostics | null, step: string, sandbox: boolean, startedAt: number) {
+  diag?.steps.push({ step, sandbox, ms: Date.now() - startedAt });
 }
 
-function beginStep(step: string) {
-  if (currentRender) currentRender.stuckAt = step;
+function beginStep(diag: PdfRenderDiagnostics | null, step: string) {
+  if (diag) diag.stuckAt = step;
 }
 function acquirePdfLock(): Promise<() => void> {
   let release!: () => void;
@@ -73,13 +80,29 @@ type SharpModule = import("sharp").SharpConstructor;
 
 let sharpModulePromise: Promise<SharpModule | null> | null = null;
 
-async function fetchWithTimeout(url: string, timeoutMs: number) {
+type FetchedBody = { ok: boolean; status: number; body: Buffer };
+
+/**
+ * Fetch a URL and read its whole body within `timeoutMs` (2026-12-19: the
+ * limit used to cover only the response headers, so a slow image download
+ * from storage could hang a render with nothing to stop it).
+ */
+async function fetchBodyWithTimeout(url: string, timeoutMs: number, outer?: AbortSignal): Promise<FetchedBody> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onOuterAbort = () => controller.abort();
+  if (outer?.aborted) controller.abort();
+  outer?.addEventListener("abort", onOuterAbort, { once: true });
   try {
-    return await fetch(url, { signal: controller.signal, cache: "no-store" });
+    const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return { ok: false, status: response.status, body: Buffer.alloc(0) };
+    }
+    return { ok: true, status: response.status, body: Buffer.from(await response.arrayBuffer()) };
   } finally {
     clearTimeout(timer);
+    outer?.removeEventListener("abort", onOuterAbort);
   }
 }
 
@@ -114,6 +137,7 @@ export async function renderPdfFromHtml(
     reason: null,
     steps: [],
     stuckAt: null,
+    imagesNotLoaded: null,
   };
   currentRender = diagnostics;
 
@@ -238,12 +262,16 @@ async function renderWithBrowser(
   onLaunched: (browser: PdfBrowser) => void,
 ): Promise<Buffer> {
   const stepStart = Date.now();
+  const diag = currentRender;
   const step = async <T,>(name: string, run: () => Promise<T>): Promise<T> => {
-    beginStep(`${name}${chromiumSandbox ? " (sandbox)" : ""}`);
+    beginStep(diag, `${name}${chromiumSandbox ? " (sandbox)" : ""}`);
     const value = await run();
-    markStep(name, chromiumSandbox, stepStart);
+    markStep(diag, name, chromiumSandbox, stepStart);
     return value;
   };
+  // Aborted once the image wait ends: downloads still running are dropped
+  // instead of holding the render.
+  const imageDownloads = new AbortController();
   const browser = await step("launch", () => launchPdfBrowser(chromiumSandbox));
   onLaunched(browser);
 
@@ -275,10 +303,11 @@ async function renderWithBrowser(
       // Resize images on the wire before they're embedded in the PDF.
       // Without this, full-resolution cleaner photos (5-10 MB each) are
       // rasterised into the PDF at original dimensions, producing 1+ GB files.
+      if (imageDownloads.signal.aborted) return route.abort("timedout");
       try {
-        const response = await fetchWithTimeout(url, PDF_FETCH_TIMEOUT_MS);
+        const response = await fetchBodyWithTimeout(url, PDF_FETCH_TIMEOUT_MS, imageDownloads.signal);
         if (!response.ok) return route.continue();
-        const original = Buffer.from(await response.arrayBuffer());
+        const original = response.body;
         const pipeline = sharp(original, { failOn: "none" })
           .rotate()
           .resize(PDF_IMAGE_MAX_DIMENSION, PDF_IMAGE_MAX_DIMENSION, {
@@ -310,6 +339,12 @@ async function renderWithBrowser(
           body: resized,
         });
       } catch (err) {
+        // A download that timed out is not retried by Chromium: that would
+        // start the same slow transfer again with no limit.
+        if (imageDownloads.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+          logger.warn({ context: errorContext }, "PDF image download took too long; left out");
+          return route.abort("timedout").catch(() => {});
+        }
         logger.warn({ err }, "PDF image resize failed; embedding original");
         return route.continue();
       }
@@ -318,14 +353,14 @@ async function renderWithBrowser(
     const openContext = context;
     page = await step("open page", () => openContext.newPage());
     const openPage = page;
-    beginStep("load content");
+    beginStep(diag, "load content");
     await openPage.setContent(html, {
       waitUntil: "domcontentloaded",
       timeout: PDF_RENDER_TIMEOUT_MS,
     });
-    markStep("load content", chromiumSandbox, stepStart);
-    beginStep("wait for images");
-    await openPage
+    markStep(diag, "load content", chromiumSandbox, stepStart);
+    beginStep(diag, "wait for images");
+    const imageWait = openPage
       .evaluate(async (timeoutMs) => {
         const images = Array.from(document.images || []);
         if (!images.length) return;
@@ -345,8 +380,18 @@ async function renderWithBrowser(
       },
       PDF_IMAGE_WAIT_TIMEOUT_MS)
       .catch(() => {});
+    // The in-page limit alone did not hold in production (a 40 s stall), so
+    // the server bounds the wait as well.
+    await Promise.race([imageWait, delay(PDF_IMAGE_WAIT_TIMEOUT_MS + 2_000)]);
     await openPage.waitForLoadState("networkidle", { timeout: 1500 }).catch(() => {});
-    markStep("wait for images", chromiumSandbox, stepStart);
+    imageDownloads.abort();
+    const notLoaded = await Promise.race([
+      openPage.evaluate(() => Array.from(document.images || []).filter((img) => !img.complete || img.naturalWidth === 0).length).catch(() => null),
+      delay(3_000).then(() => null),
+    ]);
+    if (diag) diag.imagesNotLoaded = notLoaded;
+    if (notLoaded) logger.warn({ context: errorContext, imagesNotLoaded: notLoaded }, "PDF printed with images that did not load");
+    markStep(diag, "wait for images", chromiumSandbox, stepStart);
     const pdf = await step("print", () => openPage.pdf({
       format: "A4",
       printBackground: true,
@@ -389,9 +434,9 @@ async function loadStoredPdfFromBucket(key: string | null): Promise<Buffer | nul
 
 async function loadStoredPdfFromUrl(pdfUrl: string): Promise<Buffer | null> {
   try {
-    const response = await fetchWithTimeout(pdfUrl, PDF_FETCH_TIMEOUT_MS);
+    const response = await fetchBodyWithTimeout(pdfUrl, PDF_FETCH_TIMEOUT_MS);
     if (!response.ok) return null;
-    return Buffer.from(await response.arrayBuffer());
+    return response.body;
   } catch {
     return null;
   }

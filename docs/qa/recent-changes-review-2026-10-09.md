@@ -3288,3 +3288,12 @@ Migration `20261203120000_video_compression` (additive). SYSTEM.md › A6 "Video
 - **Tests:** `tests/lib/pdf-sandbox-fallback.test.ts` now 8 (hung attempt retried unsandboxed, container default, diagnostics `stuckAt`, address-check timeout, reason in message). PDF/report/quote/invoice suites: 80 files, 905 tests passed. TypeScript clean. Production build passed.
 - **Live (local production build):** `pdf-check` twice as admin: 13 KB PDF in 1.3 s and 0.8 s, all six steps listed, `previousRender` filled on the second call.
 - **Not checked:** behaviour inside the production Docker image (image build blocked here); needs redeploy and a fresh `pdf-check`.
+
+## 2026-12-19 — PDF image downloads bounded
+
+- **Evidence:** production `pdf-check` after PR #94: `queuedMs` 29,940; a stray step `wait for images` 40,083 ms (from the real render it queued behind, which hit the 40 s attempt limit); its own steps finished in 0.9 s.
+- **Cause:** the image interceptor's `fetchWithTimeout` cleared its timer when headers arrived, so `arrayBuffer()` on a slow body had no limit; the in-page 20 s image wait did not end the step either. Which image (logo or storage photo) was slow is not known: production logs were not readable from here.
+- **Change:** `fetchBodyWithTimeout` bounds headers and body; image step raced on the server; downloads aborted after the wait and refused rather than retried; `imagesNotLoaded` recorded and logged; diagnostics steps written to the render that owns the attempt.
+- **Tests:** `tests/lib/pdf-sandbox-fallback.test.ts` 9 (new: images that never load, bounded wait, count 2, step list). PDF/report/quote/invoice suites 108 files, 1,126 tests passed. TypeScript clean.
+- **Live (local production build):** `pdf-check` twice: 13 KB in 1.3 s and 0.8 s, `imagesNotLoaded` 0. Production build passed.
+- **Not checked:** a real quote PDF (no quotes in the local database) and the production container; needs redeploy, a fresh `pdf-check` and one real quote PDF.

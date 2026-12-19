@@ -6,11 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const launches: Array<{ chromiumSandbox?: boolean; channel?: string }> = [];
 let failSandboxedAt: "launch" | "page" | "hang" | null = "page";
+let imagesHang = false;
 
 function fakeBrowser(sandboxed: boolean) {
   const page = {
     setContent: vi.fn(async () => {}),
-    evaluate: vi.fn(async () => {}),
+    // First call: the image wait; second: the count of images not loaded.
+    evaluate: vi.fn()
+      .mockImplementationOnce(async () => (imagesHang ? new Promise(() => {}) : undefined))
+      .mockImplementation(async () => (imagesHang ? 2 : 0)),
     waitForLoadState: vi.fn(async () => {}),
     pdf: vi.fn(async () => Buffer.from("%PDF-1.7 test")),
     close: vi.fn(async () => {}),
@@ -47,7 +51,7 @@ beforeEach(() => {
   vi.spyOn(process, "getuid").mockReturnValue(1000);
   delete process.env.PDF_CHROMIUM_SANDBOX;
 });
-afterEach(() => { vi.restoreAllMocks(); delete process.env.PDF_CHROMIUM_SANDBOX; delete process.env.PDF_ATTEMPT_TIMEOUT_MS; });
+afterEach(() => { vi.restoreAllMocks(); imagesHang = false; delete process.env.PDF_CHROMIUM_SANDBOX; delete process.env.PDF_ATTEMPT_TIMEOUT_MS; delete process.env.PDF_IMAGE_WAIT_TIMEOUT_MS; });
 
 describe("PDF rendering without a usable sandbox", () => {
   it("retries the whole render without the sandbox when the page fails after start", async () => {
@@ -137,4 +141,19 @@ describe("PDF image address check", () => {
       vi.useRealTimers();
     }
   });
+
+  it("prints after a bounded wait when images never finish loading, and counts them", async () => {
+    failSandboxedAt = null;
+    imagesHang = true;
+    process.env.PDF_IMAGE_WAIT_TIMEOUT_MS = "20";
+    const { renderPdfFromHtml, lastPdfRenderDiagnostics } = await import("@/lib/reports/pdf");
+    const started = Date.now();
+    const pdf = await renderPdfFromHtml("<img src='https://example.com/slow.jpg'>", "test");
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(Date.now() - started).toBeLessThan(10_000);
+    const diagnostics = lastPdfRenderDiagnostics()!;
+    expect(diagnostics.imagesNotLoaded).toBe(2);
+    expect(diagnostics.steps.map((step) => step.step)).toEqual(["launch", "context", "open page", "load content", "wait for images", "print"]);
+  });
 });
+
