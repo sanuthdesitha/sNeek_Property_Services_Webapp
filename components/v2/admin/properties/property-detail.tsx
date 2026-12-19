@@ -34,6 +34,8 @@ import { PropertyStatsStrip } from "./property-stats-strip";
 import { RecurringRulesList } from "@/components/v2/admin/jobs/recurring-rules-list";
 import { PropertyBillingRates } from "./property-billing-rates";
 import { PropertyChecklistProfile, PropertyFormOverrides } from "./property-checklist-profile";
+import { PropertyChecklistCard } from "./property-checklist-card";
+import { OlderChecklistSetup } from "./older-checklist-setup";
 import { PropertyAccessGuideEditor } from "./property-access-guide-editor";
 import { PropertyHeader, PropertyKeyFacts, PropertyPhoneActions } from "./detail/property-header";
 import { AllSectionsButton, PropertySectionNav, type SectionBadge } from "./detail/property-section-nav";
@@ -224,8 +226,11 @@ export function PropertyDetail({
           {tab === "forms" ? (
             <>
               <FormsPreviewCard remote={amenities} onOpen={selectTab} />
-              <PropertyChecklistProfile propertyId={propertyId} onOpenWhatsHere={() => selectTab("here")} onSaved={amenities.reload} />
-              <PropertyFormOverrides propertyId={propertyId} />
+              <PropertyChecklistCard key={propertyId} propertyId={propertyId} />
+              <OlderChecklistSetup key={`older-${propertyId}`}>
+                <PropertyChecklistProfile propertyId={propertyId} onOpenWhatsHere={() => selectTab("here")} onSaved={amenities.reload} />
+                <PropertyFormOverrides propertyId={propertyId} />
+              </OlderChecklistSetup>
               <NextJobChecklist propertyId={propertyId} pending={pending} nextJobDayKey={nextJobDayKey} />
             </>
           ) : null}

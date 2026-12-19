@@ -140,7 +140,7 @@ function clientLabel(row: Pick<SurveyRow, "isNewClient" | "clientData" | "existi
 
 function checklistReviewed(adminOverrides: unknown): boolean {
   const overrides = readAdminOverrides(adminOverrides);
-  return Boolean(overrides.checklist && typeof overrides.checklist === "object");
+  return Boolean((overrides.checklist && typeof overrides.checklist === "object") || (overrides.liveChecklist && typeof overrides.liveChecklist === "object"));
 }
 
 export function readinessSnapshot(row: SurveyRow, state: SurveyEditState): ReadinessSnapshot {
