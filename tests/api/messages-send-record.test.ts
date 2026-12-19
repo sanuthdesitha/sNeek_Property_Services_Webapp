@@ -39,3 +39,25 @@ it("a failed record never changes the send's response", async () => {
   const response = await post({ channel: "EMAIL", recipientEmail: "guest@example.invalid", body: "Hi" });
   expect(response.status).toBe(200);
 });
+
+it("answers a safeguard refusal with the reason and offers Send anyway; the override reaches the gate (2026-12-19)", async () => {
+  m.email.mockResolvedValue({ ok: false, skipped: true, error: "Not sent (sending safeguard): quiet hours (dropped; the inbox copy remains).", suppressed: { reason: "QUIET_HOURS", held: false } });
+  const refused = await post({ channel: "EMAIL", recipientEmail: "guest@example.invalid", body: "Hi" });
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toMatchObject({ ok: false, skipped: true, safeguard: { code: "SAFEGUARD_BLOCKED", reason: "QUIET_HOURS", overridable: true } });
+  expect(m.email.mock.calls[0][0].safeguard).toMatchObject({ officeDecision: true, override: null });
+
+  m.email.mockResolvedValue({ ok: true, externalId: "resend-3" });
+  const sent = await post({ channel: "EMAIL", recipientEmail: "guest@example.invalid", body: "Hi", safeguardOverride: { reasons: ["QUIET_HOURS"] } });
+  expect(sent.status).toBe(200);
+  expect(m.email.mock.calls[1][0].safeguard).toMatchObject({ officeDecision: true, override: { actorUserId: "admin", reasons: ["QUIET_HOURS"] } });
+});
+
+it("never passes an override for someone viewing as another person, nor offers one", async () => {
+  m.session.mockResolvedValue({ user: { id: "target", role: "ADMIN" }, impersonation: { actorId: "real-admin" } });
+  m.sms.mockResolvedValue({ ok: false, status: "suppressed", provider: "twilio", error: "Not sent", suppressed: { reason: "CAPPED_DAILY", held: false } });
+  const refused = await post({ channel: "SMS", recipientPhone: "+61400000000", body: "Hi", safeguardOverride: { reasons: ["CAPPED_DAILY"] } });
+  expect(refused.status).toBe(409);
+  expect((await refused.json()).safeguard).toMatchObject({ reason: "CAPPED_DAILY", overridable: false });
+  expect(m.sms.mock.calls[0][3]).toMatchObject({ officeDecision: true, override: null });
+});

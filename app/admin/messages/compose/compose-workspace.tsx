@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
+import { sendWithSafeguardOverride } from "@/components/v2/shared/safeguard-override";
 
 type Template = {
   id: string;
@@ -223,7 +224,7 @@ export function ComposeWorkspace() {
 
     setSending(true);
     try {
-      const res = await fetch("/api/admin/messages/send", {
+      const res = await sendWithSafeguardOverride("/api/admin/messages/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

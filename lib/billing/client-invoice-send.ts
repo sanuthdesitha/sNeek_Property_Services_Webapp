@@ -11,6 +11,7 @@ import { getAppSettings } from "@/lib/settings";
 import { resolveClientDeliveryRecipients } from "@/lib/commercial/delivery-profiles";
 import { renderEmailTemplate } from "@/lib/email-templates";
 import { sendEmailDetailed } from "@/lib/notifications/email";
+import { safeguardRefusalBody, type SafeguardOverride } from "@/lib/notifications/safeguards/override";
 import { db } from "@/lib/db";
 import { assertStartedWorkReviewed } from "@/lib/billing/started-work-reconciliation";
 import { actionResult, type InvoiceActionResult } from "./invoice-action-result";
@@ -75,6 +76,8 @@ export async function sendClientInvoice(input: {
   actorId?: string | null;
   /** Wave D send options. Defaults are today's behaviour: no link, no push. */
   options?: SendOptions;
+  /** Manual send only: what the sender may do when a safeguard stops it. */
+  manual?: ManualSendContext;
 }): Promise<InvoiceActionResult> {
   const result = await sendOnce(input);
   if (result.status >= 400 || !input.options?.pushToXero) return result;
@@ -85,6 +88,13 @@ export async function sendClientInvoice(input: {
 }
 
 export type SendOptions = { includePaymentLink?: boolean; pushToXero?: boolean };
+
+/**
+ * A single send pressed by a person. `canOverride`: they may be offered
+ * "Send anyway" when a safeguard stops it; `override`: they confirmed it.
+ * `previewSkipped`: they sent without the invoice preview having loaded.
+ */
+export type ManualSendContext = { canOverride: boolean; override?: SafeguardOverride | null; previewSkipped?: boolean };
 
 export type XeroPushAfterSend = { outcome: "pushed" | "already-pushed" | "failed"; error?: string };
 
@@ -114,6 +124,7 @@ async function sendOnce(input: {
   origin: string;
   actorId?: string | null;
   options?: SendOptions;
+  manual?: ManualSendContext;
 }): Promise<InvoiceActionResult> {
   try {
     const [invoice, settings] = await Promise.all([getClientInvoice(input.invoiceId), getAppSettings()]);
@@ -215,15 +226,23 @@ async function sendOnce(input: {
       // must not silently eat an invoice.
       transactional: true,
       // Sent by a person (single or bulk send): the client's switches do not stop it.
-      safeguard: { typeKey: "client.documents", officeDecision: true },
+      safeguard: { typeKey: "client.documents", officeDecision: true, override: input.manual?.override ?? null },
     });
     if (!result.ok) {
+      const safeguardReason = result.suppressed?.reason ?? null;
       await recordInvoiceAudit({
         actorId: input.actorId,
         invoiceId: invoice.id,
         action: "CLIENT_INVOICE_SENT",
-        after: { outcome: "failed", error: result.error ?? "Email provider failed.", recipientCount: recipients.length },
+        after: {
+          outcome: safeguardReason ? "not-sent" : "failed",
+          error: result.error ?? "Email provider failed.",
+          recipientCount: recipients.length,
+          ...(safeguardReason ? { safeguardReason } : {}),
+        },
       });
+      // A safeguard stopped it: say which, and whether this person may send it anyway.
+      if (safeguardReason) return actionResult(safeguardRefusalBody(safeguardReason, input.manual?.canOverride === true), 409);
       return actionResult({ error: result.error ?? "Email provider failed." }, 502);
     }
 
@@ -245,7 +264,14 @@ async function sendOnce(input: {
       actorId: input.actorId,
       invoiceId: invoice.id,
       action: "CLIENT_INVOICE_SENT",
-      after: { outcome: "sent", recipientCount: recipients.length, status: keepsStatus ? invoice.status : ClientInvoiceStatus.SENT, resend },
+      after: {
+        outcome: "sent",
+        recipientCount: recipients.length,
+        status: keepsStatus ? invoice.status : ClientInvoiceStatus.SENT,
+        resend,
+        ...(input.manual?.override ? { safeguardOverridden: input.manual.override.reasons } : {}),
+        ...(input.manual?.previewSkipped ? { previewSkipped: true } : {}),
+      },
     });
     if (paymentLink) {
       await recordInvoiceAudit({ actorId: input.actorId, invoiceId: invoice.id, action: "CLIENT_INVOICE_SEND_OPTIONS", after: { paymentLink: "included" } });

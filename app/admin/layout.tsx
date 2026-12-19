@@ -1,5 +1,6 @@
 import { AdminSidebar } from "@/components/admin/sidebar";
 import { AdminHeader } from "@/components/admin/header";
+import { SafeguardOverrideHost } from "@/components/v2/shared/safeguard-override";
 import { getAppSettings } from "@/lib/settings";
 import { requireRole } from "@/lib/auth/session";
 import { Role } from "@prisma/client";
@@ -24,6 +25,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <DensityShell>
       <ThemeProvider initial={themePref}>
         <GlobalShortcutListener />
+        {/* "Send anyway?" when a sending safeguard stops a manual send. */}
+        <SafeguardOverrideHost />
         <div
           data-portal-theme={ssrTheme}
           className="relative flex h-screen overflow-hidden bg-background"
