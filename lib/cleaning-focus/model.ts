@@ -8,6 +8,7 @@
  * organisation calendar days as "yyyy-MM-dd" strings, never shifted.
  */
 import { z } from "zod";
+import { SERVICE_JOB_TYPES, type ServiceJobType } from "@/lib/services/profile";
 
 export const FOCUS_TITLE_MAX = 80;
 export const FOCUS_INSTRUCTIONS_MAX = 1000;
@@ -19,6 +20,14 @@ export const FOCUS_DEFAULT_DAYS = 14;
 export const FOCUS_SHORT_DAYS = 7;
 export const FOCUS_PROPERTIES_MAX = 200;
 export const FOCUS_PHOTOS_MAX = 10;
+
+/**
+ * Job types a focus applies to (2026-12-18). A focus is for short-stay
+ * turnovers unless the office ticks other types: a general clean or an end of
+ * lease never gets one on its own.
+ */
+export const FOCUS_DEFAULT_JOB_TYPES: readonly ServiceJobType[] = ["AIRBNB_TURNOVER"];
+const JOB_TYPE_VALUES = [...SERVICE_JOB_TYPES] as [ServiceJobType, ...ServiceJobType[]];
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -62,12 +71,14 @@ export const focusInput = z
     proofRequired: z.boolean().default(true),
     allProperties: z.boolean().default(true),
     propertyIds: z.array(z.string().trim().min(1).max(128)).max(FOCUS_PROPERTIES_MAX).default([]),
+    jobTypes: z.array(z.enum(JOB_TYPE_VALUES)).max(JOB_TYPE_VALUES.length).default([...FOCUS_DEFAULT_JOB_TYPES]),
   })
   .superRefine((value, ctx) => {
     if (isDateKey(value.startDate) && isDateKey(value.endDate)) {
       if (value.endDate < value.startDate) ctx.addIssue({ code: "custom", path: ["endDate"], message: "The last day cannot be before the first day." });
       else if (daysInclusive(value.startDate, value.endDate) > FOCUS_MAX_DAYS) ctx.addIssue({ code: "custom", path: ["endDate"], message: `A focus can last up to ${FOCUS_MAX_DAYS} days.` });
     }
+    if (value.jobTypes.length === 0) ctx.addIssue({ code: "custom", path: ["jobTypes"], message: "Choose at least one job type." });
     if (!value.allProperties && value.propertyIds.length === 0) ctx.addIssue({ code: "custom", path: ["propertyIds"], message: "Choose at least one property, or all properties." });
   });
 export type FocusInput = z.infer<typeof focusInput>;
@@ -87,6 +98,8 @@ export type FocusWindow = {
   endedOn: string | null;
   allProperties: boolean;
   propertyIds: readonly string[];
+  /** The job types it applies to (never empty once saved). */
+  jobTypes: readonly string[];
 };
 
 /**
@@ -112,19 +125,33 @@ export function focusCoversProperty(focus: Pick<FocusWindow, "allProperties" | "
   return Boolean(propertyId) && focus.propertyIds.includes(String(propertyId));
 }
 
-/** The focus that applies to one job date and property (at most one, enforced when saved). */
-export function focusForJob<T extends FocusWindow>(focuses: readonly T[], job: { dateKey: string; propertyId: string | null }): T | null {
-  return focuses.find((focus) => focusCoversDate(focus, job.dateKey) && focusCoversProperty(focus, job.propertyId)) ?? null;
+/** A job type the focus does not list is never covered (an unknown type neither). */
+export function focusCoversJobType(focus: Pick<FocusWindow, "jobTypes">, jobType: string | null | undefined): boolean {
+  return Boolean(jobType) && focus.jobTypes.includes(String(jobType));
 }
 
-function scopesIntersect(a: Pick<FocusWindow, "allProperties" | "propertyIds">, b: Pick<FocusWindow, "allProperties" | "propertyIds">): boolean {
+/** Day, property and job type: the whole rule for "this focus applies to this job". */
+export function focusCoversJob(focus: FocusWindow, job: { dateKey: string; propertyId: string | null; jobType: string | null }): boolean {
+  return focusCoversDate(focus, job.dateKey) && focusCoversProperty(focus, job.propertyId) && focusCoversJobType(focus, job.jobType);
+}
+
+/** The focus that applies to one job (at most one, enforced when saved). */
+export function focusForJob<T extends FocusWindow>(focuses: readonly T[], job: { dateKey: string; propertyId: string | null; jobType: string | null }): T | null {
+  return focuses.find((focus) => focusCoversJob(focus, job)) ?? null;
+}
+
+type FocusScope = Pick<FocusWindow, "allProperties" | "propertyIds" | "jobTypes">;
+
+/** Two focuses meet when they share a job type and a property. */
+function scopesIntersect(a: FocusScope, b: FocusScope): boolean {
+  if (!a.jobTypes.some((type) => b.jobTypes.includes(type))) return false;
   if (a.allProperties || b.allProperties) return true;
   return a.propertyIds.some((id) => b.propertyIds.includes(id));
 }
 
 /**
  * The saved focus a new or edited one would clash with: a day both cover at
- * a property both cover would give a job two focuses. Ended focuses count
+ * a property and job type both cover would give a job two focuses. Ended focuses count
  * only up to the day before they were ended.
  */
 export function findOverlap<T extends FocusWindow>(candidate: Omit<FocusWindow, "id"> & { id?: string | null }, others: readonly T[]): T | null {
