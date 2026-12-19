@@ -22,7 +22,7 @@ export default async function CleaningFocusSettingsPage() {
       <EPageHeader
         eyebrow="Settings › Cleaners & quality"
         title="Cleaning focus"
-        description="One extra area to clean at every property for a week or two, rotated so untouched areas get done in turn. Cleaners see it on Today, as a popup when they open a job in the period, and add proof in Wrap up. Nobody is emailed or texted, clients see nothing, and pay and job status do not change."
+        description="One extra area to clean for a week or two at the properties and job types you choose (Airbnb turnovers by default), rotated so untouched areas get done in turn. Cleaners see it on Today as a priority beside their matching jobs and add proof in Wrap up. Nobody is emailed or texted, clients see nothing, and pay and job status do not change."
         actions={<EButton asChild variant="outline" size="sm"><Link href="/v2/admin/settings">Back to settings</Link></EButton>}
       />
       <CleaningFocusWorkspace />

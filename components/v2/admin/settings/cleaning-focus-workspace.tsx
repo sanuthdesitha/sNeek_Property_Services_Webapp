@@ -17,6 +17,7 @@ import { EAlert, EBadge, EButton, ECard } from "@/components/v2/ui/primitives";
 import { EConfirmModal, EField, EInput, ETextarea } from "@/components/v2/admin/estate-kit";
 import {
   FOCUS_DEFAULT_DAYS,
+  FOCUS_DEFAULT_JOB_TYPES,
   FOCUS_INSTRUCTIONS_MAX,
   FOCUS_JOB_OUTCOME_LABEL,
   FOCUS_SHORT_DAYS,
@@ -28,6 +29,7 @@ import {
   type FocusJobOutcome,
 } from "@/lib/cleaning-focus/model";
 import type { FocusJobRow, FocusListView, FocusPeriodStatus, FocusPeriodView } from "@/lib/cleaning-focus/service";
+import { SERVICE_JOB_TYPES, serviceLabel } from "@/lib/services/profile";
 
 type ListPayload = FocusListView & { canManage: boolean };
 type LoadState = { status: "loading" } | { status: "failed"; message: string } | { status: "ready"; data: ListPayload };
@@ -44,7 +46,17 @@ type FocusDraft = {
   proofRequired: boolean;
   allProperties: boolean;
   propertyIds: string[];
+  /** Job types it applies to: Airbnb turnover unless the office ticks others. */
+  jobTypes: string[];
 };
+
+type FocusProperty = FocusListView["properties"][number];
+
+/** "Airbnb turnover", or "Airbnb turnover and Commercial recurring". */
+function jobTypesText(jobTypes: readonly string[]): string {
+  const labels = jobTypes.map(serviceLabel);
+  return labels.length <= 1 ? labels.join("") : `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+}
 
 const MUTED = "text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]";
 
@@ -54,7 +66,7 @@ const OUTCOME_TONE: Record<FocusJobOutcome, "success" | "info" | "danger" | "neu
 const OUTCOME_ORDER: FocusJobOutcome[] = ["PHOTOS", "NOT_POSSIBLE", "MISSING", "NOT_FINISHED"];
 
 function newDraft(todayKey: string): FocusDraft {
-  return { editingId: null, expectedUpdatedAt: null, title: "", instructions: "", startDate: todayKey, endDate: defaultEndKey(todayKey), proofRequired: true, allProperties: true, propertyIds: [] };
+  return { editingId: null, expectedUpdatedAt: null, title: "", instructions: "", startDate: todayKey, endDate: defaultEndKey(todayKey), proofRequired: true, allProperties: false, propertyIds: [], jobTypes: [...FOCUS_DEFAULT_JOB_TYPES] };
 }
 
 function draftOf(period: FocusPeriodView): FocusDraft {
@@ -68,6 +80,7 @@ function draftOf(period: FocusPeriodView): FocusDraft {
     proofRequired: period.proofRequired,
     allProperties: period.allProperties,
     propertyIds: period.properties.map((property) => property.id),
+    jobTypes: [...period.jobTypes],
   };
 }
 
@@ -175,7 +188,7 @@ export function CleaningFocusWorkspace() {
           />
         ) : null}
         {current.length === 0 ? (
-          <p className={MUTED}>No focus is active or planned. Add one to show cleaners one extra area at every property.</p>
+          <p className={MUTED}>No focus is active or planned. Add one to give cleaners an extra area to clean at the properties you choose.</p>
         ) : (
           current.map((period) => (
             <PeriodCard key={period.id} period={period} timeZone={data.timeZone} canManage={data.canManage && !formOpen} onEdit={() => openEdit(period)} onEnded={() => saved(`"${period.title}" was ended. It no longer applies from today.`)} />
@@ -209,7 +222,7 @@ function FocusForm({
 }: {
   draft: FocusDraft;
   setDraft: React.Dispatch<React.SetStateAction<FocusDraft | null>>;
-  properties: Array<{ id: string; name: string }>;
+  properties: FocusProperty[];
   todayKey: string;
   onCancel: () => void;
   onSaved: (message: string) => void;
@@ -219,7 +232,24 @@ function FocusForm({
   const [filter, setFilter] = React.useState("");
   const update = (patch: Partial<FocusDraft>) => setDraft((current) => (current ? { ...current, ...patch } : current));
   const length = draft.startDate && draft.endDate && draft.endDate >= draft.startDate ? daysInclusive(draft.startDate, draft.endDate) : null;
-  const shownProperties = properties.filter((property) => property.name.toLowerCase().includes(filter.trim().toLowerCase()));
+  const [showAllProperties, setShowAllProperties] = React.useState(false);
+  // Properties with one of the ticked job types (from their recent and booked
+  // jobs). Chosen ones always stay listed; unknown job types list everything.
+  const typesKnown = properties.every((property) => property.jobTypes !== null);
+  const matchesTypes = (property: FocusProperty) => property.jobTypes === null || property.jobTypes.some((type) => draft.jobTypes.includes(type));
+  const shownProperties = properties.filter(
+    (property) =>
+      property.name.toLowerCase().includes(filter.trim().toLowerCase()) &&
+      (showAllProperties || !typesKnown || matchesTypes(property) || draft.propertyIds.includes(property.id)),
+  );
+
+  function toggleJobType(type: string, checked: boolean) {
+    update({ jobTypes: checked ? Array.from(new Set([...draft.jobTypes, type])) : draft.jobTypes.filter((value) => value !== type) });
+  }
+
+  function selectShown() {
+    update({ propertyIds: Array.from(new Set([...draft.propertyIds, ...shownProperties.map((property) => property.id)])) });
+  }
 
   function setStart(value: string) {
     // Keep the chosen length when the first day moves (two weeks unless changed).
@@ -236,6 +266,7 @@ function FocusForm({
     if (saving) return;
     if (!draft.title.trim() || !draft.instructions.trim()) return setError("Give the focus a title and say what to clean and how.");
     if (!draft.startDate || !draft.endDate) return setError("Choose the first and last day.");
+    if (draft.jobTypes.length === 0) return setError("Choose at least one job type.");
     if (!draft.allProperties && draft.propertyIds.length === 0) return setError("Choose at least one property, or all properties.");
     setSaving(true);
     setError(null);
@@ -247,6 +278,7 @@ function FocusForm({
       proofRequired: draft.proofRequired,
       allProperties: draft.allProperties,
       propertyIds: draft.allProperties ? [] : draft.propertyIds,
+      jobTypes: draft.jobTypes,
     };
     try {
       const response = draft.editingId
@@ -278,7 +310,7 @@ function FocusForm({
           <EField label="Title" hint={`What to focus on, in a few words (up to ${FOCUS_TITLE_MAX} characters). For example: Inside wardrobes.`}>
             <EInput value={draft.title} maxLength={FOCUS_TITLE_MAX} onChange={(event) => update({ title: event.target.value })} />
           </EField>
-          <EField label="What to clean and how" hint="Cleaners read this on Today, in the popup and in Wrap up.">
+          <EField label="What to clean and how" hint="Cleaners read this on Today beside their matching jobs, and in Wrap up.">
             <ETextarea rows={4} value={draft.instructions} maxLength={FOCUS_INSTRUCTIONS_MAX} onChange={(event) => update({ instructions: event.target.value })} />
           </EField>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -306,19 +338,42 @@ function FocusForm({
             </span>
           </label>
           <fieldset className="space-y-2">
+            <legend className="text-[0.75rem] font-[550] text-[hsl(var(--e-text-secondary))]">Job types</legend>
+            <p className={MUTED}>The focus applies only to jobs of these types. Other cleans, such as a general clean or an end of lease, do not get it.</p>
+            <div className="grid gap-x-3 sm:grid-cols-2">
+              {SERVICE_JOB_TYPES.map((type) => (
+                <label key={type} className="flex min-h-10 items-center gap-2 text-[0.8125rem]">
+                  <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--e-gold))]" checked={draft.jobTypes.includes(type)} onChange={(event) => toggleJobType(type, event.target.checked)} />
+                  <span>{serviceLabel(type)}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="space-y-2">
             <legend className="text-[0.75rem] font-[550] text-[hsl(var(--e-text-secondary))]">Properties</legend>
             <label className="flex min-h-11 items-center gap-2 text-[0.875rem]">
-              <input type="radio" name="focus-scope" checked={draft.allProperties} onChange={() => update({ allProperties: true })} /> All properties
+              <input type="radio" name="focus-scope" checked={!draft.allProperties} onChange={() => update({ allProperties: false })} /> Selected properties
             </label>
             <label className="flex min-h-11 items-center gap-2 text-[0.875rem]">
-              <input type="radio" name="focus-scope" checked={!draft.allProperties} onChange={() => update({ allProperties: false })} /> Selected properties
+              <input type="radio" name="focus-scope" checked={draft.allProperties} onChange={() => update({ allProperties: true })} /> Every property (for the job types above)
             </label>
             {!draft.allProperties ? (
               <div className="space-y-2 rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] p-2.5">
                 <EField label="Find a property">
                   <EInput value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Type part of a name" />
                 </EField>
-                <p className={MUTED}>{draft.propertyIds.length} chosen</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className={MUTED}>{draft.propertyIds.length} chosen</p>
+                  <EButton type="button" size="sm" variant="outline" disabled={shownProperties.length === 0} onClick={selectShown}>Select all shown</EButton>
+                </div>
+                {typesKnown ? (
+                  <label className="flex min-h-10 items-center gap-2 text-[0.8125rem]">
+                    <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--e-gold))]" checked={showAllProperties} onChange={(event) => setShowAllProperties(event.target.checked)} />
+                    <span>Show every property (not only those with these job types in the last 6 months or booked ahead)</span>
+                  </label>
+                ) : (
+                  <p className={MUTED}>The job types of properties could not be read, so every property is listed.</p>
+                )}
                 <ul className="max-h-64 space-y-0.5 overflow-y-auto">
                   {shownProperties.map((property) => (
                     <li key={property.id}>
@@ -334,7 +389,7 @@ function FocusForm({
             ) : null}
           </fieldset>
         </fieldset>
-        <p className={MUTED}>Only one focus can apply to a job: periods may not share a day at the same property.</p>
+        <p className={MUTED}>Only one focus can apply to a job: periods may not share a day at the same property for the same job type. Add another focus for other properties.</p>
         {error ? <EAlert tone="danger">{error}</EAlert> : null}
         <div className="flex flex-wrap gap-2">
           <EButton type="submit" size="sm" variant="gold" disabled={saving}>
@@ -395,7 +450,8 @@ function PeriodCard({ period, timeZone, canManage, onEdit, onEnded }: { period: 
       <p className="whitespace-pre-wrap text-[0.8125rem] text-[hsl(var(--e-text-secondary))] [overflow-wrap:anywhere]">{period.instructions}</p>
       <p className={MUTED}>
         {period.proofRequired ? "Proof photo required" : "No proof required"} ·{" "}
-        {period.allProperties ? "All properties" : `${period.properties.length} propert${period.properties.length === 1 ? "y" : "ies"}: ${period.properties.map((property) => property.name).join(", ")}`}
+        {jobTypesText(period.jobTypes)} ·{" "}
+        {period.allProperties ? "Every property" : `${period.properties.length} propert${period.properties.length === 1 ? "y" : "ies"}: ${period.properties.map((property) => property.name).join(", ")}`}
       </p>
       {period.status === "ENDED" ? (
         <p className={MUTED}>

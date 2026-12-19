@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
     await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
-    const job = await db.job.findUnique({ where: { id: params.id }, select: { id: true, propertyId: true, scheduledDate: true } });
+    const job = await db.job.findUnique({ where: { id: params.id }, select: { id: true, propertyId: true, scheduledDate: true, jobType: true } });
     if (!job) return refuse(404, "Job not found.", "NOT_FOUND");
     const [view, settings] = await Promise.all([officeJobFocus(job), getAppSettings().catch(() => null)]);
     return NextResponse.json({ jobId: job.id, timeZone: settings?.timezone || "Australia/Sydney", ...view }, { headers: privateHeaders });

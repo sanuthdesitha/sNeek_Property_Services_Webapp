@@ -659,7 +659,7 @@ export async function POST(
     // Cleaning focus (pilot "Cleaning focus", decided now): when the focus
     // asks for proof, a photo or "Not possible at this property" with a reason
     // is needed. Pilot off, focus ended or edited away, or a failed read → none.
-    const focusMissing = await missingFocusProof({ jobId: job.id, userId: session.user.id, propertyId: job.propertyId, scheduledDate: job.scheduledDate });
+    const focusMissing = await missingFocusProof({ jobId: job.id, userId: session.user.id, propertyId: job.propertyId, scheduledDate: job.scheduledDate, jobType: job.jobType });
     if (focusMissing) {
       return NextResponse.json(
         {
