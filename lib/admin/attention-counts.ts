@@ -47,7 +47,7 @@ export type AdminAttentionCounts = {
   /** Laundry tasks FLAGGED (cleaner said not ready — needs a decision). */
   laundry: number;
   /**
-   * "Invoices and pay" entry: client invoices still to send plus payee
+   * "Invoices and payments" entry: client invoices still to send plus payee
    * invoices awaiting the business. The two parts are exposed below so each
    * tab can badge its own queue.
    */
@@ -79,7 +79,7 @@ export type MoneyAttentionCounts = {
 };
 
 /**
- * The two "Invoices and pay" queues. Shared by the nav badge and the tab
+ * The two "Invoices and payments" queues. Shared by the nav badge and the tab
  * badges on the page, so the two can never disagree.
  */
 export async function getMoneyAttentionCounts(): Promise<MoneyAttentionCounts> {

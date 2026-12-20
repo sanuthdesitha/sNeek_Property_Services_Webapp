@@ -24,10 +24,10 @@ export const TOURS: readonly TourDefinition[] = [
     roles: ["ADMIN"],
     route: "/v2/admin",
     title: "Welcome",
-    version: 1,
+    version: 2,
     steps: [
       { id: "command", target: null, since: 1, title: "Welcome to sNeek", body: "Command is your start page: today's work, what needs a decision and what went wrong, most urgent first." },
-      { id: "where", target: null, since: 1, title: "Where things live", body: "Jobs and Calendar plan the work. Invoices and pay holds the money. Settings holds everything you set up once." },
+      { id: "where", target: null, since: 2, title: "Where things live", body: "Jobs and Calendar plan the work. Invoices and payments holds the money and opens on Today. Settings holds what you set up once." },
       { id: "pin", target: null, since: 1, title: "Your PIN", body: "Sensitive actions, like voiding an invoice, ask for your own PIN. Set it in My profile before you need it." },
       {
         id: "start", target: null, since: 1, title: "Take the Command tour", body: "Five short steps on the real page. Skip any time; Help replays it.",

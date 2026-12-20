@@ -129,7 +129,8 @@ describe("tutorial provider", () => {
     render(<TutorialProvider portal="admin"><JobsPage /></TutorialProvider>);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 900)); });
     expect(screen.queryByRole("dialog", { name: /Tour step/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Help" }));
+    // The button may also count changed steps ("Help, 1 new") when a tour has a newer version.
+    fireEvent.click(screen.getByRole("button", { name: /^Help/ }));
     const help = await screen.findByRole("dialog", { name: "Help · Jobs" });
     expect(within(help).getByText("Testing as someone else: nothing is recorded.")).toBeInTheDocument();
     expect(within(help).getAllByText("Jobs").length).toBeGreaterThan(0);

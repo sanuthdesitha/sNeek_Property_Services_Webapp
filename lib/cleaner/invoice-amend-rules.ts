@@ -38,7 +38,7 @@ export type AmendRefusal = { ok: false; status: 403 | 409; reason: string };
 export type AmendPermission = { ok: true; needsXeroUpdate: boolean } | AmendRefusal;
 
 export const PAID_AMEND_REFUSAL =
-  "This invoice is paid, so it cannot be edited. Correct the money with a pay adjustment (Invoices and pay › Pay requests and adjustments); it appears on the payee's next invoice.";
+  "This invoice is paid, so it cannot be edited. Correct the money with a pay adjustment (Invoices and payments › Pay requests and adjustments); it appears on the payee's next invoice.";
 
 export function amendPermission(facts: AmendFacts, role: AmendRole): AmendPermission {
   const paid = Boolean(facts.paidAt) || facts.paidAmount != null;

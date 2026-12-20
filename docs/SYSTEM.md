@@ -1904,6 +1904,29 @@ Effective Jackson Airbnb turnover forms add required Ring/Minut charging proof, 
 
 **Live API authorization and Admin rights (2026-10).** Protected API handlers authorize locally through `requireRole`/`requireSession` or audited wrappers, including live account/role validation, impersonation identity and OPS feature enforcement. Middleware supplies trusted path/method headers but no longer repeats API authorization via an HTTP session callback. Effective ADMIN and accounts holding ADMIN have full feature access independently of manager packs or policy-store availability; this never gives an impersonated target the actor’s owner rights. Revoked/inactive accounts remain unauthorized. Read-only impersonation, retained identity validation and route-specific sensitive-action checks remain enforced. Page navigation and retained-account resolution still use the trusted `NEXTAUTH_URL_INTERNAL` transport (the standard runner defaults to loopback at its Next port); those callbacks reject redirects and time out after five seconds. The Estate Jobs error card distinguishes session, permission, service and malformed-payload failures.
 
+### Invoices and payments: Today tab, Reports, pay runs panel (2026-12-20)
+
+Supersedes the page name and default tab in the 2026-11 section below; everything else there still holds.
+
+**Name and tabs.** `/v2/admin/finance` is titled "Invoices and payments" (sidebar entry, access-denied page name and the access request's "from page" use the same words). Tabs, in order: Today, Client invoices, Cleaner invoices, Pay runs, Adjustments and time, Reports. Reports is the old Overview with its key unchanged (`?tab=overview`). Below 640px the tab row is one "Section" selector with the same tabs and counts. Tab keys, order and the URL rule live in `components/v2/admin/finance-tab-labels.ts` (`resolveFinanceTab`).
+
+**Which tab opens.** A named tab opens as before (`invoices`, `cleaner-invoices`, `payroll`, `adjustments`, `time`, `overview`, `today`). With no `tab`, the page opens on the first tab the viewer may use, which is Today for an administrator and for a finance-pack operations manager. A link from before Today existed that carries only the client list's own filters (`status`, `client`, `from`, `to`, `xero`, `sort`, `dir`, `page`) still opens the client list. Today belongs to the finance pack (no change to `lib/rbac/ops-catalog.ts`: every tab that is not a payroll tab already does), so a payroll-only manager is not sent to it.
+
+**Today** (`components/v2/admin/finance/today/`, figures from `lib/finance/money-today.ts`, wording and order from the pure `lib/finance/money-today-rules.ts`). Nothing is sent, approved or changed from this tab: every row and line is a link to the list already filtered.
+
+- *Needs you today*, most urgent first: client invoices overdue (owing on them), cleaner invoices to check (stored totals, and how many jobs on them are not finished), payees who say they were paid, client drafts not sent, finished jobs not billed, pay and time changes to decide. A row appears only when its count is above zero. The last row, payees with jobs this month and no invoice, comes from the Predicted forecast, is slow, and streams in on its own (`not-sent-row.tsx`); its amount is written "About $…" because it is a forecast.
+- *Money in · clients*: owed (SENT and PART_PAID less payments and credits, the Client invoices tab's own figure), split into overdue and not due yet, and paid this month as recorded here.
+- *Money out · cleaners*: cleaner invoices approved or in Xero and not recorded as paid (`CLEANER_TO_PAY_STATUSES`), and those still waiting for a check, which are not in the amount to pay.
+- **Sources.** Client figures come from `getClientInvoiceStats` plus one read of what is owing on the invoices matched by the list's own `overdueWhere`; cleaner figures are sums of stored `totalAmount` by status; pay and time changes use the Approvals "Pay" and "Clock" queue rules. Today and each tab therefore agree.
+- **Unknown is not zero.** Each part (clients, cleaners, pay changes) is read on its own. A part that fails is left out and named in a notice ("could not be read … Nothing is shown as zero"). If only the unfinished-job read fails, the invoices are still counted and the row says the jobs could not be checked. A part the viewer's packs do not allow is never read and never shown.
+- **Links.** `?tab=cleaner-invoices&view=submitted|predicted` chooses the Cleaner invoices view (without `view` the last view is kept, as before); `status=` filters the list as before.
+
+**Pay runs.** Columns are Period, Cleaners, Payments ("2 of 5 paid"), Total, Stage (Draft, Confirmed, Paying, Paid, Failed) and Next step. Under the runs, "Ready to pay" (`ready-to-pay-panel.tsx`, `listCleanerInvoicesToPay`) lists up to eight approved, unpaid cleaner invoices, oldest first, with the stored total of all of them and how many are still to check. It is read-only and says that a pay run is built from job time and does not read these invoices, so the office checks a cleaner is not paid for the same job both ways. If its read fails the panel says so and the runs still show.
+
+**Adjustments and time.** Headed "Pay and time changes", with two links, "Extra pay" and "Time", each showing how many are waiting when that can be read. The two lists themselves are unchanged.
+
+**Left out on purpose.** The board's "Laundry invoices approved" line needs a stored laundry invoice, which does not exist yet. The board's "Send reminder" and "Remind cleaners" buttons are links to the lists instead, because a manual send must go through the list's own send, which asks before overriding. The board's single merged pay-and-time list is two lists, because the two kinds are decided through different services.
+
 ### Invoices and pay: merged Money page, paged client invoices and bulk actions (2026-11)
 
 Phase 0 and Money sub-phase (a) of `docs/plans/admin-redesign-2026-11.md`. No schema change and no change to invoice rules, numbering, money arithmetic, transitions or Xero push semantics.
@@ -4570,6 +4593,12 @@ Extended profiles (`user_extended_profiles_v1`, `lib/accounts/user-details.ts`: 
 `updateJsonSetting` (`lib/settings-store/locked-json-setting.ts`) now does the read, the change and the write in one transaction that first takes `pg_advisory_xact_lock(hashtext('app-setting:<key>'))`, so saves to the same row queue up (wait up to 15 s for a connection, 20 s in the transaction). `upsertUserExtendedProfile` and `upsertAuthUserState` use it; their inputs, results, sanitising and the stored JSON are unchanged, and reads are not locked. Neither is called from inside another transaction, so the lock cannot wait on its own caller. The empty-store default is no longer one shared object that a first save could change in memory. No schema change.
 
 ## Change Log
+
+### 2026-12-20 — Invoices and payments opens on Today
+
+- The office money page is renamed "Invoices and payments" and opens on a new Today tab: what needs the office (overdue client invoices, cleaner invoices to check and their unfinished jobs, payment claims, drafts, finished jobs not billed, pay and time changes, cleaners with no invoice yet), then money in and money out. Every row links to the list already filtered; nothing is sent from Today.
+- Overview is called Reports. Phones choose the tab from a Section list. Pay runs gains a read-only "Ready to pay" list of approved cleaner invoices. Adjustments is headed "Pay and time changes" with counts.
+- Every old link still works. A figure that cannot be read is left out and named, never shown as zero. No schema change. Details under "Invoices and payments: Today tab, Reports, pay runs panel".
 
 ### 2026-12-20 — Cleaner invoices: four steps for the payee, "Hold job" for the office
 

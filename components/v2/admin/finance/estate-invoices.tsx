@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * ESTATE client invoices — the "Client invoices" tab of Invoices and pay.
+ * ESTATE client invoices — the "Client invoices" tab of Invoices and payments.
  *
  * The 1,698-line component this file used to be is split into
  * components/v2/admin/finance/invoices/: the paged list and filters, the row

@@ -54,7 +54,7 @@ const NAV: NavItem[] = [
   { href: "/v2/admin/quality", label: "Quality", icon: ShieldCheck, group: "People and quality" },
   { href: "/v2/admin/reports", label: "Insights", icon: FileText, group: "People and quality" },
 
-  { href: "/v2/admin/finance", label: "Invoices and pay", icon: Wallet, group: "Money" },
+  { href: "/v2/admin/finance", label: "Invoices and payments", icon: Wallet, group: "Money" },
   { href: "/v2/admin/quotes", label: "Quotes and pricing", icon: Tags, group: "Money" },
   { href: "/v2/admin/growth", label: "Growth", icon: Megaphone, group: "Money" },
 

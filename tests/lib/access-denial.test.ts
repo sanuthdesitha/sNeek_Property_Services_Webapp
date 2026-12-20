@@ -80,8 +80,8 @@ describe("office page names follow the admin rail", () => {
   });
 
   it("covers old URLs that are now tabs, and v1 paths", () => {
-    expect(officePageName("/v2/admin/payroll")).toBe("Invoices and pay");
-    expect(officePageName("/admin/finance")).toBe("Invoices and pay");
+    expect(officePageName("/v2/admin/payroll")).toBe("Invoices and payments");
+    expect(officePageName("/admin/finance")).toBe("Invoices and payments");
     expect(officePageName("/v2/admin/system/test-as")).toBe("Test as");
     expect(officePageName("/v2/admin/nowhere")).toBeNull();
     expect(Object.keys(OFFICE_PAGE_NAMES).length).toBeGreaterThan(30);
@@ -103,14 +103,14 @@ const office = (overrides: Partial<OfficeDenialInput> = {}): DenialView =>
 describe("office denial (operations managers)", () => {
   it("answers what, why and who in the board's words, naming the administrators", () => {
     const view = office();
-    expect(view.title).toBe("You can't open Invoices and pay yet");
+    expect(view.title).toBe("You can't open Invoices and payments yet");
     const all = text(view);
-    expect(all).toContain("What you tried: Invoices and pay /v2/admin/finance/invoices");
+    expect(all).toContain("What you tried: Invoices and payments /v2/admin/finance/invoices");
     expect(all).toContain('Why not: You are an operations manager with the Coordinator access. In it, "Finance and invoicing" is set to Off.');
     expect(all).toContain("Who can change it: An administrator: Hannah Lee or Ravi Mehta, in Settings › Access and permissions.");
     expect(view.historyBack).toBe(true);
     expect(view.back).toEqual({ label: "Go to Command", href: "/v2/admin" });
-    expect(view.ask).toMatchObject({ kind: "offered", area: "finance", areaLabel: "Finance and invoicing", fromLabel: "Invoices and pay", viewerName: "Chloe Martin" });
+    expect(view.ask).toMatchObject({ kind: "offered", area: "finance", areaLabel: "Finance and invoicing", fromLabel: "Invoices and payments", viewerName: "Chloe Martin" });
   });
 
   it("says when the person's own setting (not the preset) turns the area off, and an assistant is called one", () => {

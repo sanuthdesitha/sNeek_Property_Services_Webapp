@@ -15,7 +15,14 @@ import { EPageHeader } from "@/components/v2/ui/primitives";
 import { EKpiLink } from "@/components/v2/admin/estate-kit";
 import { cn } from "@/lib/utils";
 import { FinanceTabNavV2 } from "@/components/v2/admin/finance-tab-nav";
-import { FINANCE_TAB_LABEL, type FinanceTabKey } from "@/components/v2/admin/finance-tab-labels";
+import {
+  FINANCE_TAB_LABEL,
+  FINANCE_TAB_ORDER,
+  resolveFinanceTab,
+  type AdjustmentsView,
+  type FinanceSearchParams,
+  type FinanceTabKey,
+} from "@/components/v2/admin/finance-tab-labels";
 import { MoneyHeaderActions, type XeroConnectionSummary } from "@/components/v2/admin/finance/money-header-actions";
 import { FinanceOverview } from "@/components/v2/admin/finance/finance-overview";
 import { EstateInvoices } from "@/components/v2/admin/finance/estate-invoices";
@@ -25,25 +32,25 @@ import { EstatePayroll, type EstatePayrollRun } from "@/components/v2/admin/fina
 import { EstatePayAdjustments } from "@/components/v2/admin/finance/pay-adjustments";
 import { EstateTimeAdjustments } from "@/components/v2/admin/finance/time-adjustments";
 import { CleanerInvoicesTabs } from "@/components/v2/admin/cleaner-invoices/cleaner-invoices-tabs";
+import { MoneyTodayView } from "@/components/v2/admin/finance/today/money-today";
+import { NotSentRow } from "@/components/v2/admin/finance/today/not-sent-row";
+import { ReadyToPayPanel } from "@/components/v2/admin/finance/ready-to-pay-panel";
+import { getMoneyToday, listCleanerInvoicesToPay, readPayChanges } from "@/lib/finance/money-today";
 
-export const metadata = { title: "Invoices and pay · Estate admin" };
+export const metadata = { title: "Invoices and payments · Estate admin" };
 export const dynamic = "force-dynamic";
 
 /**
- * Invoices and pay: client invoices, cleaner invoices, pay runs, adjustments
- * and the finance overview on one page. /v2/admin/payroll and
- * /v2/admin/cleaner-invoices redirect here. Every old `?tab=` value still
- * lands on its content: `invoices`, `payroll`, `adjustments`, `time` and
- * `overview`, plus the new `cleaner-invoices`.
+ * Invoices and payments: what needs the office today, client invoices,
+ * cleaner invoices, pay runs, pay and time changes and the reports on one
+ * page. /v2/admin/payroll and /v2/admin/cleaner-invoices redirect here. Every
+ * old `?tab=` value still lands on its content: `invoices`, `payroll`,
+ * `adjustments`, `time`, `overview` (now called Reports) and
+ * `cleaner-invoices`. With no `tab` the page opens on Today (2026-12-20); an
+ * old link that carries only the client list's own filters still opens the
+ * client list.
  */
-const TAB_ORDER: FinanceTabKey[] = ["invoices", "cleaner-invoices", "payroll", "adjustments", "overview"];
-type AdjustmentsView = "pay" | "time";
-
-function resolveTab(raw: string | undefined): { tab: FinanceTabKey | null; adjustments: AdjustmentsView } {
-  if (raw === "time") return { tab: "adjustments", adjustments: "time" };
-  if (raw && (TAB_ORDER as string[]).includes(raw)) return { tab: raw as FinanceTabKey, adjustments: "pay" };
-  return { tab: null, adjustments: "pay" };
-}
+const TAB_ORDER = FINANCE_TAB_ORDER;
 
 function money(value: number) {
   return new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 }).format(Number(value ?? 0));
@@ -88,11 +95,13 @@ async function loadPayroll() {
   return { runs: rows, cleaners: cleaners.map((c) => ({ id: c.id, name: c.name || c.email || "Cleaner" })) };
 }
 
-async function PayRunsTab() {
-  const [summary, payroll, bankMismatches] = await Promise.all([
+async function PayRunsTab({ canOpenCleanerInvoices }: { canOpenCleanerInvoices: boolean }) {
+  const [summary, payroll, bankMismatches, toPay] = await Promise.all([
     getFinanceHubSummary(),
     loadPayroll(),
     listBankRecordMismatches(),
+    // Read apart from the runs: when it fails the panel says so and the runs still show.
+    canOpenCleanerInvoices ? listCleanerInvoicesToPay().catch(() => "failed" as const) : Promise.resolve(null),
   ]);
   const lastRunLabel = summary.lastRun
     ? `${format(new Date(summary.lastRun.periodStart), "dd MMM")} – ${format(new Date(summary.lastRun.periodEnd), "dd MMM")}`
@@ -105,6 +114,7 @@ async function PayRunsTab() {
         <EKpiLink label={`Last run · ${lastRunLabel}`} value={summary.lastRun ? money(summary.lastRun.grandTotal) : "—"} tone="gold" />
       </section>
       <EstatePayroll runs={payroll.runs} cleaners={payroll.cleaners} />
+      {toPay ? <ReadyToPayPanel data={toPay} /> : null}
     </div>
   );
 }
@@ -127,14 +137,23 @@ async function OverviewTab({ canReviewCosts }: { canReviewCosts: boolean }) {
   );
 }
 
-function AdjustmentsTab({ view, initialSearch }: { view: AdjustmentsView; initialSearch?: string }) {
+async function AdjustmentsTab({ view, initialSearch }: { view: AdjustmentsView; initialSearch?: string }) {
+  // Counts for the two chips. Null when they cannot be read: the chip then shows no number.
+  const pending = await readPayChanges().catch(() => null);
+  const toDecide = (count: number | undefined) => (count ? ` · ${count} to decide` : "");
   const links: Array<{ key: AdjustmentsView; label: string; tab: string }> = [
-    { key: "pay", label: "Pay adjustments", tab: "adjustments" },
-    { key: "time", label: "Time adjustments", tab: "time" },
+    { key: "pay", label: `Extra pay${toDecide(pending?.payRequests.count)}`, tab: "adjustments" },
+    { key: "time", label: `Time${toDecide(pending?.timeRequests)}`, tab: "time" },
   ];
   return (
     <div className="space-y-4">
-      <nav aria-label="Adjustments and time" className="flex flex-wrap gap-1.5">
+      <div>
+        <h3 className="e-display-sm">Pay and time changes</h3>
+        <p className="text-[0.8125rem] text-[hsl(var(--e-text-secondary))]">
+          Extra pay a cleaner asked for, and corrections to recorded time. Each is decided on its own list.
+        </p>
+      </div>
+      <nav aria-label="Pay and time changes" className="flex flex-wrap gap-1.5">
         {links.map((link) => (
           <Link
             key={link.key}
@@ -157,14 +176,14 @@ function AdjustmentsTab({ view, initialSearch }: { view: AdjustmentsView; initia
   );
 }
 
-export default async function AdminFinancePage({ searchParams }: { searchParams?: { tab?: string; q?: string } }) {
+export default async function AdminFinancePage({ searchParams }: { searchParams?: FinanceSearchParams }) {
   const session = await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
 
   // ADMIN: full rights. OPS_MANAGER: only the tabs their packs allow, using
   // the same tab → feature mapping middleware applies to this page.
   const levels = await getOpsAccess(session.user);
   const allowed = TAB_ORDER.filter((key) => !levels || canUseOpsPath(levels, `/v2/admin/finance?tab=${key}`));
-  const requested = resolveTab(searchParams?.tab);
+  const requested = resolveFinanceTab(searchParams);
   const tab: FinanceTabKey | null = requested.tab
     ? allowed.includes(requested.tab)
       ? requested.tab
@@ -173,12 +192,15 @@ export default async function AdminFinancePage({ searchParams }: { searchParams?
 
   const [badges, xero] = await Promise.all([getMoneyAttentionCounts(), readXero()]);
   const canBill = allowed.includes("invoices");
+  const canSeeCleanerInvoices = allowed.includes("cleaner-invoices");
+  // Today reads only the parts this viewer's packs allow.
+  const today = tab === "today" ? await getMoneyToday({ clients: canBill, cleaners: canSeeCleanerInvoices }) : null;
 
   return (
     <div className="space-y-5">
       <EPageHeader
-        title="Invoices and pay"
-        description="Money in and money out on one page: client invoices, cleaner invoices, pay runs and adjustments."
+        title="Invoices and payments"
+        description="Money in and money out on one page: what needs you today, client invoices, cleaner invoices, pay runs and pay changes."
         actions={<MoneyHeaderActions xero={xero} canBill={canBill} newInvoiceDockedOnPhone={tab === "invoices"} />}
       />
       <FinanceTabNavV2
@@ -186,7 +208,7 @@ export default async function AdminFinancePage({ searchParams }: { searchParams?
         tabs={allowed}
         badges={{
           clientToSend: canBill ? badges.clientInvoicesToSend : null,
-          cleanerToReview: allowed.includes("cleaner-invoices") ? badges.cleanerInvoices : null,
+          cleanerToReview: canSeeCleanerInvoices ? badges.cleanerInvoices : null,
         }}
       />
       <div className="min-w-0">
@@ -195,6 +217,13 @@ export default async function AdminFinancePage({ searchParams }: { searchParams?
           <p role="alert" className="text-[0.875rem] text-[hsl(var(--e-text-secondary))]">
             This section is not available to your account.
           </p>
+        ) : null}
+        {today ? (
+          <MoneyTodayView
+            today={today}
+            canOpenPayRuns={allowed.includes("payroll")}
+            notSent={canSeeCleanerInvoices ? <NotSentRow /> : null}
+          />
         ) : null}
         {tab === "invoices" ? <EstateInvoices /> : null}
         {tab === "cleaner-invoices" ? (
@@ -207,7 +236,7 @@ export default async function AdminFinancePage({ searchParams }: { searchParams?
             <CleanerInvoicesTabs role={session.user.role} />
           </div>
         ) : null}
-        {tab === "payroll" ? <PayRunsTab /> : null}
+        {tab === "payroll" ? <PayRunsTab canOpenCleanerInvoices={canSeeCleanerInvoices} /> : null}
         {tab === "adjustments" ? <AdjustmentsTab view={requested.adjustments} initialSearch={typeof searchParams?.q === "string" ? searchParams.q.slice(0, 80) : undefined} /> : null}
         {tab === "overview" ? <OverviewTab canReviewCosts={session.user.role === Role.ADMIN} /> : null}
       </div>

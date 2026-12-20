@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Phone layouts (below 640px, boards "Admin phone: Invoices and pay" and
+ * Phone layouts (below 640px, boards "Admin phone: Invoices and payments" and
  * "Admin phone: Cases and Lost and found"): every desktop action stays
  * reachable, and from 640px up the phone furniture is not in the page.
  */
