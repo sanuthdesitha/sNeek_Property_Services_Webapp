@@ -1,6 +1,6 @@
 /**
  * Server-side list of payee (cleaner and QA inspector) invoices for the admin
- * "Invoices and pay" screen: paging, sorting, status chips with real grouped
+ * "Invoices and payments" screen: paging, sorting, status chips with real grouped
  * counts, search, payee and period filters, the four stat cards and the CSV.
  * Reads only; no invoice rule lives here.
  */

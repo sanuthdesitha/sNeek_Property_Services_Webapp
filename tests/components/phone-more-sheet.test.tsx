@@ -28,7 +28,7 @@ const NAV: NavItem[] = [
   { href: "/v2/admin/laundry", label: "Laundry", icon, group: "Operations" },
   { href: "/v2/admin/properties", label: "Properties", icon, group: "Operations" },
   { href: "/v2/admin/accounts", label: "People", icon, group: "People and quality" },
-  { href: "/v2/admin/finance", label: "Invoices and pay", icon, group: "Money" },
+  { href: "/v2/admin/finance", label: "Invoices and payments", icon, group: "Money" },
   { href: "/v2/admin/settings", label: "Settings", icon, group: "Setup" },
   { href: "/v2/admin/activity", label: "Activity log", icon, group: "Setup", adminOnly: true },
   { href: "/v2/admin/diagnostics", label: "Diagnostics", icon, group: "System", adminOnly: true },
@@ -121,7 +121,7 @@ describe("admin More sheet", () => {
     mount();
     const sheet = await openMore();
     fireEvent.change(within(sheet).getByLabelText("Find a page"), { target: { value: "money" } });
-    expect(within(sheet).getAllByRole("link").map((link) => link.textContent)).toEqual(["Invoices and pay"]);
+    expect(within(sheet).getAllByRole("link").map((link) => link.textContent)).toEqual(["Invoices and payments"]);
     fireEvent.change(within(sheet).getByLabelText("Find a page"), { target: { value: "zzz" } });
     expect(within(sheet).getByRole("status")).toHaveTextContent("No matching pages");
   });

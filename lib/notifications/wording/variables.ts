@@ -186,7 +186,7 @@ const DICTIONARY: Record<string, Entry> = {
   testedTo: { label: "Test ended", sample: "3:32 pm" },
   requesterName: { label: "Who asked", sample: "Chloe Martin" },
   areaName: { label: "Area asked for", sample: "Finance and invoicing" },
-  fromPage: { label: "Page they came from", sample: "Invoices and pay" },
+  fromPage: { label: "Page they came from", sample: "Invoices and payments" },
 };
 
 export function variableDefinition(name: string): WordingVariable {

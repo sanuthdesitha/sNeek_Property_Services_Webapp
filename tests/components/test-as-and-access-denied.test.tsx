@@ -168,7 +168,7 @@ describe("access denied page", () => {
     respond = () => new Response(JSON.stringify({ outcome: { state: "sent", askedAtLabel: "10:12 am", recipients: 2, inInbox: 2, queued: 0 } }));
     render(<DenialPage view={officeView} fromPath="/v2/admin/finance/invoices" />);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("You can't open Invoices and pay yet");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("You can't open Invoices and payments yet");
     expect(screen.getByText("Hannah Lee")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to where you were" })).toHaveAttribute("href", "/v2/admin");
     expect(screen.getByRole("link", { name: "Go to Command" })).toHaveAttribute("href", "/v2/admin");

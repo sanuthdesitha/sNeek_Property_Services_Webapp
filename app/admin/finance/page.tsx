@@ -34,7 +34,7 @@ export default async function FinanceHubPage({
 }) {
   await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
 
-  // Client invoice management moved to Invoices and pay, whose actions follow
+  // Client invoice management moved to Invoices and payments, whose actions follow
   // the step (c) rules (credit notes for sent invoices, no empty invoices).
   // The classic list offered actions the API now refuses, so its tab
   // redirects there (same roles; the v2 page re-checks the finance pack).

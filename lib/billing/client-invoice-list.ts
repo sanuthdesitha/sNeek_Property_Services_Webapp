@@ -1,5 +1,5 @@
 /**
- * Server-side list of client invoices for the admin "Invoices and pay" screen.
+ * Server-side list of client invoices for the admin "Invoices and payments" screen.
  *
  * Replaces "newest 100, filtered in the browser": paging, sorting and every
  * filter run in the database, and the chip counts are real grouped totals under

@@ -71,7 +71,7 @@ export function NewInvoicePanel({ context, initialKind, initialClientId, canMana
     <div className="space-y-4">
       <header>
         <p className="text-[0.8125rem]">
-          <Link href={`${INVOICE_LIST_BASE}?tab=invoices`} className="text-[hsl(var(--e-primary))] underline-offset-2 hover:underline">← Invoices and pay</Link>
+          <Link href={`${INVOICE_LIST_BASE}?tab=invoices`} className="text-[hsl(var(--e-primary))] underline-offset-2 hover:underline">← Invoices and payments</Link>
         </p>
         <h1 className="e-display-md mt-1">New invoice</h1>
         <p className="mt-1 text-[0.875rem] text-[hsl(var(--e-muted-foreground))]">
