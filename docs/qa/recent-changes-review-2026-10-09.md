@@ -3352,3 +3352,12 @@ Migration `20261203120000_video_compression` (additive). SYSTEM.md › A6 "Video
 - **Noted, not changed:** the extended profile store is one JSON row rewritten on every save, so two saves at the same moment can lose one. 
 - **Tours:** none of the changed pages has a tour; `tutorials-up-to-date` passes.
 - **Rules:** `lib/scheduling-rules/**` and `lib/time/clock-rules.ts` unchanged.
+
+## 2026-12-20 — Shared settings rows no longer lose a save
+
+- **Found** while fixing bank details: extended profiles (`user_extended_profiles_v1`) and sign-in state (`auth_user_state_v1`) each keep everyone's entries in one `AppSetting` row, and a save read the row, changed one entry and wrote the whole row back without a lock. Two saves at the same moment dropped one, with no error.
+- **Fix:** `lib/settings-store/locked-json-setting.ts` (`updateJsonSetting`): one transaction, `pg_advisory_xact_lock` named after the key, then read, change and write. Used by `upsertUserExtendedProfile` and `upsertAuthUserState`; inputs, results, sanitising and stored JSON unchanged; reads are not locked. Neither function is called inside another transaction (checked every caller). The empty-store default is no longer a shared object. No schema change.
+- **Tests:** new `tests/db/json-setting-concurrency.test.ts` (4): forty people saved together from no row, three fields of one person saved together, forty sign-in states together, two flags of one person together. Against the previous code two of the four fail (a field and a flag are lost); with the fix all pass. TypeScript clean; full suite without `tests/db`: 1298 files passed, 1 skipped, 13,547 tests; production build passed. `tests/db/invitation-revoke-and-va-move.test.ts` (6) passes.
+- **Existing failure, not from this change:** `tests/db/account-creation-hiring.test.ts` "warns about a similar client without blocking" fails in the local test database with and without this change (11 of 12 pass both ways); not investigated here.
+- **Not checked:** behaviour under production load; no browser check (nothing visible changed, no tour affected).
+- **Rules:** `lib/scheduling-rules/**` and `lib/time/clock-rules.ts` unchanged.
