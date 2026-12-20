@@ -17,9 +17,12 @@ import { EPill } from "@/components/v2/ui/pill";
 import type { PropertyChecklistView } from "@/lib/checklists/live-build-service";
 import type { PreviewSection } from "@/lib/checklists/live-build";
 import { MoveToLivePanel, type MoveDone } from "@/components/v2/admin/properties/move-to-live-panel";
+import { ChecklistSuggestionsList, useChecklistSuggestions } from "@/components/v2/admin/properties/checklist-suggestions";
+import type { ChecklistSuggestionView } from "@/lib/checklists/suggestions-service";
 
 type TaskDraft = { id: string; label: string; instructions: string; requiresPhoto: boolean; jobTypes: string[] };
-type Draft = { tasks: TaskDraft[]; hidden: Record<string, string[]> };
+/** `accepted`: the suggestions used in this draft; they are accepted when it is saved. */
+type Draft = { tasks: TaskDraft[]; hidden: Record<string, string[]>; accepted: string[] };
 
 type Load =
   | { state: "loading"; view: PropertyChecklistView | null }
@@ -41,7 +44,7 @@ function draftFrom(view: PropertyChecklistView): Draft {
     requiresPhoto: task.requiresPhoto,
     jobTypes: task.jobTypes,
   }));
-  return { tasks, hidden: { ...(view.extras?.hiddenFieldIds ?? {}) } };
+  return { tasks, hidden: { ...(view.extras?.hiddenFieldIds ?? {}) }, accepted: [] };
 }
 
 function useChecklistView(propertyId: string, jobType: string | null) {
@@ -175,12 +178,36 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
   const selectedType = view?.selected.jobType ?? jobType ?? "";
   const hiddenSet = React.useMemo(() => new Set((mode === "edit" && draft ? draft.hidden[selectedType] : view?.extras?.hiddenFieldIds[selectedType]) ?? []), [mode, draft, view, selectedType]);
   const ownCopy = view?.selected.source === "own-copy";
+  const suggestions = useChecklistSuggestions(propertyId, view?.selected.jobType ?? null);
+  const usedSuggestions = React.useMemo(() => new Set(draft?.accepted ?? []), [draft]);
 
   function startEdit() {
     if (!view) return;
     setDraft((current) => current ?? draftFrom(view));
     setMode("edit");
     setNotice(null);
+  }
+
+  /** Put a suggestion into the draft (opening the editor); it is accepted when the draft is saved. */
+  function applySuggestion(suggestion: ChecklistSuggestionView) {
+    if (!view || ownCopy) return;
+    const base = draft ?? draftFrom(view);
+    if (base.accepted.includes(suggestion.id)) return;
+    let next: Draft = { ...base, accepted: [...base.accepted, suggestion.id] };
+    if (suggestion.action === "HIDE" && suggestion.fieldId) {
+      const list = new Set(next.hidden[suggestion.jobType] ?? []);
+      list.add(suggestion.fieldId);
+      next = { ...next, hidden: { ...next.hidden, [suggestion.jobType]: Array.from(list) } };
+    } else if (suggestion.action === "ADD_TASK") {
+      next = {
+        ...next,
+        tasks: [...next.tasks, { id: newTaskId(), label: suggestion.label, instructions: suggestion.instructions ?? "", requiresPhoto: suggestion.requiresPhoto, jobTypes: [suggestion.jobType] }],
+      };
+    }
+    setDraft(next);
+    setMode("edit");
+    setNotice(null);
+    setMoved(null);
   }
 
   function patchTask(id: string, patch: Partial<TaskDraft>) {
@@ -205,6 +232,7 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
       text: `${done.label} now uses the standard + this property's extras: ${done.keptTasks} kept as ${done.keptTasks === 1 ? "task" : "tasks"}, ${done.notDoneHere} not done here.${done.ownCopyArchived ? ` “${done.ownCopyName}” is archived.` : ""}`,
     });
     reload();
+    suggestions.reload();
   }
 
   async function undoMove() {
@@ -224,6 +252,7 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
       setMoved(null);
       setNotice({ tone: "success", text: `${moved.label} uses its own copy “${moved.ownCopyName}” again. Tasks added by the switch stay in the property tasks.` });
       reload();
+      suggestions.reload();
     } catch {
       setNotice({ tone: "danger", text: "The switch was not undone. Check the connection and try again." });
     } finally {
@@ -249,6 +278,7 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
           revision: view.extras?.revision ?? null,
           tasks: next.tasks.map((task) => ({ id: task.id, label: task.label.trim(), instructions: task.instructions.trim() || null, requiresPhoto: task.requiresPhoto, jobTypes: task.jobTypes })),
           hiddenFieldIds: next.hidden,
+          acceptedSuggestionIds: next.accepted,
         }),
       });
       const body = await res.json().catch(() => null);
@@ -260,6 +290,7 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
       setMode("preview");
       setNotice({ tone: "success", text: "Saved. New and open jobs at this property use it from now." });
       reload();
+      suggestions.reload();
     } catch {
       setNotice({ tone: "danger", text: "The checklist was not saved. Check the connection; your changes are still here." });
     } finally {
@@ -311,6 +342,9 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
               <EButton asChild size="sm" variant="outline"><Link href="/v2/admin/forms?tab=forms">Open Forms to publish one</Link></EButton>
             ) : null}
             {mode === "closed" ? noticeBlock : null}
+            {view.selected.source !== "none" ? (
+              <ChecklistSuggestionsList propertyId={propertyId} load={suggestions.load} reload={suggestions.reload} usedIds={usedSuggestions} canUse={!ownCopy} disabled={saving} onUse={applySuggestion} />
+            ) : null}
             <div className="flex flex-wrap gap-2">
               {view.selected.source !== "none" ? (
                 <EButton size="sm" variant={mode === "preview" ? "primary" : "outline"} aria-pressed={mode === "preview"} disabled={saving} onClick={() => setMode(mode === "preview" ? "closed" : "preview")}>Preview as cleaner</EButton>
@@ -322,7 +356,7 @@ export function PropertyChecklistCard({ propertyId }: { propertyId: string }) {
                 <EButton size="sm" variant={mode === "compare" ? "primary" : "outline"} aria-pressed={mode === "compare"} disabled={saving || undoing} onClick={() => { setMode(mode === "compare" ? "closed" : "compare"); setNotice(null); setMoved(null); }}>Compare with standard</EButton>
               ) : null}
               {view.selected.source === "standard" && mode !== "edit" ? (
-                <EButton size="sm" disabled={saving} onClick={() => void save({ tasks: [], hidden: {} })}>{saving ? "Building…" : "Build live for this property"}</EButton>
+                <EButton size="sm" disabled={saving} onClick={() => void save({ tasks: [], hidden: {}, accepted: [] })}>{saving ? "Building…" : "Build live for this property"}</EButton>
               ) : null}
             </div>
             {mode === "edit" && draft ? (

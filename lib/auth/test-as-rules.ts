@@ -162,6 +162,8 @@ export const TEST_AS_RULES: readonly TestAsRule[] = [
       route("cleaner/jobs/[id]/unused-check"),
       // "Property details wrong?" is the cleaner's own report from the property.
       route("cleaner/jobs/[id]/amenity-suggestions"),
+      // "Suggest a checklist change" is the cleaner's own suggestion from the property.
+      route("cleaner/jobs/[id]/checklist-suggestions"),
       // "Camera not working — ask the office" is the cleaner's own statement about their phone.
       route("cleaner/jobs/[id]/evidence-override"),
       // "I can't attend" / "Running late" is the cleaner's own statement to the office.
