@@ -120,6 +120,10 @@ const stockRowSchema = z.object({
   unit: z.string().max(40),
   parLevel: z.number().min(0).max(10_000).nullable(),
   reorderAt: z.number().min(0).max(10_000).nullable(),
+  // Cupboard view pilot (brief feature 1). Optional so older drafts still save.
+  onHand: z.number().min(0).max(10_000).nullable().optional(),
+  cupboardLevelId: z.string().trim().min(1).max(60).nullable().optional(),
+  cupboardOrder: z.number().int().min(0).max(999).nullable().optional(),
 });
 
 export const stockPatchSchema = z
@@ -127,6 +131,7 @@ export const stockPatchSchema = z
     consumablesProvided: z.boolean(),
     startFrom: z.enum(["ONE_BED", "TWO_BED", "THREE_PLUS"]).nullable(),
     rows: z.array(stockRowSchema).max(80),
+    cupboardTypeId: z.string().trim().min(1).max(60).nullable(),
   })
   .partial()
   .strict();

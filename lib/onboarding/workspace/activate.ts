@@ -12,6 +12,7 @@ import "server-only";
  */
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { isPilotOn } from "@/lib/pilots/state";
 import { approveSurvey, OnboardingValidationError, type ApproveResult } from "@/lib/onboarding/approval/workflow";
 import { computeReadiness } from "./readiness";
 import { editStateFromRow, loadSurveyRow, OnboardingWorkspaceError, readinessSnapshot } from "./service";
@@ -219,7 +220,18 @@ export async function activateOnboarding(input: ActivateInput): Promise<Activate
 
   const jobTypes = sectionValues(state).scope.selectedJobTypes;
   const hookWarnings: string[] = [];
-  const stockList = state.workspace.stock.rows.length ? state.workspace.stock.rows.map((stockRow) => ({ sku: stockRow.sku, parLevel: stockRow.parLevel, reorderAt: stockRow.reorderAt })) : undefined;
+  // Cupboard view pilot (brief feature 1): the starting counts and cupboard
+  // places are used only while it applies to the person activating.
+  const cupboardOn = await isPilotOn("cupboard-view", { userId: input.actorUserId });
+  const stockList = state.workspace.stock.rows.length
+    ? state.workspace.stock.rows.map((stockRow) => ({
+        sku: stockRow.sku,
+        parLevel: stockRow.parLevel,
+        reorderAt: stockRow.reorderAt,
+        ...(cupboardOn ? { onHand: stockRow.onHand, cupboardLevelId: stockRow.cupboardLevelId, cupboardOrder: stockRow.cupboardOrder } : {}),
+      }))
+    : undefined;
+  const stockCupboardTypeId = cupboardOn ? state.workspace.stock.cupboardTypeId : null;
   let result: ApproveResult;
   try {
     result = await approveSurvey({
@@ -227,6 +239,7 @@ export async function activateOnboarding(input: ActivateInput): Promise<Activate
       adminReviewerId: input.actorUserId,
       createInitialJobs: input.createInitialJobs,
       stockList,
+      stockCupboardTypeId,
       afterPropertyCreated: async (tx, created) => {
         hookWarnings.push(...(await applyWorkspaceToProperty(tx, created.propertyId, state.workspace, jobTypes)));
       },

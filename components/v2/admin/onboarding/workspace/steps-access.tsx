@@ -9,7 +9,8 @@ import { EButton } from "@/components/v2/ui/primitives";
 import { EField, ESwitch } from "@/components/v2/admin/estate-kit";
 import { EToneNotice, ETonePill } from "@/components/v2/ui/tone-band";
 import type { AccessEntryInput, AccessValues, LaundryValues, StockValues } from "@/lib/onboarding/workspace/values";
-import type { AccessEntryView, OnboardingAccessKind, OnboardingPhoto, StockStartingList } from "@/lib/onboarding/workspace/types";
+import type { AccessEntryView, OnboardingAccessKind, OnboardingPhoto, OnboardingStockRow, StockStartingList } from "@/lib/onboarding/workspace/types";
+import type { CupboardTypeShape } from "@/lib/inventory/cupboard";
 import { STOCK_STARTING_LIST_LABELS, stockStartingList, suggestedStartingList } from "@/lib/onboarding/workspace/stock-lists";
 import { useSectionDraft } from "./use-onboarding-workspace";
 import { AutoTextField, ONB_INPUT_CLASS, onbInput, ONB_MUTED, newLocalId, numberText, parseNumberInput } from "./onboarding-kit";
@@ -268,12 +269,22 @@ export function LaundryStep({ view, values, send }: StepProps<LaundryValues>) {
 export function StockStep({ view, values, send }: StepProps<StockValues>) {
   const { draft, set, commit, setAndCommit } = useSectionDraft<StockValues>(values, send);
   const suggested = suggestedStartingList(view.values.rooms.bedrooms);
+  const cupboardOn = view.cupboard.enabled;
+  const cupboardType = cupboardOn ? view.cupboard.types.find((type) => type.id === draft.cupboardTypeId) ?? null : null;
   const applyList = (list: StockStartingList) => {
-    const rows = stockStartingList(list);
+    const rows = carryOverStockRows(stockStartingList(list), draft.rows);
     set("startFrom", list);
     set("rows", rows);
     send({ startFrom: list, rows });
   };
+  const chooseCupboardType = (typeId: string | null) => {
+    const nextType = view.cupboard.types.find((type) => type.id === typeId) ?? null;
+    const rows = keepLevelsOfType(draft.rows, nextType);
+    set("cupboardTypeId", typeId);
+    set("rows", rows);
+    send({ cupboardTypeId: typeId, rows });
+  };
+  const editRow = (sku: string, change: Partial<OnboardingStockRow>) => set("rows", draft.rows.map((r) => (r.sku === sku ? { ...r, ...change } : r)));
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -290,19 +301,56 @@ export function StockStep({ view, values, send }: StepProps<StockValues>) {
               ))}
             </select>
           </div>
+          {cupboardOn ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-[0.8125rem] font-[550]" htmlFor="stock-cupboard-type">Cupboard</label>
+              <select id="stock-cupboard-type" className={onbInput("w-auto")} value={draft.cupboardTypeId ?? ""} onChange={(event) => chooseCupboardType(event.target.value || null)}>
+                <option value="">No cupboard yet</option>
+                {view.cupboard.types.map((type) => (
+                  <option key={type.id} value={type.id}>{type.name} · {type.widthCm} × {type.depthCm} × {type.heightCm} cm{type.isActive ? "" : " (archived)"}</option>
+                ))}
+              </select>
+              {view.cupboard.types.length === 0 ? (
+                <span className={ONB_MUTED}>No cupboard types yet. <Link className="underline" href="/v2/admin/settings/cupboards">Add one in Settings</Link>.</span>
+              ) : null}
+            </div>
+          ) : null}
           {draft.rows.length === 0 ? <p className={ONB_MUTED}>No stock list yet. Without one, activation creates the full default set as today.</p> : (
             <div role="region" aria-label="Stock list" tabIndex={0} className="overflow-x-auto rounded-[var(--e-radius)] border border-[hsl(var(--e-border))]">
-              <table className="w-full min-w-[30rem] text-[0.8125rem]">
+              <table className={`w-full text-[0.8125rem] ${cupboardOn ? "min-w-[44rem]" : "min-w-[30rem]"}`}>
                 <thead className="bg-[hsl(var(--e-surface-raised))] text-left text-[0.75rem] text-[hsl(var(--e-text-secondary))]">
-                  <tr><th className="px-3 py-2 font-[550]">Item</th><th className="px-3 py-2 font-[550]">Par level</th><th className="px-3 py-2 font-[550]">Reorder at</th><th className="px-3 py-2 font-[550]">On hand</th><th className="px-3 py-2"><span className="sr-only">Remove</span></th></tr>
+                  <tr>
+                    <th className="px-3 py-2 font-[550]">Item</th>
+                    <th className="px-3 py-2 font-[550]">Par level</th>
+                    <th className="px-3 py-2 font-[550]">Reorder at</th>
+                    <th className="px-3 py-2 font-[550]">On hand</th>
+                    {cupboardOn ? <th className="px-3 py-2 font-[550]">Shelf</th> : null}
+                    {cupboardOn ? <th className="px-3 py-2 font-[550]">Order</th> : null}
+                    <th className="px-3 py-2"><span className="sr-only">Remove</span></th>
+                  </tr>
                 </thead>
                 <tbody className="divide-y divide-[hsl(var(--e-border))]">
                   {draft.rows.map((row) => (
                     <tr key={row.sku}>
                       <td className="px-3 py-1.5">{row.name} <span className={ONB_MUTED}>({row.unit})</span></td>
-                      <td className="px-3 py-1.5"><input aria-label={`${row.name} par level`} inputMode="numeric" className={onbInput("w-20")} value={numberText(row.parLevel)} onChange={(event) => set("rows", draft.rows.map((r) => (r.sku === row.sku ? { ...r, parLevel: parseNumberInput(event.target.value) } : r)))} onBlur={() => commit("rows")} /></td>
-                      <td className="px-3 py-1.5"><input aria-label={`${row.name} reorder level`} inputMode="numeric" className={onbInput("w-20")} value={numberText(row.reorderAt)} onChange={(event) => set("rows", draft.rows.map((r) => (r.sku === row.sku ? { ...r, reorderAt: parseNumberInput(event.target.value) } : r)))} onBlur={() => commit("rows")} /></td>
-                      <td className={`px-3 py-1.5 ${ONB_MUTED}`}>Not counted yet</td>
+                      <td className="px-3 py-1.5"><input aria-label={`${row.name} par level`} inputMode="numeric" className={onbInput("w-20")} value={numberText(row.parLevel)} onChange={(event) => editRow(row.sku, { parLevel: parseNumberInput(event.target.value) })} onBlur={() => commit("rows")} /></td>
+                      <td className="px-3 py-1.5"><input aria-label={`${row.name} reorder level`} inputMode="numeric" className={onbInput("w-20")} value={numberText(row.reorderAt)} onChange={(event) => editRow(row.sku, { reorderAt: parseNumberInput(event.target.value) })} onBlur={() => commit("rows")} /></td>
+                      {cupboardOn ? (
+                        <td className="px-3 py-1.5"><input aria-label={`${row.name} starting count`} inputMode="numeric" placeholder="Par" className={onbInput("w-20")} value={numberText(row.onHand)} onChange={(event) => editRow(row.sku, { onHand: parseNumberInput(event.target.value) })} onBlur={() => commit("rows")} /></td>
+                      ) : (
+                        <td className={`px-3 py-1.5 ${ONB_MUTED}`}>Not counted yet</td>
+                      )}
+                      {cupboardOn ? (
+                        <td className="px-3 py-1.5">
+                          <select aria-label={`${row.name} shelf`} className={onbInput("w-32")} disabled={!cupboardType} value={row.cupboardLevelId ?? ""} onChange={(event) => setAndCommit("rows", draft.rows.map((r) => (r.sku === row.sku ? { ...r, cupboardLevelId: event.target.value || null, cupboardOrder: event.target.value ? r.cupboardOrder : null } : r)))}>
+                            <option value="">Not placed</option>
+                            {(cupboardType?.levels ?? []).map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}
+                          </select>
+                        </td>
+                      ) : null}
+                      {cupboardOn ? (
+                        <td className="px-3 py-1.5"><input aria-label={`${row.name} order on the shelf`} inputMode="numeric" className={onbInput("w-16")} disabled={!row.cupboardLevelId} value={numberText(row.cupboardOrder)} onChange={(event) => editRow(row.sku, { cupboardOrder: wholeNumberOrNull(parseNumberInput(event.target.value)) })} onBlur={() => commit("rows")} /></td>
+                      ) : null}
                       <td className="px-3 py-1.5 text-right"><EButton variant="ghost" size="icon" aria-label={`Remove ${row.name}`} onClick={() => setAndCommit("rows", draft.rows.filter((r) => r.sku !== row.sku))}><Trash2 className="h-4 w-4" aria-hidden /></EButton></td>
                     </tr>
                   ))}
@@ -310,11 +358,35 @@ export function StockStep({ view, values, send }: StepProps<StockValues>) {
               </table>
             </div>
           )}
-          <p className={ONB_MUTED}>Rows are created on activation with these par and reorder levels. The property&apos;s stock record has no &quot;not counted&quot; value, so on hand starts at the par level, as the existing default stock does, until the first count.</p>
+          {cupboardOn ? (
+            <p className={ONB_MUTED}>Rows are created on activation with these levels. An empty starting count starts at the par level until the first count. An item without a shelf is listed under &quot;Not placed&quot;.</p>
+          ) : (
+            <p className={ONB_MUTED}>Rows are created on activation with these par and reorder levels. The property&apos;s stock record has no &quot;not counted&quot; value, so on hand starts at the par level, as the existing default stock does, until the first count.</p>
+          )}
         </>
       ) : (
         <p className={ONB_MUTED}>Off: the property does not track stock and no stock rows are created.</p>
       )}
     </div>
   );
+}
+
+/** Reapplying a standard list keeps counts and shelf places already entered for the same item. */
+function carryOverStockRows(next: OnboardingStockRow[], previous: OnboardingStockRow[]): OnboardingStockRow[] {
+  const bySku = new Map(previous.map((row) => [row.sku, row]));
+  return next.map((row) => {
+    const before = bySku.get(row.sku);
+    if (!before) return row;
+    return { ...row, onHand: before.onHand, cupboardLevelId: before.cupboardLevelId, cupboardOrder: before.cupboardOrder };
+  });
+}
+
+/** A different cupboard type has different shelves: places on shelves it lacks are cleared. */
+function keepLevelsOfType(rows: OnboardingStockRow[], type: CupboardTypeShape | null): OnboardingStockRow[] {
+  const levelIds = new Set((type?.levels ?? []).map((level) => level.id));
+  return rows.map((row) => (row.cupboardLevelId && !levelIds.has(row.cupboardLevelId) ? { ...row, cupboardLevelId: null, cupboardOrder: null } : row));
+}
+
+function wholeNumberOrNull(value: number | null): number | null {
+  return value !== null && Number.isInteger(value) && value >= 0 ? value : null;
 }
