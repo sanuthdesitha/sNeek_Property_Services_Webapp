@@ -74,6 +74,7 @@ const ALWAYS_OPEN_EXACT = new Set([
   "/reset-password",
   "/recover-2fa",
   "/system-maintenance",
+  "/api/public/system-status",
   "/robots.txt",
   "/sitemap.xml",
   "/manifest.json",

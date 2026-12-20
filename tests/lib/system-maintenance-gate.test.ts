@@ -89,7 +89,7 @@ describe("maintenanceDecision", () => {
   });
 
   it("keeps sign-in, static files and the maintenance page open", () => {
-    for (const path of ["/login", "/v2/login", "/api/auth/session", "/api/auth/callback/credentials", "/_next/static/chunks/a.js", "/system-maintenance", "/sw.js", "/images/logo.png", "/robots.txt", "/api/public/branding"]) {
+    for (const path of ["/login", "/v2/login", "/api/auth/session", "/api/auth/callback/credentials", "/_next/static/chunks/a.js", "/system-maintenance", "/sw.js", "/images/logo.png", "/robots.txt", "/api/public/branding", "/api/public/system-status"]) {
       expect(decide(path, "GET")).toBe("pass");
     }
     expect(decide("/api/auth/callback/credentials", "POST")).toBe("pass");
