@@ -9,6 +9,10 @@ import * as React from "react";
 import { ShieldCheck } from "lucide-react";
 import { EField, EInput } from "@/components/v2/admin/estate-kit";
 import type { OnboardingStepKey } from "@/lib/onboarding/steps";
+import { BankNumberFields } from "@/components/v2/shared/bank-number-fields";
+import type { BankNumbers } from "@/lib/banking/bank-details";
+
+const BANK_NUMBER_KEYS = ["bsb", "bsbConfirm", "accountNumber", "accountNumberConfirm"] as const;
 
 export interface OnboardingForm {
   name: string;
@@ -20,6 +24,9 @@ export interface OnboardingForm {
   bankName: string;
   bsb: string;
   accountNumber: string;
+  /** The second entry of each number; asked for when the numbers are new or changed. */
+  bsbConfirm: string;
+  accountNumberConfirm: string;
 }
 
 export const EMPTY_ONBOARDING_FORM: OnboardingForm = {
@@ -32,6 +39,8 @@ export const EMPTY_ONBOARDING_FORM: OnboardingForm = {
   bankName: "",
   bsb: "",
   accountNumber: "",
+  bsbConfirm: "",
+  accountNumberConfirm: "",
 };
 
 export function OnboardingFields({
@@ -39,12 +48,18 @@ export function OnboardingFields({
   form,
   onChange,
   businessOptional = false,
+  savedBank = null,
+  bankConfirmForced = false,
 }: {
   step: Exclude<OnboardingStepKey, "finish">;
   form: OnboardingForm;
   onChange: (key: keyof OnboardingForm, value: string) => void;
   /** Clients may be households: business name and ABN are optional for them. */
   businessOptional?: boolean;
+  /** The numbers already on file; a number that differs from them is typed twice. */
+  savedBank?: BankNumbers | null;
+  /** The server asked for the second entry. */
+  bankConfirmForced?: boolean;
 }) {
   if (step === "details") {
     return (
@@ -98,12 +113,16 @@ export function OnboardingFields({
         <EField label="Account name">
           <EInput value={form.accountName} onChange={(e) => onChange("accountName", e.target.value)} />
         </EField>
-        <EField label="BSB">
-          <EInput value={form.bsb} inputMode="numeric" onChange={(e) => onChange("bsb", e.target.value)} />
-        </EField>
-        <EField label="Account number">
-          <EInput value={form.accountNumber} inputMode="numeric" onChange={(e) => onChange("accountNumber", e.target.value)} />
-        </EField>
+        <BankNumberFields
+          saved={savedBank}
+          forced={bankConfirmForced}
+          draft={{ bsb: form.bsb, bsbConfirm: form.bsbConfirm, accountNumber: form.accountNumber, accountNumberConfirm: form.accountNumberConfirm }}
+          onChange={(numbers) => {
+            for (const key of BANK_NUMBER_KEYS) {
+              if (numbers[key] !== form[key]) onChange(key, numbers[key]);
+            }
+          }}
+        />
         <EField label="Bank name">
           <EInput value={form.bankName} onChange={(e) => onChange("bankName", e.target.value)} />
         </EField>
