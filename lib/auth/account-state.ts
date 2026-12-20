@@ -1,5 +1,6 @@
 import { Role } from "@prisma/client";
 import { db } from "@/lib/db";
+import { updateJsonSetting } from "@/lib/settings-store/locked-json-setting";
 import type { UserExtendedProfile } from "@/lib/accounts/user-details";
 
 const AUTH_USER_STATE_KEY = "auth_user_state_v1";
@@ -46,7 +47,7 @@ function sanitizeState(value: unknown): AuthUserState | null {
 }
 
 function sanitizeStore(value: unknown): StoreData {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return DEFAULT_STORE;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ...DEFAULT_STORE, users: [] };
   const row = value as Record<string, unknown>;
   const users = Array.isArray(row.users)
     ? row.users.map(sanitizeState).filter((item): item is AuthUserState => Boolean(item))
@@ -59,14 +60,6 @@ async function readStore() {
   return sanitizeStore(row?.value);
 }
 
-async function writeStore(data: StoreData) {
-  await db.appSetting.upsert({
-    where: { key: AUTH_USER_STATE_KEY },
-    create: { key: AUTH_USER_STATE_KEY, value: data as any },
-    update: { value: data as any },
-  });
-}
-
 export async function getAuthUserState(userId: string): Promise<AuthUserState | null> {
   const store = await readStore();
   return store.users.find((row) => row.userId === userId) ?? null;
@@ -76,7 +69,18 @@ export async function upsertAuthUserState(
   userId: string,
   patch: Partial<Omit<AuthUserState, "userId" | "createdAt" | "updatedAt">>
 ): Promise<AuthUserState> {
-  const store = await readStore();
+  // Read, change and write as one locked step (see locked-json-setting.ts).
+  return updateJsonSetting(AUTH_USER_STATE_KEY, sanitizeStore, (store) => ({
+    store,
+    result: applyStatePatch(store, userId, patch),
+  }));
+}
+
+function applyStatePatch(
+  store: StoreData,
+  userId: string,
+  patch: Partial<Omit<AuthUserState, "userId" | "createdAt" | "updatedAt">>
+): AuthUserState {
   const index = store.users.findIndex((item) => item.userId === userId);
   const now = new Date().toISOString();
   const current = index >= 0 ? store.users[index] : null;
@@ -109,7 +113,6 @@ export async function upsertAuthUserState(
   if (store.users.length > 6000) {
     store.users = store.users.slice(-6000);
   }
-  await writeStore(store);
   return next;
 }
 
