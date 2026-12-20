@@ -55,3 +55,11 @@ it("a failed refresh keeps the verified answer and warns", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("Navigation permissions could not be verified.");
   expect(screen.getByText("/v2/admin/jobs,/v2/admin/accounts,/v2/admin/profile|ADMIN")).toBeVisible();
 });
+
+it("maintenance mode's 503 keeps the verified answer without the warning", async () => {
+  session.value = { data: { user: { id: "admin", role: "ADMIN" } }, status: "authenticated" };
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 503, json: async () => ({ error: "Back soon.", code: "MAINTENANCE", maintenance: true }) })));
+  await act(async () => { render(<OpsAccessProvider seed={{ userId: "admin", role: "ADMIN", levels: null }}><Probe /></OpsAccessProvider>); });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("/v2/admin/jobs,/v2/admin/accounts,/v2/admin/profile|ADMIN")).toBeVisible();
+});

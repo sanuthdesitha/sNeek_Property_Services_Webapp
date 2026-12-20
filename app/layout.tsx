@@ -14,6 +14,8 @@ import { authOptions } from "@/lib/auth/auth-options";
 import { getThemeForUser } from "@/lib/theme/server";
 import { getImpersonationBanner, getTestAsEnded, ImpersonationSlot, TestAsEndedSlot } from "@/components/admin/impersonation-slot";
 import { opsNavigationSeed } from "@/lib/rbac/ops-navigation-seed";
+import { maintenanceBanner } from "@/lib/maintenance/system-maintenance";
+import { MaintenanceStrip } from "@/components/shared/maintenance-strip";
 
 // Fonts are served from files in app/fonts (latin subset, variable weight, SIL
 // Open Font License) instead of next/font/google, so a production build never
@@ -108,6 +110,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const testAsEnded = impersonation ? null : await getTestAsEnded();
   // The rail's first answer, so it never starts with only "My profile".
   const opsSeed = await opsNavigationSeed({ userId: session?.user?.id, impersonating: Boolean(impersonation), retainedContext: Boolean(accountContext) });
+  // Maintenance mode (brief feature 3): administrators see a strip while it is on.
+  const maintenanceOn = session?.user?.role === "ADMIN" ? (await maintenanceBanner()).enforcing : false;
   const viewScope = createHash("sha256").update(JSON.stringify([
     session?.user?.id ?? "public", accountContext,
     cookies().get("sneek.active-role")?.value ?? "",
@@ -147,6 +151,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             pushed below it instead of hiding underneath. */}
         {impersonation ? <ImpersonationSlot banner={impersonation} /> : null}
         {testAsEnded ? <TestAsEndedSlot ended={testAsEnded} /> : null}
+        {maintenanceOn ? <MaintenanceStrip /> : null}
         <AccountScopeProvider contextId={accountContext}><ViewMemoryProvider><Providers accountContext={accountContext} opsSeed={opsSeed}>{children}</Providers></ViewMemoryProvider></AccountScopeProvider>
       </body>
     </html>
