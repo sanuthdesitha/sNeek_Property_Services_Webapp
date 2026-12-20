@@ -353,7 +353,7 @@ export const suggestAmenityInput = z.object({
 });
 export type SuggestAmenityInput = z.infer<typeof suggestAmenityInput>;
 
-async function officeRecipients(tx: Tx, jobId: string) {
+export async function officeRecipients(tx: Tx, jobId: string) {
   const candidates = await tx.user.findMany({
     where: { isActive: true, role: { in: [Role.ADMIN, Role.OPS_MANAGER] } },
     select: { id: true, role: true },

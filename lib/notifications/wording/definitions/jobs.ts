@@ -14,6 +14,7 @@ import { QA_ACCOUNTABILITY_WORDING } from "./accountability-more";
 import { DECISIONS_WORDING } from "./decisions";
 import { UNUSED_CHECK_WORDING } from "./unused-check";
 import { PROPERTY_AMENITY_WORDING } from "./property-amenity";
+import { CHECKLIST_SUGGESTION_WORDING } from "./checklist-suggestion";
 import { EVIDENCE_OVERRIDE_WORDING } from "./evidence-override";
 import { ATTENDANCE_NOTICE_WORDING } from "./attendance-notice";
 import { QA_FIX_REMINDER_WORDING } from "./qa-fix-reminder";
@@ -149,6 +150,7 @@ export const JOB_WORDING: readonly TypeWordingDefinition[] = [
   CLEANER_INVOICE_AMENDED_WORDING,
   UNUSED_CHECK_WORDING,
   PROPERTY_AMENITY_WORDING,
+  CHECKLIST_SUGGESTION_WORDING,
   EVIDENCE_OVERRIDE_WORDING,
   ATTENDANCE_NOTICE_WORDING,
   QA_FIX_REMINDER_WORDING,
