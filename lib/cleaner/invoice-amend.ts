@@ -28,6 +28,7 @@ import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { amendPermission, describeAmendment, planAmendment, type AmendmentPlan, type LineChange } from "./invoice-amend-rules";
 import { notifyPayeeOfAmendment, type AmendNoticeRecord } from "./invoice-amend-notify";
+import { HOLD_STATUS_REFUSAL, heldJobsOf, holdReason, planHold, type HoldPlan } from "./invoice-hold-rules";
 
 export const amendRequestSchema = z.object({
   requestKey: z.string().trim().min(8).max(120),
@@ -52,6 +53,27 @@ export const amendRequestSchema = z.object({
 
 export type AmendRequest = z.infer<typeof amendRequestSchema>;
 
+/** "Hold job": take unfinished jobs off a submitted invoice (2026-12-20). */
+export const holdRequestSchema = z.object({
+  requestKey: z.string().trim().min(8).max(120),
+  expectedUpdatedAt: z.string().trim().min(1).max(40),
+  expectedRevision: z.number().int().min(0),
+  jobIds: z.array(z.string().trim().min(1).max(80)).min(1, "Choose at least one job to hold.").max(200),
+});
+
+export type HoldRequest = z.infer<typeof holdRequestSchema>;
+
+/** What a save is: the office's own line edits, or a hold of unfinished jobs. */
+type AmendWork = { kind: "amend"; request: AmendRequest } | { kind: "hold"; request: HoldRequest };
+
+type ResolvedWork = {
+  lines: AmendRequest["lines"];
+  hours: number | null;
+  note: string | null;
+  reason: string;
+  hold: HoldPlan | null;
+};
+
 export type AmendActor = {
   /** The signed-in person (the actual actor). */
   userId: string;
@@ -75,9 +97,22 @@ export type AmendOutcome =
     }
   | { ok: false; status: 400 | 403 | 404 | 409; reason: string };
 
-function requestHash(request: AmendRequest): string {
-  const { requestKey: _key, ...body } = request;
-  return createHash("sha256").update(JSON.stringify(body)).digest("hex");
+function requestHash(work: AmendWork): string {
+  const { requestKey: _key, ...body } = work.request;
+  const hashed = work.kind === "hold" ? { hold: Array.from(new Set(work.request.jobIds)).sort(), expectedUpdatedAt: work.request.expectedUpdatedAt, expectedRevision: work.request.expectedRevision } : body;
+  return createHash("sha256").update(JSON.stringify(hashed)).digest("hex");
+}
+
+/** The lines to store. A hold works them out from the invoice as it is now, under the lock. */
+function resolveWork(work: AmendWork, current: { status: string; lineData: unknown; hours: number }): ResolvedWork | { ok: false; status: 400 | 409; reason: string } {
+  if (work.kind === "amend") {
+    const { request } = work;
+    return { lines: request.lines, hours: request.hours ?? null, note: request.note?.trim() || null, reason: request.reason.trim(), hold: null };
+  }
+  if (current.status !== "SUBMITTED") return { ok: false, status: 409, reason: HOLD_STATUS_REFUSAL };
+  const planned = planHold({ lineData: current.lineData, storedHours: current.hours, jobIds: work.request.jobIds });
+  if (!planned.ok) return planned;
+  return { lines: planned.plan.lines, hours: planned.plan.hours, note: null, reason: holdReason(planned.plan.held.length), hold: planned.plan };
 }
 
 type Committed = {
@@ -94,8 +129,9 @@ function storedPlan(row: { changes: unknown; beforeTotal: number; afterTotal: nu
   return { changes: (Array.isArray(row.changes) ? row.changes : []) as LineChange[], beforeTotal: row.beforeTotal, afterTotal: row.afterTotal, beforeHours: row.beforeHours, afterHours: row.afterHours };
 }
 
-async function commitAmendment(id: string, request: AmendRequest, actor: AmendActor): Promise<Committed | { ok: false; status: 400 | 403 | 404 | 409; reason: string }> {
-  const hash = requestHash(request);
+async function commitAmendment(id: string, work: AmendWork, actor: AmendActor): Promise<Committed | { ok: false; status: 400 | 403 | 404 | 409; reason: string }> {
+  const hash = requestHash(work);
+  const { request } = work;
   return db.$transaction(async (tx: Prisma.TransactionClient) => {
     const first = await tx.cleanerInvoiceSubmission.findUnique({ where: { id }, select: { cleanerId: true } });
     if (!first) return { ok: false as const, status: 404 as const, reason: "Invoice not found." };
@@ -123,13 +159,15 @@ async function commitAmendment(id: string, request: AmendRequest, actor: AmendAc
     }
     const permission = amendPermission(current, actor.role);
     if (!permission.ok) return permission;
+    const resolved = resolveWork(work, current);
+    if ("ok" in resolved) return resolved;
     const result = planAmendment({
       lineData: current.lineData,
       storedTotal: current.totalAmount,
       storedHours: current.hours,
-      lines: request.lines,
-      hours: request.hours ?? null,
-      note: request.note?.trim() || null,
+      lines: resolved.lines,
+      hours: resolved.hours,
+      note: resolved.note,
     });
     if (!result.ok) return { ok: false as const, status: 400 as const, reason: result.reason };
     const { plan } = result;
@@ -139,7 +177,15 @@ async function commitAmendment(id: string, request: AmendRequest, actor: AmendAc
     const lineData = {
       ...((current.lineData as Record<string, unknown> | null) ?? {}),
       lines: plan.afterLines,
-      amendment: { revision, at: now.toISOString(), note: request.note?.trim() || null },
+      amendment: { revision, at: now.toISOString(), note: resolved.note },
+      // A held job leaves the snapshot, so it is no longer claimed by this invoice.
+      ...(resolved.hold
+        ? {
+            jobIds: resolved.hold.jobIds,
+            partJobs: resolved.hold.partJobs,
+            heldJobs: [...heldJobsOf(current.lineData), ...resolved.hold.held.map((job) => ({ ...job, revision, at: now.toISOString() }))],
+          }
+        : {}),
     };
     const updated = await tx.cleanerInvoiceSubmission.updateMany({
       where: { id, updatedAt: current.updatedAt, amendmentCount: current.amendmentCount },
@@ -147,12 +193,21 @@ async function commitAmendment(id: string, request: AmendRequest, actor: AmendAc
         lineData: lineData as Prisma.InputJsonValue,
         totalAmount: plan.afterTotal,
         hours: plan.afterHours,
+        ...(resolved.hold ? { jobCount: Math.max(0, current.jobCount - resolved.hold.held.length) } : {}),
         amendmentCount: revision,
         amendedAt: now,
         xeroOutOfDateSince: permission.needsXeroUpdate ? current.xeroOutOfDateSince ?? now : current.xeroOutOfDateSince,
       },
     });
     if (updated.count !== 1) return { ok: false as const, status: 409 as const, reason: "This invoice changed while saving. Reload it and apply your changes again." };
+    if (resolved.hold) {
+      // Extra pay folded into a held job's line goes back with the job, or the
+      // payee could never bill it again (it would stay stamped to this invoice).
+      await tx.cleanerPayAdjustment.updateMany({
+        where: { includedInCleanerInvoiceId: id, jobId: { in: resolved.hold.held.map((job) => job.jobId) } },
+        data: { includedInCleanerInvoiceId: null, includedInCleanerInvoiceAt: null },
+      });
+    }
     const row = await tx.cleanerInvoiceRevision.create({
       data: {
         submissionId: id,
@@ -161,8 +216,8 @@ async function commitAmendment(id: string, request: AmendRequest, actor: AmendAc
         requestHash: hash,
         actorUserId: actor.userId,
         actorRole: actor.role,
-        reason: request.reason.trim(),
-        note: request.note?.trim() || null,
+        reason: resolved.reason,
+        note: resolved.note,
         statusBefore: current.status,
         statusAfter: current.status,
         beforeLines: previousLines,
@@ -188,22 +243,37 @@ async function commitAmendment(id: string, request: AmendRequest, actor: AmendAc
           status: current.status,
           revision,
           revisionId: row.id,
-          reason: request.reason.trim(),
+          reason: resolved.reason,
           changes: plan.changes.length,
+          ...(resolved.hold ? { heldJobIds: resolved.hold.held.map((job) => job.jobId) } : {}),
           effectiveRole: actor.role,
           needsXeroUpdate: permission.needsXeroUpdate,
         } as Prisma.InputJsonValue,
       },
     });
-    return { revisionId: row.id, revision, plan, reason: request.reason.trim(), needsXeroUpdate: permission.needsXeroUpdate, notice: null, replayed: false };
+    return { revisionId: row.id, revision, plan, reason: resolved.reason, needsXeroUpdate: permission.needsXeroUpdate, notice: null, replayed: false };
   });
 }
 
 export async function amendCleanerInvoice(input: { id: string; actor: AmendActor; request: AmendRequest }): Promise<AmendOutcome> {
+  return saveAmendment(input.id, input.actor, { kind: "amend", request: input.request });
+}
+
+/**
+ * Take unfinished jobs off a submitted invoice. Stored as an amendment (same
+ * lock, revision, audit row and payee notice); the jobs and any extra pay on
+ * their lines go back to the payee for a later invoice.
+ */
+export async function holdUnfinishedJobs(input: { id: string; actor: AmendActor; request: HoldRequest }): Promise<AmendOutcome> {
+  return saveAmendment(input.id, input.actor, { kind: "hold", request: input.request });
+}
+
+async function saveAmendment(id: string, actor: AmendActor, work: AmendWork): Promise<AmendOutcome> {
+  const input = { id, actor };
   if (input.actor.impersonating) {
     return { ok: false, status: 403, reason: "Amending an invoice is not available while testing as someone else: it changes money and notifies a real payee." };
   }
-  const committed = await commitAmendment(input.id, input.request, input.actor);
+  const committed = await commitAmendment(input.id, work, input.actor);
   if ("ok" in committed) return committed;
   const changeLines = describeAmendment(committed.plan);
   let notice = committed.notice;

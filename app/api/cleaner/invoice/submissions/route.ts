@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { publicUrl } from "@/lib/s3";
 import { loadAmendmentHistories, payeeAmendmentView } from "@/lib/cleaner/invoice-amend-history";
+import { unfinishedJobsBySubmission } from "@/lib/cleaner/invoice-unfinished";
+import { heldJobsOf } from "@/lib/cleaner/invoice-hold-rules";
 import {
   invoiceErrorMessage,
   invoiceErrorStatus,
@@ -45,14 +47,22 @@ export async function GET() {
         // Office amendments (2026-11-23): the payee sees "Amended by the office".
         amendmentCount: true,
         amendedAt: true,
+        // Read for the unfinished-jobs line only; never returned (see below).
+        lineData: true,
       },
       orderBy: { createdAt: "desc" },
       take: 50,
     });
     const histories = await loadAmendmentHistories(rows.filter((row) => row.amendmentCount > 0).map((row) => row.id));
+    // A failed read leaves the jobs unknown (null), never "none".
+    const unfinished = await unfinishedJobsBySubmission(rows).catch(() => null);
     return NextResponse.json(
-      rows.map((row) => ({
+      rows.map(({ lineData, ...row }) => ({
         ...row,
+        // Jobs billed before they were finished that are still not finished
+        // (2026-12-20): finishing them and submitting the forms is compulsory.
+        unfinishedJobs: unfinished ? unfinished.get(row.id) ?? [] : null,
+        heldJobCount: heldJobsOf(lineData).length,
         amendment: payeeAmendmentView(histories.get(row.id) ?? null),
         // The payee sees the receipt they attached, so a claim they made weeks
         // ago is still self-explanatory while it waits on the office.

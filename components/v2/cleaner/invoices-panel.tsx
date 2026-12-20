@@ -51,6 +51,7 @@ import {
 } from "@/components/v2/shared/pay-adjustment-list";
 import { EvidenceThumbs, type EvidenceThumbItem } from "@/components/v2/shared/evidence-thumbs";
 import { toast } from "@/hooks/use-toast";
+import { InvoiceSteps, UnfinishedJobsLine, invoicePdfHref, type UnfinishedJobView } from "@/components/v2/cleaner/invoice-history-parts";
 import {
   FinishJobsNotice,
   JobGroupHeading,
@@ -175,6 +176,11 @@ interface Submission {
   changesRequestedNote?: string | null;
   /** The office amended this invoice after it was sent (2026-11-23); null when never. */
   amendment?: PayeeAmendmentView | null;
+  amendmentCount?: number | null;
+  /** Jobs billed before they were finished that are still not finished; null when unreadable. */
+  unfinishedJobs?: UnfinishedJobView[] | null;
+  /** Unfinished jobs the office took off this invoice. */
+  heldJobCount?: number;
 }
 
 function money(value: number | null | undefined) {
@@ -1387,9 +1393,14 @@ export function InvoicesPanel({
                         {sydneyDay(s.createdAt)}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <span className="e-numeral text-[0.9375rem]">{money(s.totalAmount)}</span>
                       <EBadge tone={tone} soft>{label}</EBadge>
+                      <EButton asChild size="sm" variant="ghost">
+                        <a href={invoicePdfHref(s.id)} target="_blank" rel="noreferrer" aria-label={`View PDF of invoice ${s.invoiceNumber ?? "not numbered"}`}>
+                          View PDF
+                        </a>
+                      </EButton>
                       {canClaimPaid ? (
                         <EButton
                           size="sm"
@@ -1405,6 +1416,8 @@ export function InvoicesPanel({
                       ) : null}
                     </div>
                   </div>
+                  <InvoiceSteps invoice={s} />
+                  <UnfinishedJobsLine jobs={needsChanges || s.status === "VOID" ? undefined : s.unfinishedJobs} heldJobCount={s.heldJobCount} canOpenJobs={!isInspector} />
                   {/* Repeated here, not only in the banner above: this list is
                       what a payee scrolls back to weeks later, and a row that
                       just says "Needs changes" tells them nothing about which. */}
@@ -1419,7 +1432,7 @@ export function InvoicesPanel({
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <EButton size="sm" variant="outline" onClick={() => loadPeriodFor(s)}>
                           <RotateCcw className="h-3.5 w-3.5" />
-                          Rebuild this period
+                          Fix and send again
                         </EButton>
                         <span className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
                           {s.changesRequestedAt ? `Sent back ${sydneyStamp(s.changesRequestedAt)} · ` : ""}

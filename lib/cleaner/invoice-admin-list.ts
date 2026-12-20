@@ -11,6 +11,8 @@ import { db } from "@/lib/db";
 import { publicUrl } from "@/lib/s3";
 import { ListQueryError, listResponse, readQueryValue, type ListQuery } from "@/lib/admin/list-query";
 import { CLEANER_NEEDS_ACTION_STATUSES, type CleanerInvoiceStatus } from "./invoice-transitions";
+import { partJobIdsOf } from "./invoice-started-jobs";
+import { unfinishedJobsBySubmission } from "./invoice-unfinished";
 import {
   CLEANER_INVOICE_STATUS_FILTERS,
   type CleanerInvoiceCounts,
@@ -141,7 +143,13 @@ export async function withPayees(rows: CleanerInvoiceSubmission[]): Promise<Clea
   const ids = Array.from(new Set(rows.map((row) => row.cleanerId)));
   const users = ids.length ? await db.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true, role: true } }) : [];
   const byId = new Map(users.map((user) => [user.id, user]));
-  return rows.map((row) => toCleanerInvoiceRow(row, byId.get(row.cleanerId)));
+  // A failed read leaves the count unknown (null); it is never shown as "all finished".
+  const unfinished = await unfinishedJobsBySubmission(rows).catch(() => null);
+  return rows.map((row) => ({
+    ...toCleanerInvoiceRow(row, byId.get(row.cleanerId)),
+    startedJobCount: partJobIdsOf(row.lineData).length,
+    unfinishedJobCount: unfinished ? unfinished.get(row.id)?.length ?? 0 : null,
+  }));
 }
 
 async function countChips(base: Prisma.CleanerInvoiceSubmissionWhereInput): Promise<CleanerInvoiceCounts> {

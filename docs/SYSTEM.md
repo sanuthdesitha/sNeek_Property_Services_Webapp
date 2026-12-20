@@ -1651,6 +1651,19 @@ Owner request: a job that has at least been started goes on the cleaner's invoic
 - **Screen.** `components/v2/cleaner/invoice-started-jobs.tsx`: the notice "Finish every job and submit its form", job groups with server totals (`workSummary`), "Open job" and "Leave out" on unfinished lines, the Paused card and the popup. The popup opens once per period before the first PDF (preview, download or email); its total is asked of the preview route. The preview now ignores a late answer for an earlier request.
 - **Not changed.** The pay-run rail does not read cleaner invoices (as before), so a job on a cleaner invoice can still be picked up by a pay run; that applies to part-paid jobs too. Office screens do not yet mark unfinished lines apart from the line description (stage 2).
 
+#### Unfinished jobs after sending: the payee's steps and "Hold job" (2026-12-20)
+
+Stage 2 of the invoicing redesign (boards "My invoices" and "Office review of a cleaner invoice").
+
+- **Payee list** (`/v2/cleaner/pay`, Invoices, "My submitted invoices"; `components/v2/cleaner/invoice-history-parts.tsx`). Each sent invoice shows four steps, Sent, Checked, Approved, Paid, read from the stored status only (`lib/cleaner/invoice-payee-steps.ts`). There is no "checked" record: Checked reads done once the office amended or approved the invoice. The highlighted step is the one the invoice is at now, so Paid is never highlighted before payment. A payee's own "I've been paid" claim shows Paid as pending, never done. An invoice sent back or reversed shows no steps. "View PDF" opens the stored invoice. "Rebuild this period" is now labelled "Fix and send again".
+- **Jobs still to finish.** `GET /api/cleaner/invoice/submissions` returns `unfinishedJobs` per invoice (`lib/cleaner/invoice-unfinished.ts`): jobs billed before they were finished whose part line is still on the invoice and whose job is still not finished. The list says finishing them and submitting the forms is compulsory, names each job and links "Finish job" (cleaners only; inspectors have no job page). `null` means the jobs could not be read and is said so; it is never shown as none. `heldJobCount` says how many the office took off.
+- **Office list.** A row whose invoice billed an unfinished job shows "N not finished" or "All finished" (`startedJobCount`, `unfinishedJobCount` on the row; `null` reads "Unfinished jobs not checked").
+- **Office review** (`/v2/admin/finance/cleaner-invoices/[id]`). `cleanerInvoiceLines` adds `work` to each matched line: the job's state now, whether a form is submitted, the payee's recorded time (a running timer counts to now; no time is "No time recorded", not 0), and whether the line part-paid an unfinished job. A part line is matched to its job by its `partJobId` marker, not by position. The lines table gains Job, Form, Time so far and Decision columns only on an invoice that has such a line. A notice above the lines gives the count and amount not finished and the three decisions.
+- **Hold job** (`POST /api/admin/cleaner-invoices/[id]/hold`, `holdUnfinishedJobs` in `lib/cleaner/invoice-amend.ts`, rules in `lib/cleaner/invoice-hold-rules.ts`). Takes one or more unfinished jobs off a **Submitted** invoice. ADMIN and OPS_MANAGER; refused in any other status ("An approved invoice is not rewritten"), when nothing would be left (ask for changes instead), when a stored line has no readable amount, and while testing as someone else. It runs as an amendment in the same transaction, lock and stale-write guard: the part lines are removed, the total drops by exactly those lines, hours drop by the jobs' recorded hours, `jobCount` drops, a `CleanerInvoiceRevision` keeps the lines before and after, an audit row (`CLEANER_INVOICE_AMENDED` with `heldJobIds`) is written and the payee gets the amendment notice. Idempotent by `requestKey`.
+- **What a hold hands back.** The job leaves `lineData.jobIds` and `lineData.partJobs` (recorded under `lineData.heldJobs`), so no earlier snapshot claims it and the whole job is owed on a later invoice once finished. Approved extra pay folded into the held line (`CleanerPayAdjustment` rows for that job stamped with this invoice) is released in the same transaction; without that the payee could never bill it again. Extra pay on other jobs stays claimed.
+- **Approve finished jobs only.** Offered to an administrator on a Submitted invoice: holds every unfinished job, then approves through the existing `PATCH`. If the hold succeeds and the approval is refused, the screen says the jobs were held and the invoice was not approved; Approve can be pressed again. "Approve all" is the existing approval. "Ask for changes" is the existing request-changes action.
+- **Not changed.** An ordinary amendment that removes a line still does not hand work back (the job stays in `jobIds`); only a hold does. Pay runs still do not read cleaner invoices.
+
 ### D5. Payroll runs
 
 ### Primary rail
@@ -4557,6 +4570,12 @@ Extended profiles (`user_extended_profiles_v1`, `lib/accounts/user-details.ts`: 
 `updateJsonSetting` (`lib/settings-store/locked-json-setting.ts`) now does the read, the change and the write in one transaction that first takes `pg_advisory_xact_lock(hashtext('app-setting:<key>'))`, so saves to the same row queue up (wait up to 15 s for a connection, 20 s in the transaction). `upsertUserExtendedProfile` and `upsertAuthUserState` use it; their inputs, results, sanitising and the stored JSON are unchanged, and reads are not locked. Neither is called from inside another transaction, so the lock cannot wait on its own caller. The empty-store default is no longer one shared object that a first save could change in memory. No schema change.
 
 ## Change Log
+
+### 2026-12-20 — Cleaner invoices: four steps for the payee, "Hold job" for the office
+
+- The payee's sent invoices show Sent, Checked, Approved, Paid, which jobs on each are still not finished (compulsory to finish, with a link to the job) and a PDF link.
+- The office review of a cleaner invoice shows each job's state, form and recorded time, how much of the invoice is not finished, and can hold an unfinished job (it goes back to the cleaner for a later invoice, with any extra pay on its line), approve the finished jobs only, approve all, or ask for changes. The office list marks invoices with unfinished jobs.
+- A hold is stored as an amendment: original kept, audit row, payee told. Only a Submitted invoice can be changed this way. No schema change. Details under D4.
 
 ### 2026-12-20 — Started jobs on the cleaner invoice
 

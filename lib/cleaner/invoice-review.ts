@@ -17,7 +17,9 @@ import {
   cleanerInvoiceLines,
   cleanerInvoicePayRequests,
   cleanerInvoiceXero,
+  cleanerUnfinishedSummary,
   type CleanerInvoiceLineView,
+  type CleanerUnfinishedSummary,
   type CleanerPayRequestView,
   type CleanerXeroView,
 } from "./invoice-review-extras";
@@ -49,6 +51,8 @@ export type CleanerInvoiceReview = {
   timezone: string;
   /** Office amendments, newest first (2026-11-23); null when never amended. Optional for older fixtures. */
   amendments?: AmendmentHistory | null | { error: string };
+  /** Unfinished jobs on the invoice now and jobs the office held (2026-12-20). Null when the lines cannot be read. */
+  unfinished?: CleanerUnfinishedSummary | null;
 };
 
 export type CleanerInvoiceReviewOptions = {
@@ -189,5 +193,6 @@ export async function loadCleanerInvoiceReview(id: string, options: CleanerInvoi
     paymentRecordedBy: "error" in history ? null : history.paymentRecordedBy,
     timezone: settings?.timezone || "Australia/Sydney",
     amendments,
+    unfinished: "error" in lines ? null : cleanerUnfinishedSummary(lines, row.lineData, row.totalAmount),
   };
 }
