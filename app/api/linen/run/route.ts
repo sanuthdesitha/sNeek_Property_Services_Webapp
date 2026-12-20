@@ -15,6 +15,7 @@ import { NextRequest } from "next/server";
 import { Role } from "@prisma/client";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth/session";
+import { LinenError } from "@/lib/linen/catalog";
 import { linenFailure, linenJson } from "@/lib/linen/http";
 import { linenReportInput, loadRunLinen, pieceCountInput, recordLinenReport, recordPieceCount } from "@/lib/linen/run";
 
@@ -34,6 +35,8 @@ export async function GET(req: NextRequest) {
     const actor = { id: session.user.id, role: session.user.role as Role };
     return linenJson(await loadRunLinen(actor, jobId ? { jobId } : { id: taskId! }));
   } catch (error) {
+    // A job with no laundry run has no linen to show: the same answer as the pilot being off.
+    if (error instanceof LinenError && error.status === 404) return linenJson({ pilotOn: false });
     return linenFailure(error, "Linen could not be loaded.");
   }
 }
