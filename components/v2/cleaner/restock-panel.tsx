@@ -19,10 +19,12 @@ import {
 } from "@/components/v2/ui/primitives";
 import { EField, EInput, ESelect } from "@/components/v2/cleaner/fields";
 import { toast } from "@/hooks/use-toast";
-import { CupboardDrawing, CupboardSummary, tileNeedText } from "@/components/v2/shared/cupboard-drawing";
+import { CupboardDrawing, CupboardSummary } from "@/components/v2/shared/cupboard-drawing";
+import { RestockCountCard } from "@/components/v2/cleaner/restock-count-card";
 import type { CupboardTile, CupboardView } from "@/lib/inventory/cupboard";
 
 type Property = { id: string; name: string; suburb: string | null };
+type RestockLine = { propertyStockId: string; addQty: number };
 type Item = {
   propertyStockId: string;
   name: string;
@@ -92,37 +94,38 @@ export function RestockPanel() {
 
   useEffect(() => () => itemsRequest.current?.abort(), []);
 
-  /** Tapping an item in the cupboard opens its restock line. */
+  /** Tapping an item in the cupboard opens its count card under the drawing; tapping it again closes it. */
   function selectTile(tile: CupboardTile) {
-    const same = selected?.propertyStockId === tile.propertyStockId;
-    setSelected(same ? null : tile);
-    if (same) return;
-    window.requestAnimationFrame(() => {
-      const input = document.getElementById(`restock-add-${tile.propertyStockId}`);
-      input?.scrollIntoView({ block: "center", behavior: "smooth" });
-      (input as HTMLInputElement | null)?.focus({ preventScroll: true });
-    });
+    setSelected((current) => (current?.propertyStockId === tile.propertyStockId ? null : tile));
   }
 
   function setAdd(id: string, value: string) {
     setAdds((prev) => ({ ...prev, [id]: value }));
   }
 
-  const lines = items
+  const lines: RestockLine[] = items
     .map((it) => ({ propertyStockId: it.propertyStockId, addQty: Number(adds[it.propertyStockId]) }))
     .filter((l) => Number.isFinite(l.addQty) && l.addQty > 0);
 
-  async function save() {
-    if (lines.length === 0) {
+  /** Saves the given lines (every entered line, or the one item of the count card). A failed save keeps what was typed. */
+  async function save(toSave: RestockLine[] = lines) {
+    if (toSave.length === 0) {
       toast({ title: "Enter how much you restocked for at least one item.", variant: "destructive" });
       return;
     }
     setSaving(true);
-    const res = await fetch("/api/cleaner/inventory/restock", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ propertyId, lines }),
-    });
+    let res: Response;
+    try {
+      res = await fetch("/api/cleaner/inventory/restock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ propertyId, lines: toSave }),
+      });
+    } catch {
+      setSaving(false);
+      toast({ title: "Restock failed", description: "No connection. Your numbers are still here.", variant: "destructive" });
+      return;
+    }
     const body = await res.json().catch(() => ({}));
     setSaving(false);
     if (!res.ok) {
@@ -195,15 +198,20 @@ export function RestockPanel() {
                   </div>
                   <CupboardSummary view={cupboard} />
                   <CupboardDrawing view={cupboard} selectedId={selected?.propertyStockId ?? null} onSelect={selectTile} />
-                  {selected ? (
-                    <p role="status" className="text-[0.8125rem]">
-                      <span className="font-[600]">{selected.spot ? `${selected.spot} · ` : ""}{selected.name}:</span> {tileNeedText(selected)} Enter what you added below.
-                    </p>
-                  ) : (
-                    <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">Tap an item to restock it. Count the gaps in its spot.</p>
-                  )}
+                  <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">Tap an item to open its count below.</p>
                 </ECardBody>
               </ECard>
+            ) : null}
+            {cupboard && selected ? (
+              <RestockCountCard
+                key={selected.propertyStockId}
+                tile={selected}
+                view={cupboard}
+                added={adds[selected.propertyStockId] ?? ""}
+                saving={saving}
+                onAdded={(value) => setAdd(selected.propertyStockId, value)}
+                onSave={(addQty) => void save([{ propertyStockId: selected.propertyStockId, addQty }])}
+              />
             ) : null}
             <div className="space-y-2">
               {items.map((it) => {
@@ -237,6 +245,7 @@ export function RestockPanel() {
                           step="1"
                           inputMode="numeric"
                           value={adds[it.propertyStockId] ?? ""}
+                          disabled={saving}
                           onChange={(e) => setAdd(it.propertyStockId, e.target.value)}
                           className="w-20 text-center"
                           placeholder="0"

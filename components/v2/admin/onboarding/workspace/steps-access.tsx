@@ -305,14 +305,16 @@ export function StockStep({ view, values, send }: StepProps<StockValues>) {
             <div className="flex flex-wrap items-center gap-2">
               <label className="text-[0.8125rem] font-[550]" htmlFor="stock-cupboard-type">Cupboard</label>
               <select id="stock-cupboard-type" className={onbInput("w-auto")} value={draft.cupboardTypeId ?? ""} onChange={(event) => chooseCupboardType(event.target.value || null)}>
-                <option value="">No cupboard yet</option>
+                <option value="">No cupboard</option>
                 {view.cupboard.types.map((type) => (
-                  <option key={type.id} value={type.id}>{type.name} · {type.widthCm} × {type.depthCm} × {type.heightCm} cm{type.isActive ? "" : " (archived)"}</option>
+                  <option key={type.id} value={type.id}>{type.name} · {type.levels.length} {type.levels.length === 1 ? "level" : "levels"}{type.isActive ? "" : " (not offered)"}</option>
                 ))}
               </select>
               {view.cupboard.types.length === 0 ? (
                 <span className={ONB_MUTED}>No cupboard types yet. <Link className="underline" href="/v2/admin/settings/cupboards">Add one in Settings</Link>.</span>
-              ) : null}
+              ) : (
+                <span className={ONB_MUTED}>Changing the cupboard keeps a shelf only where the new one has that level.</span>
+              )}
             </div>
           ) : null}
           {draft.rows.length === 0 ? <p className={ONB_MUTED}>No stock list yet. Without one, activation creates the full default set as today.</p> : (
@@ -321,9 +323,9 @@ export function StockStep({ view, values, send }: StepProps<StockValues>) {
                 <thead className="bg-[hsl(var(--e-surface-raised))] text-left text-[0.75rem] text-[hsl(var(--e-text-secondary))]">
                   <tr>
                     <th className="px-3 py-2 font-[550]">Item</th>
-                    <th className="px-3 py-2 font-[550]">Par level</th>
+                    <th className="px-3 py-2 font-[550]">{cupboardOn ? "Should hold" : "Par level"}</th>
                     <th className="px-3 py-2 font-[550]">Reorder at</th>
-                    <th className="px-3 py-2 font-[550]">On hand</th>
+                    <th className="px-3 py-2 font-[550]">{cupboardOn ? "On hand now" : "On hand"}</th>
                     {cupboardOn ? <th className="px-3 py-2 font-[550]">Shelf</th> : null}
                     {cupboardOn ? <th className="px-3 py-2 font-[550]">Order</th> : null}
                     <th className="px-3 py-2"><span className="sr-only">Remove</span></th>
@@ -336,7 +338,7 @@ export function StockStep({ view, values, send }: StepProps<StockValues>) {
                       <td className="px-3 py-1.5"><input aria-label={`${row.name} par level`} inputMode="numeric" className={onbInput("w-20")} value={numberText(row.parLevel)} onChange={(event) => editRow(row.sku, { parLevel: parseNumberInput(event.target.value) })} onBlur={() => commit("rows")} /></td>
                       <td className="px-3 py-1.5"><input aria-label={`${row.name} reorder level`} inputMode="numeric" className={onbInput("w-20")} value={numberText(row.reorderAt)} onChange={(event) => editRow(row.sku, { reorderAt: parseNumberInput(event.target.value) })} onBlur={() => commit("rows")} /></td>
                       {cupboardOn ? (
-                        <td className="px-3 py-1.5"><input aria-label={`${row.name} starting count`} inputMode="numeric" placeholder="Par" className={onbInput("w-20")} value={numberText(row.onHand)} onChange={(event) => editRow(row.sku, { onHand: parseNumberInput(event.target.value) })} onBlur={() => commit("rows")} /></td>
+                        <td className="px-3 py-1.5"><input aria-label={`${row.name} starting count`} inputMode="numeric" placeholder="Full" className={onbInput("w-20")} value={numberText(row.onHand)} onChange={(event) => editRow(row.sku, { onHand: parseNumberInput(event.target.value) })} onBlur={() => commit("rows")} /></td>
                       ) : (
                         <td className={`px-3 py-1.5 ${ONB_MUTED}`}>Not counted yet</td>
                       )}
@@ -344,7 +346,7 @@ export function StockStep({ view, values, send }: StepProps<StockValues>) {
                         <td className="px-3 py-1.5">
                           <select aria-label={`${row.name} shelf`} className={onbInput("w-32")} disabled={!cupboardType} value={row.cupboardLevelId ?? ""} onChange={(event) => setAndCommit("rows", draft.rows.map((r) => (r.sku === row.sku ? { ...r, cupboardLevelId: event.target.value || null, cupboardOrder: event.target.value ? r.cupboardOrder : null } : r)))}>
                             <option value="">Not placed</option>
-                            {(cupboardType?.levels ?? []).map((level) => <option key={level.id} value={level.id}>{level.name}</option>)}
+                            {(cupboardType?.levels ?? []).map((level, index) => <option key={level.id} value={level.id}>{index + 1} · {level.name}</option>)}
                           </select>
                         </td>
                       ) : null}
@@ -359,7 +361,7 @@ export function StockStep({ view, values, send }: StepProps<StockValues>) {
             </div>
           )}
           {cupboardOn ? (
-            <p className={ONB_MUTED}>Rows are created on activation with these levels. An empty starting count starts at the par level until the first count. An item without a shelf is listed under &quot;Not placed&quot;.</p>
+            <p className={ONB_MUTED}>Leave &quot;On hand now&quot; empty to start the item full. Counts are in whole unopened packs. Order 1 is the left spot (A). Rows are created on activation; an item without a shelf is listed under &quot;Not placed&quot;.</p>
           ) : (
             <p className={ONB_MUTED}>Rows are created on activation with these par and reorder levels. The property&apos;s stock record has no &quot;not counted&quot; value, so on hand starts at the par level, as the existing default stock does, until the first count.</p>
           )}
