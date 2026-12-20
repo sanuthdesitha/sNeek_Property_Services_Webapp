@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { getCleanerInvoiceData } from "@/lib/cleaner/invoice";
+import { priorJobPayments } from "@/lib/cleaner/invoice-started-jobs";
 import { INVOICE_PAYEE_ROLES } from "@/lib/profile/completeness";
 
 /**
@@ -161,10 +162,9 @@ export async function getExpectedInvoicesForPeriod(opts: {
     const submissionRow = submissionRows[0];
     let submission: ExpectedCleanerInvoice["submission"] = null;
     if (submissionRow) {
-      const coveredIds = new Set(submissionRows.flatMap(row => {
-        const ids = (row.lineData as { jobIds?: unknown } | null)?.jobIds;
-        return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-      }));
+      // A job billed while unfinished is not covered yet: the rest of its pay
+      // is still to be invoiced, so it stays listed as missing until then.
+      const coveredIds = priorJobPayments(submissionRows.map(row => row.lineData)).fullyInvoiced;
       const missingJobs = rows.filter(row => !coveredIds.has(row.jobId))
         .map(row => ({ jobId: row.jobId, jobName: row.jobName, date: row.date, amount: row.amount }));
       submission = {

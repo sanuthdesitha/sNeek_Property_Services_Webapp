@@ -5,6 +5,7 @@ import { issueInvoiceNumber } from "@/lib/billing/invoice-sequence";
 import { markCleanerShoppingRunsInvoiced, stampShoppingSettlementsForCleanerInvoice } from "@/lib/inventory/shopping-runs";
 import { qaAssignmentPayeeWhere } from "@/lib/qa/ownership";
 import type { CleanerInvoiceData } from "@/lib/cleaner/invoice";
+import { FINISHED_JOB_STATUSES, PAUSED_JOB_STATUSES, STARTED_JOB_STATUSES, priorJobPayments } from "@/lib/cleaner/invoice-started-jobs";
 
 /** A durable local receipt and every payable claim commit before external delivery. */
 export async function claimCleanerInvoice(input: { cleanerId: string; requestId?: string; data: CleanerInvoiceData; lineData: any }) {
@@ -22,12 +23,21 @@ export async function claimCleanerInvoice(input: { cleanerId: string; requestId?
     if (data.rows.length + data.extraLineRows.length + data.qaInspectionRows.length + data.expenseRows.length + data.shoppingTimeRows.length === 0) throw new Error("No uninvoiced work remains. Review your submitted invoices.");
     const ids = Array.from(new Set(data.rows.map(row => row.jobId))).sort();
     await assertHolidayRateSnapshots(tx, ids);
-    const priorJobs = new Set(previous.flatMap(row => Array.isArray((row.lineData as any)?.jobIds) ? (row.lineData as any).jobIds as string[] : []));
+    // A job an earlier invoice billed while unfinished may come back for the
+    // rest of its pay; a job billed in full may not come back at all.
+    const priorJobs = priorJobPayments(previous.map(row => row.lineData)).fullyInvoiced;
     if (ids.some(id => priorJobs.has(id))) throw new Error("Invoice work changed. Refresh before submitting.");
     for (const id of ids) await tx.$queryRaw`SELECT "id" FROM "Job" WHERE "id" = ${id} FOR UPDATE`;
-    if (ids.length && await tx.job.count({ where: { id: { in: ids },
-      ...(data.claimVersions ? { OR: ids.map(id => ({ id, updatedAt: new Date(data.claimVersions!.jobs[id] ?? "invalid") })) } : {}), payrollRunId: null, status: { in: ["SUBMITTED", "QA_REVIEW", "COMPLETED", "INVOICED"] }, cleanSkipStatus: { not: "SKIPPED" }, assignments: { some: { userId: cleanerId, removedAt: null } } } }) !== ids.length) {
+    const partIds = ids.filter(id => Boolean(data.partJobs?.[id]));
+    const finishedIds = ids.filter(id => !data.partJobs?.[id]);
+    const stillPayable = async (jobIds: string[], statuses: typeof FINISHED_JOB_STATUSES) => jobIds.length === 0 || await tx.job.count({ where: { id: { in: jobIds },
+      ...(data.claimVersions ? { OR: jobIds.map(id => ({ id, updatedAt: new Date(data.claimVersions!.jobs[id] ?? "invalid") })) } : {}), payrollRunId: null, status: { in: statuses }, cleanSkipStatus: { not: "SKIPPED" }, assignments: { some: { userId: cleanerId, removedAt: null } } } }) === jobIds.length;
+    if (!await stillPayable(finishedIds, FINISHED_JOB_STATUSES)) {
       throw new Error("Some jobs were reassigned or claimed by payroll. Refresh before submitting.");
+    }
+    // An unfinished line is only right while the job is still unfinished.
+    if (!await stillPayable(partIds, [...STARTED_JOB_STATUSES, ...PAUSED_JOB_STATUSES])) {
+      throw new Error("A started job changed since this invoice was built. Refresh before submitting.");
     }
     const created = await tx.cleanerInvoiceSubmission.create({
       data: { cleanerId, invoiceNumber: await issueInvoiceNumber("CLEANER"), periodStart: data.start, periodEnd: data.end,

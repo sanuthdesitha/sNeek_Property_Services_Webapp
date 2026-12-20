@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { invoiceJobNote, partLineMarker, type InvoiceWorkState } from "@/lib/cleaner/invoice-started-jobs";
 import { cleanerJobLineText } from "@/lib/pay-adjustments/invoice-text";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -35,9 +36,21 @@ const schema = z.object({
   // Approved pay adjustments the payee removed from this invoice. Never
   // stamped, so they stay owed and appear on the next one.
   excludedAdjustmentIds: z.array(z.string().min(1)).max(500).optional(),
+  // Sent by the screen that shows the "finish every job" notice. Without it
+  // the invoice keeps to finished jobs, so no started job is ever billed from
+  // a screen that does not say the job must still be finished.
+  includeStartedJobs: z.boolean().optional(),
+  // Paused jobs the payee chose to add in the paused-jobs popup. A paused job
+  // is never added without being named here.
+  includedPausedJobIds: z.array(z.string().min(1)).max(500).optional(),
   confirmEmail: z.literal(true),
   requestId: z.string().uuid().optional(),
 });
+
+function jobNameWithNote(row: { jobName: string; workState?: InvoiceWorkState | null; alreadyPaidBase?: number | null }): string {
+  const note = invoiceJobNote(row);
+  return note ? `${row.jobName} (${note})` : row.jobName;
+}
 
 export async function POST(req: NextRequest) {
   let reservedId: string | null = null;
@@ -62,6 +75,8 @@ export async function POST(req: NextRequest) {
       excludedJobIds: body.excludedJobIds,
       excludedRunIds: body.excludedRunIds,
       excludedAdjustmentIds: body.excludedAdjustmentIds,
+      includeStartedJobs: body.includeStartedJobs === true,
+      includedPausedJobIds: body.includedPausedJobIds,
     });
     const missingProfile = invoicePayeeMissingFields({
       name: data.cleanerName,
@@ -115,7 +130,16 @@ export async function POST(req: NextRequest) {
       // (lib/xero/cleaner-bill-accounts.ts): LABOUR, INSPECTION or
       // REIMBURSEMENT (money the payee spent and gets back: shopping expenses
       // and non-taxable extras such as parking and receipts).
-      ...data.rows.map((r) => ({ kind: "CLEANING" as const, category: "LABOUR" as const, description: cleanerJobLineText({ date: r.date, property: r.property, jobName: r.jobName, baseAmount: r.baseAmount, extras: r.extraDetails ?? [] }), quantity: 1, unitAmount: Number(r.amount ?? 0) })),
+      // A job that was unfinished at the time carries a marker, so a later
+      // invoice can read what this one paid for it (even after an amendment).
+      ...data.rows.map((r) => ({
+        kind: "CLEANING" as const,
+        category: "LABOUR" as const,
+        description: cleanerJobLineText({ date: r.date, property: r.property, jobName: jobNameWithNote(r), baseAmount: r.baseAmount, extras: r.extraDetails ?? [] }),
+        quantity: 1,
+        unitAmount: Number(r.amount ?? 0),
+        ...(data.partJobs?.[r.jobId] ? partLineMarker(r) : {}),
+      })),
       ...data.extraLineRows.map((r) => ({ kind: "CLEANING" as const, category: r.taxable === false ? ("REIMBURSEMENT" as const) : ("LABOUR" as const), description: `Extra · ${r.date} · ${r.description}${r.relatedJob ? ` · ${r.relatedJob}` : ""}`, quantity: 1, unitAmount: Number(r.amount ?? 0) })),
       ...data.qaInspectionRows.map((r) => ({ kind: "INSPECTION" as const, category: "INSPECTION" as const, description: `QA inspection · ${r.date} · ${r.property}`, quantity: 1, unitAmount: Number(r.amount ?? 0) })),
       ...data.transportAllowanceRows.map((r) => ({ kind: "INSPECTION" as const, category: "INSPECTION" as const, description: r.description, quantity: 1, unitAmount: r.amount })),
@@ -137,6 +161,10 @@ export async function POST(req: NextRequest) {
       // Jobs invoiced here — used to exclude them from future invoices so a
       // job can't be submitted twice and won't reappear once invoiced.
       jobIds: data.rows.map((r) => r.jobId),
+      // Jobs on this invoice that were started but not finished, with the
+      // base pay billed for each. They stay owed for the rest: the next
+      // invoice after the job is finished carries the balance.
+      partJobs: data.partJobs ?? {},
       // QA inspections billed here. Audit trail only — the double-pay guard is
       // the QaAssignment.includedInCleanerInvoiceId stamp written below, not this.
       qaAssignmentIds: data.includedQaAssignmentIds,
