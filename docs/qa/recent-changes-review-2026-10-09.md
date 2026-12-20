@@ -3325,6 +3325,21 @@ Migration `20261203120000_video_compression` (additive). SYSTEM.md › A6 "Video
 - **Not checked:** production properties with real own copies (none in the local database); tours (no tour covers the property Forms tab).
 - **Rules:** `lib/scheduling-rules/**` and `lib/time/clock-rules.ts` unchanged.
 
+## 2026-12-20 — Checklist learning suggestions (step 5B)
+
+- **What changed:** Property › Forms › Checklist lists suggestions for the selected job type (Often N/A: 3 of the last 5 cleans; QA keeps failing: 3 issues in one category in 90 days; From a cleaner). "Use" adds it to the editor draft and the checklist save marks it accepted in the same transaction; "Dismiss" is conditional and audited. A dismissed proposal returns only on evidence newer than the decision. Cleaner job › Quick actions › "Suggest a checklist change" (add a task, or an item not needed here; assigned cleaner only; refused while testing as the cleaner; idempotent request key) sends an office inbox notice (`property.checklist_suggestion`, inbox only). New table `ChecklistSuggestion`, migration `20261220120000_checklist_suggestions` (with a check constraint on action). Proposals only, rule-based, no AI.
+- **Migration:** deployed on a fresh database, the test database and the UI database; a second deploy found nothing pending; `migrate diff` against `schema.prisma` empty on all three.
+- **Tests:** `tests/lib/checklist-suggestions.test.ts` (8), `tests/db/checklist-suggestions.test.ts` (6: N/A once, QA in the 90-day window, dismiss then re-proposal only on new evidence, accept only through the save and only this property's pending rows, own copy gets none, cleaner created/replay/KEY_REUSED/NOT_ON_CHECKLIST/ALREADY_OPEN with inbox-only intents to active office staff), `tests/api/checklist-suggestion-routes.test.ts` (10), `tests/components/checklist-suggestions.test.tsx` (7), plus a card test (Use then Save sends `acceptedSuggestionIds`). Full unit suite: one failure, `tests/lib/test-as-rules.test.ts`, because the new cleaner route was not yet classified; added to the cleaner's-own-statement row, 78 pass. TypeScript clean; production build passed.
+- **Browser (Chromium, production build, local database, fixture suggestions at the demo property, removed afterwards):** admin card at 390 and 1280, light and dark: one h1, one main, no overflow. Use by keyboard (Enter) then Save: the task was saved and the row was ACCEPTED with role ADMIN; Dismiss: DISMISSED with an audit row. Cleaner Quick actions at 390 and 1280, light and dark: draft kept across close and reopen; Send reached the office inbox ("Jane Cleaner suggests add “Wipe the outdoor shower” at The Bondi Studio …") and the sheet showed "Waiting for the office".
+- **Not checked:** suggestions from real production answers and QA issues (the local database has too few); tours (neither the property Forms tab nor the Quick actions sheet has a tour).
+- **Rules:** `lib/scheduling-rules/**` and `lib/time/clock-rules.ts` unchanged.
+
+## 2026-12-20 — robots.txt and sitemap.xml were redirected to sign-in
+
+- **Found** while building the beta site: the middleware matcher covered `/robots.txt` and `/sitemap.xml`, which are not on its public list, so both answered 307 to sign-in on every site, including the live one.
+- **Fix:** the matcher excludes exactly `robots.txt` and `sitemap.xml` (anchored, so `/robots.txt.bak` still goes through the middleware).
+- **Checked:** `tests/lib/middleware-matcher-public-files.test.ts` (2) and the existing middleware tests (29); production build, then `curl`: `/robots.txt` 200 with its rules, `/sitemap.xml` 200, `/v2/admin` still 307 to sign-in, `/api/admin/jobs` still handled by its route.
+
 ## 2026-12-20 — Pack units for capsules, tea bags and bin bags
 
 - **Change:** five default stock items move from singles to unopened packs (owner decision 2026-12-20): `DEF-COFFEECAPS` capsule to box (24), `DEF-TEABAG` bag to box (100), `DEF-BINBAG-S` and `DEF-BINBAG-M` bag to roll (30), `DEF-BINBAG-L` bag to roll (20). Defaults and onboarding starting lists changed; existing data is converted by data migration `20261220120000_stock_pack_units` (one statement, converts only items still on the old unit, repeatable).

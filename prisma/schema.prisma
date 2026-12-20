@@ -1298,6 +1298,7 @@ model Property {
   heldStockDeliveries HeldStockDelivery[]
   checklistProfile    PropertyChecklistProfile?
   checklistExtras     PropertyChecklistExtras?
+  checklistSuggestions ChecklistSuggestion[]
   rotationStates      PropertyRotationState[]
   qaIssues            QaIssue[]
   cleanerStats        CleanerPropertyStat[]
@@ -6864,6 +6865,62 @@ enum PropertyAmenitySuggestionStatus {
 /// A cleaner's suggestion that a property's What's here answer is wrong
 /// ("there is a BBQ here"), sent from a job. Changes nothing until the office
 /// accepts it (2026-12-16).
+/// Where a checklist suggestion came from (step 5, 2026-12-20). No AI.
+enum ChecklistSuggestionKind {
+  /// The same item answered N/A in most recent cleans of the job type here.
+  REPEATED_NA
+  /// QA failed the same issue category here repeatedly.
+  QA_FAILURES
+  /// A cleaner on a job suggested it.
+  CLEANER
+}
+
+enum ChecklistSuggestionStatus {
+  PENDING
+  ACCEPTED
+  DISMISSED
+}
+
+/// A proposal to change a property's live checklist (its PropertyChecklistExtras).
+/// It changes nothing until an administrator or operations manager uses it in
+/// the checklist editor and saves; a dismissed one is kept so the same evidence
+/// is never proposed again.
+model ChecklistSuggestion {
+  id            String                    @id @default(cuid())
+  propertyId    String
+  jobType       JobType
+  kind          ChecklistSuggestionKind
+  /// HIDE (mark an item "Not done here") or ADD_TASK (a property task).
+  action        String
+  /// Identifies the facts behind it, unique per property: the same facts are never proposed twice.
+  evidenceKey   String
+  /// HIDE: the live checklist field id.
+  fieldId       String?
+  label         String
+  instructions  String?                   @db.Text
+  requiresPhoto Boolean                   @default(false)
+  /// Plain-words reason shown to the office.
+  why           String                    @db.Text
+  /// Counts and job references behind it.
+  evidence      Json?
+  /// CLEANER: the job it was sent from and the cleaner (actual actor) with their idempotency key.
+  jobId         String?
+  requestedById String?
+  requestKey    String?
+  status        ChecklistSuggestionStatus @default(PENDING)
+  decidedById   String?
+  decidedByRole String?
+  decidedAt     DateTime?
+  createdAt     DateTime                  @default(now())
+  updatedAt     DateTime                  @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, evidenceKey])
+  @@unique([requestedById, requestKey])
+  @@index([propertyId, status, jobType])
+}
+
 model PropertyAmenitySuggestion {
   id             String                          @id @default(cuid())
   propertyId     String

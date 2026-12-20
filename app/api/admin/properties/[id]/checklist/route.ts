@@ -36,6 +36,7 @@ const saveSchema = z.object({
   revision: z.number().int().min(0).nullable(),
   tasks: z.array(taskSchema).max(MAX_PROPERTY_TASKS),
   hiddenFieldIds: z.record(z.array(z.string().max(200)).max(500)),
+  acceptedSuggestionIds: z.array(z.string().min(1).max(64)).max(50).optional(),
 });
 
 /** PUT — save the property's own tasks and hidden items. 409 when someone saved first. */
@@ -44,7 +45,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const session = await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
     const parsed = saveSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Check the tasks and try again." }, { status: 400 });
-    const extras = await savePropertyChecklistExtras(params.id, parsed.data, session.user.id);
+    const extras = await savePropertyChecklistExtras(params.id, parsed.data, session.user.id, { actorRole: session.user.role });
     return NextResponse.json({ extras });
   } catch (err) {
     if (err instanceof ChecklistExtrasConflict) return NextResponse.json({ error: err.message, code: "STALE" }, { status: 409 });
