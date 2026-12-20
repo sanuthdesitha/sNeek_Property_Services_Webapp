@@ -56,6 +56,8 @@ export type LinenCatalog = {
   pieces: PieceTypeRow[];
   kits: KitRow[];
   clientOverrides: ClientMethodRow[];
+  /** Every client, for choosing one to set differently. */
+  clients: { id: string; name: string }[];
 };
 
 export async function loadPieceTypes(client: Tx | typeof db = db): Promise<PieceTypeRow[]> {
@@ -99,10 +101,12 @@ export async function loadLinenCatalog(): Promise<LinenCatalog> {
       orderBy: { name: "asc" },
     }),
   ]);
+  const everyClient = await db.client.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" }, take: 1000 });
   return {
     settings,
     pieces,
     kits,
+    clients: everyClient,
     clientOverrides: clients.map((client) => ({
       id: client.id,
       name: client.name,

@@ -410,6 +410,7 @@ export type PieceExceptionRow = {
   photoUrl: string;
   differences: { name: string; expected: number; actual: number }[];
   stage: string | null;
+  version: number;
 };
 
 export type LinenOverview = {
@@ -515,6 +516,7 @@ export async function loadLinenOverview(days: number, todayUtcDate: Date, now = 
         photoUrl: row.photoUrl,
         differences: differencesFrom(baseline),
         stage: typeof baseline?.stage === "string" ? baseline.stage : null,
+        version: row.version,
       };
     }),
     reports,
