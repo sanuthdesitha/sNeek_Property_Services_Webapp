@@ -1,5 +1,5 @@
 /**
- * Where the old Money entries land on Invoices and pay. Unrelated query
+ * Where the old Money entries land on Invoices and payments. Unrelated query
  * parameters are carried across; the old page's own `tab` is replaced by the
  * merged page's tab, since it named a tab of a page that no longer exists.
  */

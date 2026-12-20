@@ -35,7 +35,7 @@ describe("Ask an administrator", () => {
     const response = await post({ area: "finance", from: "/v2/admin/finance/invoices" });
     expect(response.status).toBe(200);
     expect((await response.json()).outcome.state).toBe("sent");
-    expect(m.request).toHaveBeenCalledWith(expect.objectContaining({ area: "finance", fromPage: "Invoices and pay", fromPath: "/v2/admin/finance/invoices" }));
+    expect(m.request).toHaveBeenCalledWith(expect.objectContaining({ area: "finance", fromPage: "Invoices and payments", fromPath: "/v2/admin/finance/invoices" }));
     await post({ area: "finance", from: "/v2/admin/jobs" });
     expect(m.request).toHaveBeenLastCalledWith(expect.objectContaining({ fromPage: null, fromPath: null }));
     await post({ area: "finance", from: "https://evil.example/v2/admin/finance" });

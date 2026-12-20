@@ -68,7 +68,7 @@ describe.skipIf(!url)("Test as and access request notices with real storage", ()
   });
 
   const ask = (area: "finance" | "payroll") =>
-    requestAreaAccess({ requester: { id: ids.manager, name: "Chloe Martin", email: null }, area, fromPage: "Invoices and pay", fromPath: "/v2/admin/finance/invoices" });
+    requestAreaAccess({ requester: { id: ids.manager, name: "Chloe Martin", email: null }, area, fromPage: "Invoices and payments", fromPath: "/v2/admin/finance/invoices" });
 
   it("sends one inbox-only message to each administrator, never the requester, and grants nothing", async () => {
     const policyBefore = await m.client.appSetting.findUnique({ where: { key: "ops_feature_permissions_v1" } });
@@ -78,7 +78,7 @@ describe.skipIf(!url)("Test as and access request notices with real storage", ()
     expect(intents.map((row) => row.recipientId).sort()).toEqual([ids.adminA, ids.adminB].sort());
     expect(new Set(intents.map((row) => row.transport))).toEqual(new Set(["INBOX"]));
     const body = (intents[0].envelope as { body: string }).body;
-    expect(body).toBe("Chloe Martin asked for Finance and invoicing, from Invoices and pay. Nothing changes until an administrator updates their access in Settings › Access and permissions.");
+    expect(body).toBe("Chloe Martin asked for Finance and invoicing, from Invoices and payments. Nothing changes until an administrator updates their access in Settings › Access and permissions.");
     expect((intents[0].envelope as { mobilePushCategory?: string }).mobilePushCategory).toBeUndefined();
     const policyAfter = await m.client.appSetting.findUnique({ where: { key: "ops_feature_permissions_v1" } });
     expect(policyAfter?.value ?? null).toEqual(policyBefore?.value ?? null);

@@ -610,7 +610,7 @@ export function opsRequestFeature(input: string): OpsRequestFeature {
       "overview";
     return SETTINGS_TABS[section] ?? "unmapped";
   }
-  // The merged "Invoices and pay" page: its payee tabs belong to payroll, as
+  // The merged "Invoices and payments" page: its payee tabs belong to payroll, as
   // their APIs do. Only the page reads the tab; an API path cannot be steered
   // by a query string.
   // The cleaner invoice review page belongs to payroll, like its tab and API.

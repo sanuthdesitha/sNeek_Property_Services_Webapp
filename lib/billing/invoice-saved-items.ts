@@ -2,7 +2,7 @@
  * "Saved invoice items" (Wave D): a short list of charges the office adds to
  * invoices often (name, default rate, GST flag), offered in the editor's
  * add-line box. Stored in settings JSON (AppSetting "invoice-saved-items"); no
- * schema change. Managed under Billing schedule on Invoices and pay.
+ * schema change. Managed under Billing schedule on Invoices and payments.
  *
  * No existing catalogue fits: the price book is per job type and bedroom
  * count, and property rates are per property and job type, neither a free

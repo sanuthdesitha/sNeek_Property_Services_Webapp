@@ -5,7 +5,7 @@ import { financeTabRedirect } from "@/lib/admin/finance-redirects";
 const nav = vi.hoisted(() => ({ redirect: vi.fn((url: string) => { throw new Error(`REDIRECT ${url}`); }) }));
 vi.mock("next/navigation", () => ({ redirect: nav.redirect }));
 
-describe("Invoices and pay redirects", () => {
+describe("Invoices and payments redirects", () => {
   it("sends the old payroll and cleaner-invoice entries to their tabs, keeping other params", async () => {
     const { default: payroll } = await import("@/app/v2/admin/payroll/page");
     const { default: cleanerInvoices } = await import("@/app/v2/admin/cleaner-invoices/page");

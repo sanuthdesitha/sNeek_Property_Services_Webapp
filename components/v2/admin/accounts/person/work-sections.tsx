@@ -122,7 +122,7 @@ export function PayAndTime({ profile }: { profile: PersonProfile }) {
           ))}
         </ul>
       )}
-      <Link href="/v2/admin/finance?tab=adjustments" className="text-[0.75rem] font-[550] text-[hsl(var(--e-primary))] hover:underline">Pay adjustments in Invoices and pay →</Link>
+      <Link href="/v2/admin/finance?tab=adjustments" className="text-[0.75rem] font-[550] text-[hsl(var(--e-primary))] hover:underline">Pay adjustments in Invoices and payments →</Link>
     </Block>
   );
 }
