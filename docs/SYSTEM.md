@@ -1638,6 +1638,19 @@ The rail is no longer cleaner-only. `lib/invoicing/access.ts` is the shared gate
 
 `lib/cleaner/expected-invoice.ts` predicts what each payee (CLEANER **and** QA_INSPECTOR, contractor vs payrolled flagged via `employmentType`) will invoice for a period, *before* they submit — reusing `getCleanerInvoiceData` so the prediction and the payee's own number come from one source of truth. It surfaces overridden hours, approved vs pending extras, rate-missing lines, per-stream totals, a grand expected total, and — once a submission exists — the variance between submitted and expected, including expected jobs missing from the submission ("forgot to add"). Rendered as the prediction tab on `app/v2/admin/cleaner-invoices/page.tsx`.
 
+#### Started jobs on the invoice (2026-12-20)
+
+Owner request: a job that has at least been started goes on the cleaner's invoice; paused jobs are shown in a popup so the cleaner chooses; the cleaner is always told that finishing the job and submitting its form is compulsory; the invoice can be sent either way. Rules in `lib/cleaner/invoice-started-jobs.ts` (pure).
+
+- **Who gets it.** Only the payee's own invoice screen `/v2/cleaner/pay` (and the QA copy), which sends `includeStartedJobs: true` to the preview, download and send routes. Pay runs, the office forecast and the older `/cleaner/invoices` page keep to finished jobs: no screen that lacks the notice can bill a started job.
+- **Groups.** Finished = SUBMITTED, QA_REVIEW, COMPLETED, INVOICED. Started = IN_PROGRESS, WAITING_CONTINUATION_APPROVAL: always on the invoice. Paused = PAUSED: listed in `pausedJobs`, in no total, and on the invoice only when named in `includedPausedJobIds`.
+- **Pay for an unfinished job.** The time recorded so far (a running timer counts up to now), never more than the cleaner's share of the allocated hours, times the normal rate. Typed hours are ignored. No travel allowance. A job with a fixed payout or a rework amount waits until it is finished.
+- **The balance.** A finished job is paid on allocated hours, so paying recorded time early would otherwise underpay or double pay. The sent snapshot keeps the job in `lineData.jobIds` and also in `lineData.partJobs`; its bill line carries `partJobId` and `partExtras`. `priorJobPayments` reads earlier snapshots: a job in `jobIds` only is fully invoiced and never offered again; a job with a part record comes back, and its base pay is reduced by what earlier lines paid (`alreadyPaidBase`). The paid figure is read from the stored line, so an office amendment or removal of that line is what counts.
+- **Claim.** `claimCleanerInvoice` checks finished lines against finished statuses and unfinished lines against started and paused ones; a job that changed state since the preview is refused with "Refresh".
+- **Marked paid.** `cleanerPaidAt` is not set on a part-paid job, since the rest is still owed.
+- **Screen.** `components/v2/cleaner/invoice-started-jobs.tsx`: the notice "Finish every job and submit its form", job groups with server totals (`workSummary`), "Open job" and "Leave out" on unfinished lines, the Paused card and the popup. The popup opens once per period before the first PDF (preview, download or email); its total is asked of the preview route. The preview now ignores a late answer for an earlier request.
+- **Not changed.** The pay-run rail does not read cleaner invoices (as before), so a job on a cleaner invoice can still be picked up by a pay run; that applies to part-paid jobs too. Office screens do not yet mark unfinished lines apart from the line description (stage 2).
+
 ### D5. Payroll runs
 
 ### Primary rail
@@ -4544,6 +4557,10 @@ Extended profiles (`user_extended_profiles_v1`, `lib/accounts/user-details.ts`: 
 `updateJsonSetting` (`lib/settings-store/locked-json-setting.ts`) now does the read, the change and the write in one transaction that first takes `pg_advisory_xact_lock(hashtext('app-setting:<key>'))`, so saves to the same row queue up (wait up to 15 s for a connection, 20 s in the transaction). `upsertUserExtendedProfile` and `upsertAuthUserState` use it; their inputs, results, sanitising and the stored JSON are unchanged, and reads are not locked. Neither is called from inside another transaction, so the lock cannot wait on its own caller. The empty-store default is no longer one shared object that a first save could change in memory. No schema change.
 
 ## Change Log
+
+### 2026-12-20 — Started jobs on the cleaner invoice
+
+- The cleaner's invoice now includes jobs that are started but not finished, paid for the time recorded so far; paused jobs are added only when the cleaner ticks them in a popup; a notice says finishing every job and submitting its form is compulsory, and never blocks sending. The rest of a part-paid job is billed on a later invoice once the job is finished. See D4 "Started jobs on the invoice". No schema change.
 
 ### 2026-12-20 — Shared settings rows no longer lose a save
 

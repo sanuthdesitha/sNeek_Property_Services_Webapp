@@ -136,3 +136,19 @@ it("matches stable job IDs across all live submissions and never claims a live f
   expect(result.cleaners[0].submission?.missingJobs.map(row => row.jobId)).toEqual(["job-2"]);
   expect(result.cleaners[0].submission?.variance).toBeNull();
 });
+
+// 2026-12-20: a job billed while unfinished still has pay to come.
+it("keeps a part-paid job listed as not yet covered by the submitted invoice", async () => {
+  userFindMany.mockResolvedValue([{ id: "cleaner", name: "Test", email: "test@example.test", role: "CLEANER" }]);
+  getCleanerInvoiceData.mockResolvedValue(emptyInvoice({ estimatedPay: 150, rows: [
+    { jobId: "job-1", jobName: "Finished earlier", date: "2026-07-01", amount: 50 },
+    { jobId: "job-2", jobName: "Was unfinished", date: "2026-07-02", amount: 100 },
+  ] }));
+  submissionFindMany.mockResolvedValue([{ id: "sub-1", status: "SUBMITTED", totalAmount: 90, createdAt: new Date(), lineData: {
+    jobIds: ["job-1", "job-2"],
+    partJobs: { "job-2": { paidBase: 40, hours: 0.8, state: "STARTED" } },
+    lines: [{ description: "Finished earlier" }, { description: "Was unfinished", partJobId: "job-2", partExtras: 0, quantity: 1, unitAmount: 40 }],
+  } }]);
+  const result = await getExpectedInvoicesForPeriod({});
+  expect(result.cleaners[0].submission?.missingJobs.map(row => row.jobId)).toEqual(["job-2"]);
+});

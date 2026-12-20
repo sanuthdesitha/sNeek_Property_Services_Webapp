@@ -24,6 +24,17 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.20-started-jobs-invoice",
+    date: "2026-12-20",
+    author: "Started jobs on the cleaner invoice",
+    items: [
+      {
+        change: "Pay › Invoices lists started jobs for the time recorded so far, asks about paused jobs before a PDF, and says finishing every job is compulsory.",
+        noVisibleChange: "The change is on the Invoices tab of Pay. The Request extra pay tour covers the Requests tab, where no control changed.",
+      },
+    ],
+  },
+  {
     release: "2026.12.19-send-anyway",
     date: "2026-12-19",
     author: "Previews in the window and Send anyway",

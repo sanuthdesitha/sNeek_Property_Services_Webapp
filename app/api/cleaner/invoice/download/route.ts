@@ -28,6 +28,13 @@ const schema = z.object({
   // Approved pay adjustments the payee removed from this invoice. Never
   // stamped, so they stay owed and appear on the next one.
   excludedAdjustmentIds: z.array(z.string().min(1)).max(500).optional(),
+  // Sent by the screen that shows the "finish every job" notice. Without it
+  // the invoice keeps to finished jobs, so no started job is ever billed from
+  // a screen that does not say the job must still be finished.
+  includeStartedJobs: z.boolean().optional(),
+  // Paused jobs the payee chose to add in the paused-jobs popup. A paused job
+  // is never added without being named here.
+  includedPausedJobIds: z.array(z.string().min(1)).max(500).optional(),
   // When true the PDF is served with an inline disposition so it renders inside
   // the on-screen preview iframe instead of triggering a browser download.
   inline: z.boolean().optional(),
@@ -45,6 +52,8 @@ async function buildInvoicePdfResponse(
     excludedJobIds?: string[];
     excludedRunIds?: string[];
     excludedAdjustmentIds?: string[];
+    includeStartedJobs?: boolean;
+    includedPausedJobIds?: string[];
   },
   opts: { inline?: boolean } = {}
 ) {
@@ -112,7 +121,9 @@ export async function POST(req: NextRequest) {
         jobHourOverrides: body.jobHourOverrides,
         excludedJobIds: body.excludedJobIds,
         excludedRunIds: body.excludedRunIds,
-      excludedAdjustmentIds: body.excludedAdjustmentIds,
+        excludedAdjustmentIds: body.excludedAdjustmentIds,
+        includeStartedJobs: body.includeStartedJobs === true,
+        includedPausedJobIds: body.includedPausedJobIds,
       },
       { inline: body.inline }
     );
