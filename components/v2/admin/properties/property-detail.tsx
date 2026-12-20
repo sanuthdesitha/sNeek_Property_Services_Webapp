@@ -53,6 +53,7 @@ import { ServiceSettingsCard } from "./detail/service-settings-card";
 import { NotesCard, SetupGuideCard } from "./detail/guide-notes-cards";
 import { DocumentsCard } from "./detail/documents-card";
 import { AccessCard, LaundryCard } from "./detail/access-laundry-cards";
+import { PropertyLinenCard } from "./property-linen-card";
 import { IcalCard } from "./detail/ical-card";
 import { ClientCard, RatesCard, StockCard } from "./detail/summary-cards";
 
@@ -251,7 +252,10 @@ export function PropertyDetail({
 
           {tab === "stock" ? <StockTab property={property} onSaved={changed} /> : null}
           {tab === "laundry" ? (
-            <LaundryCard property={property} overview={overview.data} save={async (patch) => { const result = await save(patch); if (result.ok) overview.reload(); return result; }} />
+            <>
+              <LaundryCard property={property} overview={overview.data} save={async (patch) => { const result = await save(patch); if (result.ok) overview.reload(); return result; }} />
+              <PropertyLinenCard key={propertyId} propertyId={propertyId} timeZone={timeZone} />
+            </>
           ) : null}
 
           {tab === "memory" ? <PropertyCareWorkspace propertyId={propertyId} timeZone={timeZone} panel /> : null}
