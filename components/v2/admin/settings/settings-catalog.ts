@@ -243,6 +243,16 @@ export const SETTINGS_DESTINATIONS = [
     href: "/v2/admin/settings/scheduling-rules",
   },
   {
+    // Cupboard view (build brief feature 1, 2026-12-20), behind its pilot:
+    // saved cupboard shapes reused by many properties. Inventory & stock pack.
+    key: "cupboard-types",
+    label: "Cupboard types",
+    description: "Saved stock cupboards with their size and levels, reused by many properties: where each item sits and what the cleaners count.",
+    group: "operations",
+    adminOnly: false,
+    href: "/v2/admin/settings/cupboards",
+  },
+  {
     key: "lost-found",
     label: "Lost and found",
     description: "How long found items are held, and guest return requests: link, pickup days, fees, acknowledgement, client approval.",

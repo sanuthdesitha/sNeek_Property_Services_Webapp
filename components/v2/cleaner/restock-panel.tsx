@@ -8,7 +8,7 @@
  *   GET  /api/cleaner/inventory/restock?propertyId=…   → { items }
  *   POST /api/cleaner/inventory/restock  { propertyId, lines: [{ propertyStockId, addQty }] }
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Loader2, PackagePlus } from "lucide-react";
 import {
   EBadge,
@@ -19,6 +19,8 @@ import {
 } from "@/components/v2/ui/primitives";
 import { EField, EInput, ESelect } from "@/components/v2/cleaner/fields";
 import { toast } from "@/hooks/use-toast";
+import { CupboardDrawing, CupboardSummary, tileNeedText } from "@/components/v2/shared/cupboard-drawing";
+import type { CupboardTile, CupboardView } from "@/lib/inventory/cupboard";
 
 type Property = { id: string; name: string; suburb: string | null };
 type Item = {
@@ -35,6 +37,10 @@ export function RestockPanel() {
   const [properties, setProperties] = useState<Property[]>([]);
   const [propertyId, setPropertyId] = useState("");
   const [items, setItems] = useState<Item[]>([]);
+  // Cupboard view (brief feature 1): present only while its pilot applies and the property has a cupboard type.
+  const [cupboard, setCupboard] = useState<CupboardView | null>(null);
+  const [selected, setSelected] = useState<CupboardTile | null>(null);
+  const itemsRequest = useRef<AbortController | null>(null);
   const [adds, setAdds] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [loadingItems, setLoadingItems] = useState(false);
@@ -54,20 +60,48 @@ export function RestockPanel() {
   }, []);
 
   async function loadItems(id: string) {
+    // A later property choice wins: the earlier read is cancelled and ignored.
+    itemsRequest.current?.abort();
+    const controller = new AbortController();
+    itemsRequest.current = controller;
     setLoadingItems(true);
     setItems([]);
     setAdds({});
-    const res = await fetch(
-      `/api/cleaner/inventory/restock?propertyId=${encodeURIComponent(id)}`,
-      { cache: "no-store" }
-    );
-    const body = await res.json().catch(() => ({}));
-    setLoadingItems(false);
-    if (!res.ok) {
-      toast({ title: "Could not load inventory", description: body.error, variant: "destructive" });
-      return;
+    setCupboard(null);
+    setSelected(null);
+    try {
+      const res = await fetch(
+        `/api/cleaner/inventory/restock?propertyId=${encodeURIComponent(id)}`,
+        { cache: "no-store", signal: controller.signal }
+      );
+      const body = await res.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
+      setLoadingItems(false);
+      if (!res.ok) {
+        toast({ title: "Could not load inventory", description: body.error, variant: "destructive" });
+        return;
+      }
+      setItems(body.items ?? []);
+      setCupboard(body.cupboard ?? null);
+    } catch {
+      if (controller.signal.aborted) return;
+      setLoadingItems(false);
+      toast({ title: "Could not load inventory", description: "No connection.", variant: "destructive" });
     }
-    setItems(body.items ?? []);
+  }
+
+  useEffect(() => () => itemsRequest.current?.abort(), []);
+
+  /** Tapping an item in the cupboard opens its restock line. */
+  function selectTile(tile: CupboardTile) {
+    const same = selected?.propertyStockId === tile.propertyStockId;
+    setSelected(same ? null : tile);
+    if (same) return;
+    window.requestAnimationFrame(() => {
+      const input = document.getElementById(`restock-add-${tile.propertyStockId}`);
+      input?.scrollIntoView({ block: "center", behavior: "smooth" });
+      (input as HTMLInputElement | null)?.focus({ preventScroll: true });
+    });
   }
 
   function setAdd(id: string, value: string) {
@@ -152,6 +186,25 @@ export function RestockPanel() {
           </ECard>
         ) : (
           <>
+            {cupboard ? (
+              <ECard>
+                <ECardBody className="space-y-3 pt-5">
+                  <div>
+                    <EEyebrow>CUPBOARD</EEyebrow>
+                    <h2 className="mt-1 text-[1rem] font-[650] [overflow-wrap:anywhere]">{cupboard.type.name}</h2>
+                  </div>
+                  <CupboardSummary view={cupboard} />
+                  <CupboardDrawing view={cupboard} selectedId={selected?.propertyStockId ?? null} onSelect={selectTile} />
+                  {selected ? (
+                    <p role="status" className="text-[0.8125rem]">
+                      <span className="font-[600]">{selected.spot ? `${selected.spot} · ` : ""}{selected.name}:</span> {tileNeedText(selected)} Enter what you added below.
+                    </p>
+                  ) : (
+                    <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">Tap an item to restock it. Count the gaps in its spot.</p>
+                  )}
+                </ECardBody>
+              </ECard>
+            ) : null}
             <div className="space-y-2">
               {items.map((it) => {
                 const low = it.onHand <= it.reorderThreshold;
@@ -178,6 +231,7 @@ export function RestockPanel() {
                           + Added
                         </span>
                         <EInput
+                          id={`restock-add-${it.propertyStockId}`}
                           type="number"
                           min={0}
                           step="1"

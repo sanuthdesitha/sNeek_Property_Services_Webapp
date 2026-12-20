@@ -41,7 +41,16 @@ const INDEX: Record<StockStartingList, 0 | 1 | 2> = { ONE_BED: 0, TWO_BED: 1, TH
 
 export function stockStartingList(list: StockStartingList): OnboardingStockRow[] {
   const at = INDEX[list];
-  return ITEMS.map((entry) => ({ sku: entry.sku, name: entry.name, unit: entry.unit, parLevel: entry.par[at], reorderAt: entry.reorder[at] }));
+  return ITEMS.map((entry) => ({
+    sku: entry.sku,
+    name: entry.name,
+    unit: entry.unit,
+    parLevel: entry.par[at],
+    reorderAt: entry.reorder[at],
+    onHand: null,
+    cupboardLevelId: null,
+    cupboardOrder: null,
+  }));
 }
 
 /** The list that matches a bedroom count (unknown or 0 → the 1-bed list). */
