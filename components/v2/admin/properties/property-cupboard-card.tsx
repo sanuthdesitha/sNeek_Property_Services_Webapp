@@ -14,7 +14,9 @@ import Link from "next/link";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { EAlert, EButton, ECard, ECardBody } from "@/components/v2/ui/primitives";
 import { CupboardDrawing, CupboardSummary, tileNeedText } from "@/components/v2/shared/cupboard-drawing";
-import { formatCount, type CupboardStockRow, type CupboardTile, type CupboardTypeShape, type CupboardView } from "@/lib/inventory/cupboard";
+import { cn } from "@/lib/utils";
+import { toneBandClass } from "@/components/v2/ui/tone-band";
+import { formatCount, type CupboardStockRow, type CupboardTile, type CupboardTypeShape, type CupboardView, type StockStatus } from "@/lib/inventory/cupboard";
 
 type CupboardData = { propertyId: string; cupboardTypeId: string | null; rows: CupboardStockRow[]; view: CupboardView | null };
 type Payload = { pilotOn: false } | { pilotOn: true; cupboard: CupboardData; types: CupboardTypeShape[] };
@@ -26,6 +28,18 @@ type CountDraft = { onHand: string; parLevel: string; reorderThreshold: string }
 const INPUT =
   "h-10 w-full rounded-[var(--e-radius-sm)] border border-[hsl(var(--e-input))] bg-[hsl(var(--e-surface))] px-2.5 text-[16px] sm:text-[0.8125rem] " +
   "focus:outline-none focus:ring-2 focus:ring-[hsl(var(--e-ring))] disabled:opacity-60";
+
+const STATUS_LABEL: Record<StockStatus, string> = { ok: "In stock", low: "Low", out: "Out" };
+
+/** Title band of the selected item: the status tint, never a coloured side line. */
+const DETAIL_BAND: Record<StockStatus, string> = {
+  ok: "border-b border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface-raised))]",
+  low: toneBandClass("attention"),
+  out: toneBandClass("problem"),
+};
+
+/** Order as people count it: 1 is the left spot (A). */
+const ORDER_RULE = "Order is a whole number: 1 is the left spot (A).";
 
 function placementOf(row: CupboardStockRow): PlacementDraft {
   return { levelId: row.cupboardLevelId ?? "", order: row.cupboardOrder === null ? "" : String(row.cupboardOrder) };
@@ -77,7 +91,7 @@ function ItemDetail({
     const parLevel = countOrNull(counts.parLevel);
     const reorderThreshold = countOrNull(counts.reorderThreshold);
     if (onHand === null || parLevel === null || reorderThreshold === null) {
-      setError("Enter on hand, maximum and reorder level as numbers of 0 or more.");
+      setError("Enter on hand, should hold and reorder level as numbers of 0 or more.");
       return;
     }
     onBusy(true);
@@ -104,7 +118,7 @@ function ItemDetail({
   async function savePlace() {
     const order = place.levelId ? wholeOrNull(place.order) : null;
     if (place.levelId && place.order.trim() && order === null) {
-      setError("Order is a whole number: 0 is first on the level.");
+      setError(ORDER_RULE);
       return;
     }
     onBusy(true);
@@ -129,16 +143,18 @@ function ItemDetail({
   }
 
   return (
-    <section aria-label={`${tile.name} details`} className="space-y-3 rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] p-3">
-      <div>
-        <h3 className="text-[0.9375rem] font-[650] [overflow-wrap:anywhere]">{tile.spot ? `${tile.spot} · ` : ""}{tile.name}</h3>
-        <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">{tileNeedText(tile)}</p>
+    <section aria-label={`${tile.name} details`} className="self-start overflow-hidden rounded-[var(--e-radius)] border border-[hsl(var(--e-border))]">
+      <div className={cn("flex items-center justify-between gap-2 px-3 py-2 text-[0.8125rem]", DETAIL_BAND[tile.status])}>
+        <h3 className="min-w-0 font-[650] [overflow-wrap:anywhere]">{tile.spot ? `${tile.spot} · ` : ""}{tile.name}</h3>
+        <span className="shrink-0">{STATUS_LABEL[tile.status]}</span>
       </div>
+      <div className="space-y-3 p-3">
+      <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">{tileNeedText(tile)}</p>
       <fieldset disabled={busy} className="grid grid-cols-3 gap-2">
         <legend className="mb-1 text-[0.75rem] font-[550]">Counts ({tile.unit})</legend>
         {([
           ["onHand", "On hand"],
-          ["parLevel", "Maximum"],
+          ["parLevel", "Should hold"],
           ["reorderThreshold", "Reorder at"],
         ] as const).map(([field, label]) => (
           <div key={field} className="min-w-0 space-y-1">
@@ -159,23 +175,28 @@ function ItemDetail({
         </div>
         <div className="space-y-1">
           <label htmlFor={`${ids}-order`} className="text-[0.75rem]">Order</label>
-          <input id={`${ids}-order`} type="number" min={0} inputMode="numeric" className={INPUT} value={place.order} disabled={!place.levelId} onChange={(event) => setPlace({ ...place, order: event.target.value })} />
+          <input id={`${ids}-order`} type="number" min={1} inputMode="numeric" className={INPUT} value={place.order} disabled={!place.levelId} onChange={(event) => setPlace({ ...place, order: event.target.value })} />
         </div>
       </fieldset>
       <EButton size="sm" variant="outline" disabled={busy} onClick={() => void savePlace()}>Move item</EButton>
       {error ? <p role="alert" className="text-[0.8125rem] text-[hsl(var(--e-danger))]">{error}</p> : null}
+      <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">Order 1 is the left spot (A). A count changed here is saved to the stock record, the same one the shopping list reads.</p>
+      </div>
     </section>
   );
 }
 
 function ArrangeAll({
   cupboard,
+  spots,
   type,
   busy,
   onBusy,
   onSaved,
 }: {
   cupboard: CupboardData;
+  /** Spot label (1A, 1B, …) of each placed item, as saved. */
+  spots: Map<string, string>;
   type: CupboardTypeShape;
   busy: boolean;
   onBusy: (busy: boolean) => void;
@@ -183,6 +204,11 @@ function ArrangeAll({
 }) {
   const [drafts, setDrafts] = React.useState<Record<string, PlacementDraft>>(() => Object.fromEntries(cupboard.rows.map((row) => [row.propertyStockId, placementOf(row)])));
   const [error, setError] = React.useState<string | null>(null);
+  const unsaved = cupboard.rows.filter((row) => {
+    const draft = drafts[row.propertyStockId];
+    const saved = placementOf(row);
+    return draft !== undefined && (draft.levelId !== saved.levelId || (draft.levelId !== "" && draft.order !== saved.order));
+  }).length;
 
   async function save() {
     const placements = [];
@@ -190,7 +216,7 @@ function ArrangeAll({
       const draft = drafts[row.propertyStockId] ?? placementOf(row);
       const order = draft.levelId ? wholeOrNull(draft.order) : null;
       if (draft.levelId && draft.order.trim() && order === null) {
-        setError(`Order for ${row.name} is a whole number: 0 is first on the level.`);
+        setError(`${row.name}: ${ORDER_RULE}`);
         return;
       }
       placements.push({ propertyStockId: row.propertyStockId, cupboardLevelId: draft.levelId || null, cupboardOrder: order });
@@ -220,10 +246,11 @@ function ArrangeAll({
     <div className="space-y-3">
       <div role="region" aria-label="Where each item sits" tabIndex={0} className="overflow-x-auto rounded-[var(--e-radius)] border border-[hsl(var(--e-border))]">
         <fieldset disabled={busy} className="contents">
-          <table className="w-full min-w-[22rem] text-[0.8125rem]">
+          <table className="w-full min-w-[27rem] text-[0.8125rem]">
             <thead className="bg-[hsl(var(--e-surface-raised))] text-left text-[0.75rem] text-[hsl(var(--e-text-secondary))]">
               <tr>
                 <th scope="col" className="px-3 py-2 font-[550]">Item</th>
+                <th scope="col" className="px-3 py-2 font-[550]">Spot</th>
                 <th scope="col" className="px-3 py-2 font-[550]">Level</th>
                 <th scope="col" className="px-3 py-2 font-[550]">Order</th>
               </tr>
@@ -234,7 +261,8 @@ function ArrangeAll({
                 const set = (patch: Partial<PlacementDraft>) => setDrafts((current) => ({ ...current, [row.propertyStockId]: { ...draft, ...patch } }));
                 return (
                   <tr key={row.propertyStockId}>
-                    <td className="px-3 py-1.5">{row.name} <span className="text-[hsl(var(--e-muted-foreground))]">({row.unit})</span></td>
+                    <th scope="row" className="px-3 py-1.5 text-left font-[400]">{row.name} <span className="text-[hsl(var(--e-muted-foreground))]">({row.unit})</span></th>
+                    <td className="e-tnum px-3 py-1.5 text-[hsl(var(--e-muted-foreground))]">{spots.get(row.propertyStockId) || "Not placed"}</td>
                     <td className="px-3 py-1.5">
                       <select aria-label={`Level for ${row.name}`} className={INPUT} value={draft.levelId} onChange={(event) => set({ levelId: event.target.value })}>
                         <option value="">Not in the cupboard</option>
@@ -242,7 +270,7 @@ function ArrangeAll({
                       </select>
                     </td>
                     <td className="px-3 py-1.5">
-                      <input aria-label={`Order for ${row.name}`} type="number" min={0} inputMode="numeric" className={`${INPUT} w-20`} value={draft.order} disabled={!draft.levelId} onChange={(event) => set({ order: event.target.value })} />
+                      <input aria-label={`Order for ${row.name}`} type="number" min={1} inputMode="numeric" className={`${INPUT} w-20`} value={draft.order} disabled={!draft.levelId} onChange={(event) => set({ order: event.target.value })} />
                     </td>
                   </tr>
                 );
@@ -251,11 +279,14 @@ function ArrangeAll({
           </table>
         </fieldset>
       </div>
-      <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">Order 0 is first from the left. Items with the same order sort by name; a blank order goes last.</p>
+      <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">Set several at once, then save. Order 1 is the left spot (A). Items with the same order sort by name; a blank order goes last.</p>
       {error ? <p role="alert" className="text-[0.8125rem] text-[hsl(var(--e-danger))]">{error}</p> : null}
-      <EButton size="sm" variant="gold" disabled={busy} onClick={() => void save()}>
-        {busy ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : null} Save arrangement
-      </EButton>
+      <div className="flex flex-wrap items-center gap-3">
+        <EButton size="sm" variant="gold" disabled={busy} onClick={() => void save()}>
+          {busy ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : null} Save places
+        </EButton>
+        {unsaved > 0 ? <span role="status" className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">{unsaved} {unsaved === 1 ? "change" : "changes"} not saved yet</span> : null}
+      </div>
     </div>
   );
 }
@@ -320,6 +351,7 @@ export function PropertyCupboardCard({ propertyId, onCountsSaved }: { propertyId
   const type = cupboard.view?.type ?? null;
   const tiles = cupboard.view ? [...cupboard.view.levels.flatMap((level) => level.tiles), ...cupboard.view.unplaced] : [];
   const selected = tiles.find((tile) => tile.propertyStockId === selectedId) ?? null;
+  const spots = new Map(tiles.map((tile) => [tile.propertyStockId, tile.spot]));
   const placedCount = cupboard.rows.filter((row) => row.cupboardLevelId).length;
 
   async function saveType() {
@@ -357,7 +389,7 @@ export function PropertyCupboardCard({ propertyId, onCountsSaved }: { propertyId
             <label htmlFor={`cupboard-type-${propertyId}`} className="text-[0.75rem] font-[550]">Cupboard type</label>
             <select id={`cupboard-type-${propertyId}`} className={INPUT} value={typeChoice} disabled={busy} onChange={(event) => setTypeChoice(event.target.value)}>
               <option value="">No cupboard set up</option>
-              {types.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}{choice.isActive ? "" : " (archived)"}</option>)}
+              {types.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}{choice.isActive ? "" : " (not offered)"}</option>)}
             </select>
           </div>
           {typeChoice !== (cupboard.cupboardTypeId ?? "") ? (
@@ -403,11 +435,11 @@ export function PropertyCupboardCard({ propertyId, onCountsSaved }: { propertyId
             {cupboard.rows.length > 0 ? (
               <div className="space-y-3">
                 <EButton size="sm" variant="outline" aria-expanded={arrangeOpen} onClick={() => setArrangeOpen((open) => !open)}>
-                  <ChevronDown aria-hidden className={`h-4 w-4 transition-transform ${arrangeOpen ? "rotate-180" : ""}`} /> Arrange all items
+                  <ChevronDown aria-hidden className={`h-4 w-4 transition-transform ${arrangeOpen ? "rotate-180" : ""}`} /> Where each item sits
                 </EButton>
                 {/* Kept mounted while collapsed so a typed arrangement survives closing it. */}
                 <div hidden={!arrangeOpen}>
-                  <ArrangeAll key={version} cupboard={cupboard} type={type} busy={busy} onBusy={setBusy} onSaved={apply} />
+                  <ArrangeAll key={version} cupboard={cupboard} spots={spots} type={type} busy={busy} onBusy={setBusy} onSaved={apply} />
                 </div>
               </div>
             ) : (
@@ -416,7 +448,7 @@ export function PropertyCupboardCard({ propertyId, onCountsSaved }: { propertyId
           </>
         ) : null}
         <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
-          Low and out follow the shopping list: an item is low when on hand is at or below its reorder level. Maximum is the property&apos;s par level{type ? "" : "."}
+          Low and out follow the shopping list: an item is low when on hand is at or below its reorder level. &ldquo;Should hold&rdquo; is the property&apos;s par level{type ? "" : "."}
           {type ? ` · ${formatCount(type.widthCm)} × ${formatCount(type.depthCm)} × ${formatCount(type.heightCm)} cm.` : ""}
         </p>
       </ECardBody>

@@ -81,13 +81,38 @@ function readDraft(draft: TypeDraft): { body: Record<string, unknown> } | { prob
   return { body: { name, widthCm: width, depthCm: depth, heightCm: height, levels } };
 }
 
+/** The levels' heights against the cupboard's height, in words, once every height is a number. */
+function levelsSumText(draft: TypeDraft): { text: string; over: boolean } | null {
+  const height = numberOrNull(draft.heightCm);
+  const heights = draft.levels.map((level) => numberOrNull(level.heightCm));
+  if (!height || heights.some((value) => value === null)) return null;
+  const total = Math.round(heights.reduce<number>((sum, value) => sum + (value ?? 0), 0) * 10) / 10;
+  if (total > height + 0.5) return { text: `Levels add up to ${formatCount(total)} cm, more than the cupboard's ${formatCount(height)} cm.`, over: true };
+  if (Math.abs(total - height) <= 0.5) return { text: `Levels add up to ${formatCount(total)} cm, the cupboard's height.`, over: false };
+  return { text: `Levels add up to ${formatCount(total)} cm of the cupboard's ${formatCount(height)} cm.`, over: false };
+}
+
+/** Small front-on picture of a type: one band per level, to scale. */
+function TypeGlyph({ type }: { type: CupboardTypeShape }) {
+  return (
+    <div aria-hidden className="flex h-16 w-10 shrink-0 flex-col overflow-hidden rounded-[3px] border-2 border-[hsl(var(--e-foreground))] bg-[hsl(var(--e-surface-sunken))]">
+      {type.levels.map((level, index) => (
+        <span key={level.id} className={index > 0 ? "border-t-2 border-[hsl(var(--e-foreground))]" : undefined} style={{ flexGrow: Math.max(level.heightCm, 1), flexBasis: 0 }} />
+      ))}
+    </div>
+  );
+}
+
 function TypeForm({
   initial,
+  propertyCount,
   canEdit,
   onSaved,
   onCancel,
 }: {
   initial: TypeDraft;
+  /** Properties using the type being edited (0 for a new one). */
+  propertyCount: number;
   canEdit: boolean;
   onSaved: () => void;
   onCancel: () => void;
@@ -96,6 +121,7 @@ function TypeForm({
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const ids = React.useId();
+  const sum = levelsSumText(draft);
   const removedPlaced = initial.levels.filter((level) => level.id && !draft.levels.some((kept) => kept.id === level.id));
 
   function setLevelCount(text: string) {
@@ -173,6 +199,7 @@ function TypeForm({
             </div>
             <EButton type="button" size="sm" variant="outline" onClick={splitEqually}>Split height equally</EButton>
           </div>
+          <p className="text-[0.75rem] font-[550]">Levels, from the top</p>
           <ol className="space-y-2" aria-label="Levels from the top">
             {draft.levels.map((level, index) => (
               <li key={level.key} className="flex items-end gap-2">
@@ -208,11 +235,16 @@ function TypeForm({
               </li>
             ))}
           </ol>
+          {sum ? <p className={`e-tnum text-[0.75rem] ${sum.over ? "text-[hsl(var(--e-danger))]" : "text-[hsl(var(--e-muted-foreground))]"}`}>{sum.text}</p> : null}
         </fieldset>
         {removedPlaced.length > 0 ? (
           <EAlert tone="warning">Items on a removed level become “not placed” at every property using this type, until someone places them again.</EAlert>
         ) : null}
-        {initial.id ? <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">Changing a cupboard type changes it for every property that uses it.</p> : null}
+        {initial.id && propertyCount > 0 ? (
+          <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
+            Changing a cupboard type changes it for the {propertyCount === 1 ? "1 property that uses" : `${propertyCount} properties that use`} it. Items on a removed level become “not placed” until someone places them again.
+          </p>
+        ) : null}
         {error ? <p role="alert" className="text-[0.8125rem] text-[hsl(var(--e-danger))]">{error}</p> : null}
         <div className="flex flex-wrap gap-2">
           {canEdit ? (
@@ -225,6 +257,15 @@ function TypeForm({
       </ECardBody>
     </ECard>
   );
+}
+
+/** "4 levels of 44 cm" when they are equal, else each height. */
+function levelsInWords(type: CupboardTypeShape): string {
+  const count = type.levels.length;
+  const heights = type.levels.map((level) => formatCount(level.heightCm));
+  const noun = count === 1 ? "level" : "levels";
+  if (new Set(heights).size === 1) return `${count} ${noun} of ${heights[0]} cm`;
+  return `${count} ${noun} (${heights.join(", ")} cm)`;
 }
 
 function TypeCard({ type, canEdit, onEdit, onChanged }: { type: TypeSummary; canEdit: boolean; onEdit: () => void; onChanged: () => void }) {
@@ -252,26 +293,28 @@ function TypeCard({ type, canEdit, onEdit, onChanged }: { type: TypeSummary; can
   return (
     <li>
       <ECard>
-        <ECardBody className="space-y-2 pt-5">
+        <ECardBody className="flex gap-3 pt-5">
+          <TypeGlyph type={type} />
+          <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h2 className="min-w-0 text-[1rem] font-[650] [overflow-wrap:anywhere]">{type.name}</h2>
-            <EPill tone={type.isActive ? "ok" : "neutral"}>{type.isActive ? "In use" : "Archived"}</EPill>
+            {type.isActive ? null : <EPill tone="neutral">Not offered</EPill>}
           </div>
           <p className="e-tnum text-[0.8125rem]">
-            {formatCount(type.widthCm)} × {formatCount(type.depthCm)} × {formatCount(type.heightCm)} cm · {type.levels.length} {type.levels.length === 1 ? "level" : "levels"} (
-            {type.levels.map((level) => `${formatCount(level.heightCm)} cm`).join(", ")})
+            {formatCount(type.widthCm)} × {formatCount(type.depthCm)} × {formatCount(type.heightCm)} cm · {levelsInWords(type)}
           </p>
           <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
-            {type.propertyCount === 0 ? "No property uses it yet." : `Used by ${type.propertyCount} ${type.propertyCount === 1 ? "property" : "properties"}.`}
+            {type.propertyCount === 0 ? "Not used yet" : `Used at ${type.propertyCount} ${type.propertyCount === 1 ? "property" : "properties"}`}
           </p>
           {error ? <p role="alert" className="text-[0.8125rem] text-[hsl(var(--e-danger))]">{error}</p> : null}
           <div className="flex flex-wrap gap-2">
             <EButton size="sm" variant="outline" onClick={onEdit}>{canEdit ? "Edit" : "View"}</EButton>
             {canEdit ? (
               <EButton size="sm" variant="ghost" disabled={busy} onClick={() => void setActive(!type.isActive)}>
-                {type.isActive ? "Archive" : "Bring back"}
+                {type.isActive ? "Stop offering" : "Offer again"}
               </EButton>
             ) : null}
+          </div>
           </div>
         </ECardBody>
       </ECard>
@@ -332,31 +375,40 @@ export function CupboardTypesSettings() {
           <Link className="underline" href="/v2/admin/settings/pilots">Pilot features</Link>
         </EAlert>
       ) : null}
-      {editing ? (
-        <TypeForm
-          key={editing.id ?? "new"}
-          initial={editing}
-          canEdit={pilotOn}
-          onCancel={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
-            void load();
-          }}
-        />
-      ) : pilotOn ? (
-        <EButton size="sm" variant="gold" onClick={() => setEditing(newDraft())}>
-          <Plus aria-hidden className="h-4 w-4" /> Add a cupboard type
-        </EButton>
-      ) : null}
-      {types.length === 0 ? (
-        <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">No cupboard types yet.</p>
-      ) : (
-        <ul className="grid gap-3 lg:grid-cols-2" aria-label="Cupboard types">
-          {types.map((type) => (
-            <TypeCard key={type.id} type={type} canEdit={pilotOn} onEdit={() => setEditing(draftOf(type))} onChanged={() => void load()} />
-          ))}
-        </ul>
-      )}
+      {/* Design approved 2026-12-20: the list on the left, the form beside it on a wide screen. */}
+      <div className={editing ? "grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]" : "space-y-4"}>
+        <div className="space-y-3">
+          {pilotOn && !editing ? (
+            <EButton size="sm" variant="gold" onClick={() => setEditing(newDraft())}>
+              <Plus aria-hidden className="h-4 w-4" /> Add a cupboard type
+            </EButton>
+          ) : null}
+          {types.length === 0 ? (
+            <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">No cupboard types yet.</p>
+          ) : (
+            <ul className={editing ? "grid gap-3" : "grid gap-3 lg:grid-cols-2"} aria-label="Cupboard types">
+              {types.map((type) => (
+                <TypeCard key={type.id} type={type} canEdit={pilotOn} onEdit={() => setEditing(draftOf(type))} onChanged={() => void load()} />
+              ))}
+            </ul>
+          )}
+        </div>
+        {editing ? (
+          <div className="order-first lg:order-none">
+            <TypeForm
+              key={editing.id ?? "new"}
+              initial={editing}
+              propertyCount={types.find((type) => type.id === editing.id)?.propertyCount ?? 0}
+              canEdit={pilotOn}
+              onCancel={() => setEditing(null)}
+              onSaved={() => {
+                setEditing(null);
+                void load();
+              }}
+            />
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

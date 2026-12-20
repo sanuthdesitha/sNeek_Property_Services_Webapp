@@ -46,7 +46,7 @@ function Tile({ tile, selected, onSelect }: { tile: CupboardTile; selected: bool
       aria-pressed={selected}
       onClick={() => onSelect(tile)}
       className={cn(
-        "min-w-0 flex-[1_1_8.5rem] rounded-[var(--e-radius-sm)] px-2 py-1.5 text-left sm:max-w-[11rem]",
+        "min-w-0 flex-[1_1_7rem] rounded-[var(--e-radius-sm)] px-2 py-1.5 text-left sm:max-w-[11rem]",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--e-ring))]",
         TILE_TONE[tile.status],
         selected && "ring-2 ring-[hsl(var(--e-ring))]",
