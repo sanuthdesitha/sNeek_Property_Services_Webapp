@@ -4537,7 +4537,17 @@ The app refuses to be framed (`X-Frame-Options: DENY`, CSP `frame-ancestors 'non
 
 **Flags for records that already disagree.** The person sees a notice on their profile asking them to type the numbers again. The office sees "Bank details to confirm" on the person's Payroll & identity section, where Edit then requires the typed-twice entry, and Invoices and payments › Pay runs lists every active cleaner, laundry, QA and maintenance account whose records differ (`listBankRecordMismatches`, names only). Nothing is resolved automatically: which number is right is not something the system can know.
 
+## Shared settings rows: saves are locked (2026-12-20)
+
+Extended profiles (`user_extended_profiles_v1`, `lib/accounts/user-details.ts`: business name, ABN, address, contact number, job title, bank details) and sign-in state (`auth_user_state_v1`, `lib/auth/account-state.ts`: needs onboarding, needs a password reset, tutorial seen, welcome email sent) each keep everyone's entries in one `AppSetting` row. A save read the whole row, changed one entry and wrote the whole row back with no lock, so two saves at the same moment both started from the same copy and the later write dropped the earlier change, with no error.
+
+`updateJsonSetting` (`lib/settings-store/locked-json-setting.ts`) now does the read, the change and the write in one transaction that first takes `pg_advisory_xact_lock(hashtext('app-setting:<key>'))`, so saves to the same row queue up (wait up to 15 s for a connection, 20 s in the transaction). `upsertUserExtendedProfile` and `upsertAuthUserState` use it; their inputs, results, sanitising and the stored JSON are unchanged, and reads are not locked. Neither is called from inside another transaction, so the lock cannot wait on its own caller. The empty-store default is no longer one shared object that a first save could change in memory. No schema change.
+
 ## Change Log
+
+### 2026-12-20 — Shared settings rows no longer lose a save
+
+- Two saves at the same moment to extended profiles (including bank details) or to sign-in state could drop one of them. Both stores now read, change and write under one database lock. No schema change.
 
 ### 2026-12-20 — Bank details typed twice and saved to both records
 

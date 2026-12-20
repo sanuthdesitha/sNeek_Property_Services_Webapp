@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { updateJsonSetting } from "@/lib/settings-store/locked-json-setting";
 
 const USER_DETAILS_KEY = "user_extended_profiles_v1";
 
@@ -89,7 +90,7 @@ function sanitizeProfile(value: unknown): UserExtendedProfile | null {
 }
 
 function sanitizeStore(value: unknown): StoreData {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return DEFAULT_STORE;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { ...DEFAULT_STORE, profiles: [] };
   const row = value as Record<string, unknown>;
   const profiles = Array.isArray(row.profiles)
     ? row.profiles.map(sanitizeProfile).filter((item): item is UserExtendedProfile => Boolean(item))
@@ -100,14 +101,6 @@ function sanitizeStore(value: unknown): StoreData {
 async function readStore() {
   const row = await db.appSetting.findUnique({ where: { key: USER_DETAILS_KEY } });
   return sanitizeStore(row?.value);
-}
-
-async function writeStore(data: StoreData) {
-  await db.appSetting.upsert({
-    where: { key: USER_DETAILS_KEY },
-    create: { key: USER_DETAILS_KEY, value: data as any },
-    update: { value: data as any },
-  });
 }
 
 export async function getUserExtendedProfile(userId: string) {
@@ -128,7 +121,19 @@ export async function upsertUserExtendedProfile(
   userId: string,
   patch: Partial<Omit<UserExtendedProfile, "userId" | "updatedAt">>
 ) {
-  const store = await readStore();
+  // Read, change and write as one locked step, so a save for one person can
+  // never drop a save made for another at the same moment.
+  return updateJsonSetting(USER_DETAILS_KEY, sanitizeStore, (store) => ({
+    store,
+    result: applyProfilePatch(store, userId, patch),
+  }));
+}
+
+function applyProfilePatch(
+  store: StoreData,
+  userId: string,
+  patch: Partial<Omit<UserExtendedProfile, "userId" | "updatedAt">>
+): UserExtendedProfile {
   const index = store.profiles.findIndex((item) => item.userId === userId);
   const current = index >= 0 ? store.profiles[index] : null;
   const next: UserExtendedProfile = {
@@ -172,6 +177,5 @@ export async function upsertUserExtendedProfile(
   if (store.profiles.length > 2000) {
     store.profiles = store.profiles.slice(-2000);
   }
-  await writeStore(store);
   return next;
 }
