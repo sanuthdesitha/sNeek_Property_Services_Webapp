@@ -3333,3 +3333,9 @@ Migration `20261203120000_video_compression` (additive). SYSTEM.md › A6 "Video
 - **Browser (Chromium, production build, local database, fixture suggestions at the demo property, removed afterwards):** admin card at 390 and 1280, light and dark: one h1, one main, no overflow. Use by keyboard (Enter) then Save: the task was saved and the row was ACCEPTED with role ADMIN; Dismiss: DISMISSED with an audit row. Cleaner Quick actions at 390 and 1280, light and dark: draft kept across close and reopen; Send reached the office inbox ("Jane Cleaner suggests add “Wipe the outdoor shower” at The Bondi Studio …") and the sheet showed "Waiting for the office".
 - **Not checked:** suggestions from real production answers and QA issues (the local database has too few); tours (neither the property Forms tab nor the Quick actions sheet has a tour).
 - **Rules:** `lib/scheduling-rules/**` and `lib/time/clock-rules.ts` unchanged.
+
+## 2026-12-20 — robots.txt and sitemap.xml were redirected to sign-in
+
+- **Found** while building the beta site: the middleware matcher covered `/robots.txt` and `/sitemap.xml`, which are not on its public list, so both answered 307 to sign-in on every site, including the live one.
+- **Fix:** the matcher excludes exactly `robots.txt` and `sitemap.xml` (anchored, so `/robots.txt.bak` still goes through the middleware).
+- **Checked:** `tests/lib/middleware-matcher-public-files.test.ts` (2) and the existing middleware tests (29); production build, then `curl`: `/robots.txt` 200 with its rules, `/sitemap.xml` 200, `/v2/admin` still 307 to sign-in, `/api/admin/jobs` still handled by its route.
