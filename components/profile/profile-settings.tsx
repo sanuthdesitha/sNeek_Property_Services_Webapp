@@ -12,6 +12,9 @@ import { cn } from "@/lib/utils";
 import { Moon, Sun, Palette, Fingerprint, Trash2, CheckCircle2 } from "lucide-react";
 import type { PortalTheme } from "@/lib/settings";
 import type { AddressResult } from "@/lib/google-maps/types";
+import { BankNumberFieldsLegacy } from "@/components/profile/bank-number-fields-legacy";
+import type { BankNumbers } from "@/lib/banking/bank-details";
+import { bankConfirmationPayload, bankNumberProblems } from "@/lib/banking/bank-form";
 import {
   isInvoicePayeeRole,
   requiredProfileFields,
@@ -96,6 +99,7 @@ export function ProfileSettings() {
     return () => controller.abort();
   }, []);
   const [savingExtended, setSavingExtended] = useState(false);
+  const [bankConfirmForced, setBankConfirmForced] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [savingNotifications, setSavingNotifications] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -126,6 +130,8 @@ export function ProfileSettings() {
     bankAccountName: "",
     bankBsb: "",
     bankAccountNumber: "",
+    bankBsbConfirm: "",
+    bankAccountNumberConfirm: "",
     emergencyContactName: "",
     emergencyContactPhone: "",
     emergencyContactRelation: "",
@@ -268,6 +274,8 @@ export function ProfileSettings() {
       bankAccountName: body.user.bankAccountName ?? "",
       bankBsb: body.user.bankBsb ?? "",
       bankAccountNumber: body.user.bankAccountNumber ?? "",
+      bankBsbConfirm: "",
+      bankAccountNumberConfirm: "",
       emergencyContactName: body.user.emergencyContactName ?? "",
       emergencyContactPhone: body.user.emergencyContactPhone ?? "",
       emergencyContactRelation: body.user.emergencyContactRelation ?? "",
@@ -414,7 +422,25 @@ export function ProfileSettings() {
     }));
   }
 
+  const savedBankUser = data?.user;
+  const savedBank: BankNumbers | null =
+    savedBankUser?.bankBsb || savedBankUser?.bankAccountNumber
+      ? { bsb: savedBankUser.bankBsb ?? "", accountNumber: savedBankUser.bankAccountNumber ?? "" }
+      : null;
+  const bankNumberDraft = {
+    bsb: extendedForm.bankBsb,
+    bsbConfirm: extendedForm.bankBsbConfirm,
+    accountNumber: extendedForm.bankAccountNumber,
+    accountNumberConfirm: extendedForm.bankAccountNumberConfirm,
+  };
+
   async function saveExtended() {
+    const bankProblem = Object.values(bankNumberProblems(bankNumberDraft, savedBank, bankConfirmForced))[0];
+    if (bankProblem) {
+      toast({ title: "Check your bank numbers", description: bankProblem, variant: "destructive" });
+      return;
+    }
+    const bankConfirmation = bankConfirmationPayload(bankNumberDraft, savedBank, bankConfirmForced);
     setSavingExtended(true);
     const payload = {
       dateOfBirth: extendedForm.dateOfBirth || null,
@@ -432,6 +458,8 @@ export function ProfileSettings() {
       bankAccountName: extendedForm.bankAccountName,
       bankBsb: extendedForm.bankBsb,
       bankAccountNumber: extendedForm.bankAccountNumber,
+      bankBsbConfirm: bankConfirmation?.bsbConfirm,
+      bankAccountNumberConfirm: bankConfirmation?.accountNumberConfirm,
       emergencyContactName: extendedForm.emergencyContactName,
       emergencyContactPhone: extendedForm.emergencyContactPhone,
       emergencyContactRelation: extendedForm.emergencyContactRelation,
@@ -444,9 +472,11 @@ export function ProfileSettings() {
     const body = await res.json().catch(() => ({}));
     setSavingExtended(false);
     if (!res.ok) {
+      if (typeof body.code === "string" && body.code.startsWith("BANK_")) setBankConfirmForced(true);
       toast({ title: "Could not save details", description: body.error ?? "Try again.", variant: "destructive" });
       return;
     }
+    setBankConfirmForced(false);
     toast({ title: "Details saved" });
     await load();
   }
@@ -854,27 +884,21 @@ export function ProfileSettings() {
                     onChange={(e) => setExtendedForm((prev) => ({ ...prev, bankAccountName: e.target.value }))}
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label>BSB</Label>
-                  <Input
-                    className="h-11 rounded-lg"
-                    inputMode="numeric"
-                    maxLength={7}
-                    placeholder="000-000"
-                    value={extendedForm.bankBsb}
-                    onChange={(e) => setExtendedForm((prev) => ({ ...prev, bankBsb: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Bank account number</Label>
-                  <Input
-                    className="h-11 rounded-lg"
-                    inputMode="numeric"
-                    maxLength={30}
-                    value={extendedForm.bankAccountNumber}
-                    onChange={(e) => setExtendedForm((prev) => ({ ...prev, bankAccountNumber: e.target.value }))}
-                  />
-                </div>
+                <BankNumberFieldsLegacy
+                  draft={bankNumberDraft}
+                  saved={savedBank}
+                  forced={bankConfirmForced}
+                  disabled={savingExtended}
+                  onChange={(numbers) =>
+                    setExtendedForm((prev) => ({
+                      ...prev,
+                      bankBsb: numbers.bsb,
+                      bankBsbConfirm: numbers.bsbConfirm,
+                      bankAccountNumber: numbers.accountNumber,
+                      bankAccountNumberConfirm: numbers.accountNumberConfirm,
+                    }))
+                  }
+                />
               </div>
             </section>
 

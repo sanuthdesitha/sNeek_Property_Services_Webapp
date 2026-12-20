@@ -6,6 +6,7 @@ import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { EPageHeader } from "@/components/v2/ui/primitives";
 import { EstateProfile } from "@/components/v2/laundry/estate-profile";
+import { ownBankMismatch } from "@/lib/banking/bank-records";
 
 export const metadata = { title: "Profile · Estate laundry" };
 export const dynamic = "force-dynamic";
@@ -60,7 +61,7 @@ export default async function LaundryProfilePage() {
       />
 
       <EstateProfile
-        user={user as any}
+        user={{ ...user, bankMismatch: await ownBankMismatch(session.user.id) } as any}
         editingEnabled={editingEnabled}
         showBanking
         showPayout

@@ -42,6 +42,9 @@ import {
   type EmploymentSectionsUser,
 } from "@/components/v2/cleaner/employment-sections";
 import { toast } from "@/hooks/use-toast";
+import { EToneNotice } from "@/components/v2/ui/tone-band";
+import { BankNumberFields } from "@/components/v2/shared/bank-number-fields";
+import { bankNumberProblems, bankNumbersChanged, emptyBankNumberDraft, type BankNumberDraft } from "@/lib/banking/bank-form";
 
 // Extends the cleaner compliance shape (employment/tax/skills/notes fields are
 // all optional there) so the cleaner page can pass them through one `user`
@@ -58,6 +61,8 @@ export interface EstateProfileUser extends EmploymentSectionsUser {
   postcode: string | null;
   bankAccountName?: string | null;
   bankBsb?: string | null;
+  /** A sentence when the pay record and the profile record disagree (lib/banking). */
+  bankMismatch?: string | null;
   bankAccountNumber?: string | null;
   abn?: string | null;
 }
@@ -201,27 +206,60 @@ function ContactSection({ user, locked }: { user: EstateProfileUser; locked: boo
   );
 }
 
-/* ── Banking (laundry only, PATCH /api/me/profile) ─────────────────────── */
+/* ── Banking (PATCH /api/me/profile) ───────────────────────────────────── */
 function BankingSection({ user, locked }: { user: EstateProfileUser; locked: boolean }) {
   const router = useRouter();
+  const saved = React.useMemo(
+    () => ({ bsb: user.bankBsb ?? "", accountNumber: user.bankAccountNumber ?? "" }),
+    [user.bankBsb, user.bankAccountNumber],
+  );
   const [bankAccountName, setBankAccountName] = React.useState(user.bankAccountName ?? "");
-  const [bankBsb, setBankBsb] = React.useState(user.bankBsb ?? "");
-  const [bankAccountNumber, setBankAccountNumber] = React.useState(user.bankAccountNumber ?? "");
   const [abn, setAbn] = React.useState(user.abn ?? "");
+  const [numbers, setNumbers] = React.useState<BankNumberDraft>(() => emptyBankNumberDraft(saved));
+  // Set when the server asks for the numbers again, or the two records disagree.
+  const [confirmForced, setConfirmForced] = React.useState(Boolean(user.bankMismatch));
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
 
-  async function patch(payload: Record<string, unknown>) {
-    const res = await fetch("/api/me/profile", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      toast({ title: "Could not save", description: body.error, variant: "destructive" });
-      return;
+  const problems = bankNumberProblems(numbers, saved, confirmForced);
+  const numbersChanged = bankNumbersChanged(numbers, saved, confirmForced);
+  const namesChanged = bankAccountName !== (user.bankAccountName ?? "") || abn !== (user.abn ?? "");
+  const typedSomething = numbers.bsbConfirm.trim() !== "" || numbers.accountNumberConfirm.trim() !== "" ||
+    numbers.bsb !== saved.bsb || numbers.accountNumber !== saved.accountNumber;
+  const canSave = !saving && (namesChanged || typedSomething) && Object.keys(problems).length === 0;
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const payload: Record<string, unknown> = { bankAccountName, abn };
+      if (numbersChanged) {
+        payload.bankBsb = numbers.bsb;
+        payload.bankAccountNumber = numbers.accountNumber;
+        payload.bankBsbConfirm = numbers.bsbConfirm;
+        payload.bankAccountNumberConfirm = numbers.accountNumberConfirm;
+      }
+      const res = await fetch("/api/me/profile", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+      if (!res.ok) {
+        // The typed values stay on screen for the person to correct.
+        if (body.code === "BANK_CONFIRM_REQUIRED" || body.code === "BANK_CONFIRM_MISMATCH") setConfirmForced(true);
+        setError(body.error ?? "Could not save. Nothing was changed.");
+        return;
+      }
+      toast({ title: "Bank details saved" });
+      setConfirmForced(false);
+      setNumbers({ bsb: numbers.bsb, bsbConfirm: "", accountNumber: numbers.accountNumber, accountNumberConfirm: "" });
+      router.refresh();
+    } catch {
+      setError("Could not save. Check your connection. Nothing was changed.");
+    } finally {
+      setSaving(false);
     }
-    toast({ title: "Banking details saved" });
-    router.refresh();
   }
 
   return (
@@ -229,45 +267,33 @@ function BankingSection({ user, locked }: { user: EstateProfileUser; locked: boo
       <ECardHeader>
         <ECardTitle>Banking & invoicing</ECardTitle>
         <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">
-          Where remittances are paid. Auto-saves on blur.
+          Where you are paid. A new BSB or account number is typed twice, then saved.
         </p>
       </ECardHeader>
-      <ECardBody>
-        <fieldset disabled={locked} className="grid gap-4 sm:grid-cols-2">
+      <ECardBody className="space-y-4">
+        {user.bankMismatch ? (
+          <EToneNotice tone="problem" title="Check your bank details" role="alert">
+            {user.bankMismatch} Type your BSB and account number again below and save, so you are paid to the right
+            account.
+          </EToneNotice>
+        ) : null}
+        <fieldset disabled={locked || saving} className="grid gap-4 sm:grid-cols-2">
           <EField label="Account name">
-            <EInput
-              value={bankAccountName}
-              onChange={(e) => setBankAccountName(e.target.value)}
-              onBlur={() =>
-                bankAccountName !== (user.bankAccountName ?? "") && void patch({ bankAccountName })
-              }
-            />
+            <EInput value={bankAccountName} onChange={(e) => setBankAccountName(e.target.value)} />
           </EField>
           <EField label="ABN">
-            <EInput
-              value={abn}
-              onChange={(e) => setAbn(e.target.value)}
-              onBlur={() => abn !== (user.abn ?? "") && void patch({ abn })}
-            />
+            <EInput value={abn} onChange={(e) => setAbn(e.target.value)} />
           </EField>
-          <EField label="BSB">
-            <EInput
-              value={bankBsb}
-              onChange={(e) => setBankBsb(e.target.value)}
-              onBlur={() => bankBsb !== (user.bankBsb ?? "") && void patch({ bankBsb })}
-            />
-          </EField>
-          <EField label="Account number">
-            <EInput
-              value={bankAccountNumber}
-              onChange={(e) => setBankAccountNumber(e.target.value)}
-              onBlur={() =>
-                bankAccountNumber !== (user.bankAccountNumber ?? "") &&
-                void patch({ bankAccountNumber })
-              }
-            />
-          </EField>
+          <BankNumberFields draft={numbers} saved={saved} forced={confirmForced} disabled={locked || saving} onChange={setNumbers} />
         </fieldset>
+        {error ? (
+          <p role="alert" className="text-[0.8125rem] font-[550] text-[hsl(var(--e-danger))]">
+            {error}
+          </p>
+        ) : null}
+        <EButton type="button" variant="primary" disabled={locked || !canSave} onClick={() => void save()}>
+          {saving ? "Saving…" : "Save bank details"}
+        </EButton>
       </ECardBody>
     </ECard>
   );

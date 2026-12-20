@@ -45,6 +45,8 @@ export type PayrollIdentity = {
     bankLine: string | null;
     /** Bank details saved through the extended profile editor. */
     profileBankLine: string | null;
+    /** A sentence when the two bank records disagree; null when they agree. */
+    bankMismatch: string | null;
     payoutMethod: string | null;
     department: string | null;
     baseLocation: string | null;
