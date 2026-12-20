@@ -18,6 +18,12 @@ import { SubmissionBlock } from "../expected-invoice-cards";
 import { CLEANER_PAY_METHOD_LABEL, fmtDay, type CleanerRow } from "../cleaner-invoice-model";
 import { aud, audOr, plural, stamp } from "../../pay-records/format";
 import { HistoryList, MUTED, RailCard, SMALL } from "../../pay-records/record-parts";
+import { EButton } from "@/components/v2/ui/primitives";
+import type { CleanerInvoiceLineView } from "@/lib/cleaner/invoice-review-extras";
+import { WorkStatePill, isOpenPartLine, recordedText, workStateText } from "./unfinished-jobs";
+
+/** "Hold job" on a line: offered by the page only while the server would allow it. */
+export type LineHold = { busy: boolean; onHold: (line: CleanerInvoiceLineView) => void };
 
 const FIRST_LINES = 8;
 
@@ -62,9 +68,15 @@ export function PayRuleBand({ review }: { review: CleanerInvoiceReview }) {
   );
 }
 
-export function LinesCard({ review }: { review: CleanerInvoiceReview }) {
+export function LinesCard({ review, hold }: { review: CleanerInvoiceReview; hold?: LineHold | null }) {
   const { lines, row } = review;
   const [showAll, setShowAll] = React.useState(false);
+  // The job, form and time columns appear only on an invoice that billed a job before it was finished.
+  const showWork = !("error" in lines) && lines.some((line) => line.work?.partJob);
+  // Newer snapshots store no hours per line; with the job column shown, an all-empty Hours column is left out so Amount and Decision stay in view.
+  const showHours = !showWork || (!("error" in lines) && lines.some((line) => line.hours !== null));
+  const showDecision = showWork && Boolean(hold);
+  const columns = 3 + (showHours ? 1 : 0) + (showWork ? 1 : 0) + (showDecision ? 1 : 0);
   if ("error" in lines) {
     return (
       <section aria-label="Lines as submitted" className="rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] px-4 py-3.5">
@@ -83,13 +95,15 @@ export function LinesCard({ review }: { review: CleanerInvoiceReview }) {
       {lines.length ? (
         <>
           <div className="overflow-x-auto max-sm:hidden" role="region" aria-label="Invoice lines" tabIndex={0}>
-            <table className="w-full min-w-[30rem] text-[0.875rem]">
+            <table className={cn("w-full text-[0.875rem]", showWork ? "min-w-[34rem]" : "min-w-[30rem]")}>
               <thead className="bg-[hsl(var(--e-surface-raised))] text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
                 <tr>
                   <th scope="col" className="px-3 py-2 text-left font-[500]">Line</th>
-                  <th scope="col" className="px-3 py-2 text-right font-[500]">Hours</th>
+                  {showWork ? <th scope="col" className="px-3 py-2 text-left font-[500]">Job, form and time so far</th> : null}
+                  {showHours ? <th scope="col" className="px-3 py-2 text-right font-[500]">Hours</th> : null}
                   <th scope="col" className="px-3 py-2 text-right font-[500]">Rate snapshot</th>
                   <th scope="col" className="px-3 py-2 text-right font-[500]">Amount</th>
+                  {showDecision ? <th scope="col" className="px-3 py-2 text-right font-[500]">Decision</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -100,14 +114,34 @@ export function LinesCard({ review }: { review: CleanerInvoiceReview }) {
                       {line.jobId ? " · " : null}
                       {line.description}
                     </td>
-                    <td className={cn("e-tnum px-3 py-2 text-right", line.hours === null && MUTED)}>{line.hours === null ? "–" : line.hours.toFixed(2)}</td>
+                    {showWork ? (
+                      <td className="px-3 py-2">
+                        {line.work ? (
+                          <>
+                            <WorkStatePill work={line.work} />
+                            <span className={cn("mt-1 block text-[0.75rem]", MUTED)}>Form {line.work.formSubmitted ? "submitted" : "not submitted"}</span>
+                            <span className={cn("e-tnum block text-[0.75rem]", MUTED)}>{recordedText(line.work.recordedMinutes)}</span>
+                          </>
+                        ) : (
+                          <span className={MUTED}>–</span>
+                        )}
+                      </td>
+                    ) : null}
+                    {showHours ? <td className={cn("e-tnum px-3 py-2 text-right", line.hours === null && MUTED)}>{line.hours === null ? "–" : line.hours.toFixed(2)}</td> : null}
                     <td className={cn("e-tnum px-3 py-2 text-right", line.rateSnapshot === null && MUTED)}>{line.rateSnapshot === null ? "–" : `${aud(line.rateSnapshot)}/h`}</td>
                     <td className={cn("e-tnum px-3 py-2 text-right", line.amount === null && MUTED)}>{line.amount === null ? "–" : aud(line.amount)}</td>
+                    {showDecision && hold ? (
+                      <td className="whitespace-nowrap px-3 py-2 text-right">
+                        {isOpenPartLine(line) ? (
+                          <EButton size="sm" variant="outline" disabled={hold.busy} onClick={() => hold.onHold(line)} aria-label={`Hold job: ${line.description}`}>Hold job</EButton>
+                        ) : null}
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
                 {lines.length > FIRST_LINES ? (
                   <tr className="border-t border-[hsl(var(--e-border))]">
-                    <td colSpan={4} className={cn("px-3 py-2", SMALL, MUTED)}>
+                    <td colSpan={columns} className={cn("px-3 py-2", SMALL, MUTED)}>
                       <button type="button" className="underline underline-offset-2" onClick={() => setShowAll((value) => !value)}>
                         {showAll ? "Show fewer lines" : `${lines.length - FIRST_LINES} more lines · Show all ${lines.length}`}
                       </button>
@@ -115,17 +149,28 @@ export function LinesCard({ review }: { review: CleanerInvoiceReview }) {
                   </tr>
                 ) : null}
                 <tr className="border-t-2 border-[hsl(var(--e-border-strong))]">
-                  <td colSpan={3} className="px-3 py-2 font-[600]">Total (stored) <span className={cn("font-normal", SMALL, MUTED)}>· as stored on the submission</span></td>
+                  <td colSpan={columns - 1 - (showDecision ? 1 : 0)} className="px-3 py-2 font-[600]">Total (stored) <span className={cn("font-normal", SMALL, MUTED)}>· as stored on the submission</span></td>
                   <td className="e-tnum px-3 py-2 text-right font-[600]">{aud(row.totalAmount)}</td>
+                  {showDecision ? <td /> : null}
                 </tr>
               </tbody>
             </table>
           </div>
           <ul className="divide-y divide-[hsl(var(--e-border))] border-t border-[hsl(var(--e-border))] px-4 sm:hidden" aria-label="Invoice lines">
             {visible.map((line) => (
-              <li key={line.index} className={cn("flex justify-between gap-3 py-2", SMALL)}>
-                <span className="min-w-0 break-words">{line.jobNumber ? `${line.jobNumber} ` : ""}{line.description}{line.hours !== null ? ` · ${line.hours.toFixed(2)} h` : ""}</span>
-                <b className="e-tnum shrink-0">{line.amount === null ? "–" : aud(line.amount)}</b>
+              <li key={line.index} className={cn("py-2", SMALL)}>
+                <div className="flex justify-between gap-3">
+                  <span className="min-w-0 break-words">{line.jobNumber ? `${line.jobNumber} ` : ""}{line.description}{line.hours !== null ? ` · ${line.hours.toFixed(2)} h` : ""}</span>
+                  <b className="e-tnum shrink-0">{line.amount === null ? "–" : aud(line.amount)}</b>
+                </div>
+                {showWork && line.work ? (
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                    <span className={MUTED}>{workStateText(line.work)} · form {line.work.formSubmitted ? "submitted" : "not submitted"} · {recordedText(line.work.recordedMinutes)}</span>
+                    {hold && isOpenPartLine(line) ? (
+                      <EButton size="sm" variant="outline" disabled={hold.busy} onClick={() => hold.onHold(line)} aria-label={`Hold job: ${line.description}`}>Hold job</EButton>
+                    ) : null}
+                  </div>
+                ) : null}
               </li>
             ))}
             {lines.length > FIRST_LINES ? (
