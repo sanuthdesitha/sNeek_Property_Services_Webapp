@@ -125,3 +125,28 @@ describe("Compare with standard", () => {
     expect((within(panel).getByRole("button", { name: "Switch to standard + extras" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("Checklist suggestions in the card (step 5B)", () => {
+  it("Use puts a suggestion into the draft, and the save accepts it", async () => {
+    m.source = "live";
+    const base = (globalThis.fetch as unknown as ReturnType<typeof vi.fn>).getMockImplementation()!;
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      if (String(input).includes("/checklist/suggestions")) {
+        m.calls.push({ url: String(input), method: init?.method ?? "GET", body: null });
+        return reply(200, {
+          propertyId: "prop-1", jobType: "GENERAL_CLEAN", refreshed: true,
+          suggestions: [{ id: "sg-1", kind: "QA_FAILURES", action: "ADD_TASK", jobType: "GENERAL_CLEAN", fieldId: null, label: "Extra check: Bathroom detail", instructions: "Check again.", requiresPhoto: true, why: "QA failed 3 times", createdAt: "2026-12-20T00:00:00.000Z" }],
+        });
+      }
+      return base(input, init);
+    }));
+    render(<PropertyChecklistCard propertyId="prop-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Use" }));
+    expect(await screen.findByRole("button", { name: "In your draft" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save checklist" }));
+    await waitFor(() => expect(m.calls.some((call) => call.method === "PUT")).toBe(true));
+    const saved = m.calls.find((call) => call.method === "PUT")!;
+    expect(saved.body.acceptedSuggestionIds).toEqual(["sg-1"]);
+    expect(saved.body.tasks.map((task: { label: string }) => task.label)).toContain("Extra check: Bathroom detail");
+  });
+});

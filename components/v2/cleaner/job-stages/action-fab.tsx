@@ -24,6 +24,7 @@ import {
   Timer,
   UserX,
   Home,
+  ListChecks,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -38,6 +39,7 @@ import { UrgentStockWorkspace } from "@/components/inventory/urgent-stock-worksp
 import { UnusedCheckRequest } from "@/components/v2/cleaner/unused-check";
 import { AttendanceNoticeForm } from "@/components/v2/cleaner/attendance-notice-form";
 import { PropertyDetailsReport } from "@/components/v2/cleaner/property-details-report";
+import { ChecklistSuggestionReport } from "@/components/v2/cleaner/checklist-suggestion-report";
 import type { WorkspaceApi } from "@/components/v2/cleaner/job-stages/shared";
 
 type ActionKey =
@@ -52,7 +54,8 @@ type ActionKey =
   | "unusedcheck"
   | "runninglate"
   | "cantattend"
-  | "amenity";
+  | "amenity"
+  | "checklist";
 
 /** Animate in, then leave no transform behind (see the sheet panel below). */
 export const SHEET_ENTRANCE_STYLE: React.CSSProperties = { animationFillMode: "backwards" };
@@ -136,6 +139,7 @@ export function ActionFab({ api, open, onOpenChange, onUnusedCheckChanged }: Act
     { key: "lostfound", label: "Lost item found", icon: <PackageSearch className="h-4 w-4" />, show: true },
     { key: "maintenance", label: "Maintenance issue", detail: "Airbnb turnovers", icon: <Wrench className="h-4 w-4" />, show: isAirbnb },
     { key: "amenity", label: "Property details wrong?", detail: "No BBQ, a pool, no balcony? Tell the office", icon: <Home className="h-4 w-4" />, show: Boolean(api.job?.propertyId) },
+    { key: "checklist", label: "Suggest a checklist change", detail: "A task to add, or an item never needed here", icon: <ListChecks className="h-4 w-4" />, show: Boolean(api.job?.propertyId) },
     { key: "pay", label: "Extra pay request", icon: <DollarSign className="h-4 w-4" />, show: true },
     { key: "continuation", label: "Pause or continue tomorrow", icon: <CalendarClock className="h-4 w-4" />, show: true },
     { key: "laundry", label: "Early laundry update", icon: <WashingMachine className="h-4 w-4" />, show: api.laundryEnabled },
@@ -278,6 +282,8 @@ function ActionBody({
       return <AttendanceNoticeForm jobId={jobId} kind="CANT_ATTEND" />;
     case "amenity":
       return <PropertyDetailsReport key={jobId} jobId={jobId} />;
+    case "checklist":
+      return <ChecklistSuggestionReport key={jobId} jobId={jobId} />;
     case "lostfound":
       return <LostFoundForm panel jobs={[{ id: jobId, label: api.propertyCode || api.addressLine || "This job" }]} />;
     default:

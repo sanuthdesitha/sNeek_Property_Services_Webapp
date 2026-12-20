@@ -114,6 +114,12 @@ export type ExtrasSaveInput = {
   revision: number | null;
   tasks: { id: string; label: string; instructions?: string | null; requiresPhoto?: boolean; jobTypes?: string[] }[];
   hiddenFieldIds: Record<string, string[]>;
+  /**
+   * Checklist suggestions the office used for this draft (step 5). They become
+   * ACCEPTED in the same transaction as the save; only this property's pending
+   * ones count, others are ignored.
+   */
+  acceptedSuggestionIds?: string[];
 };
 
 /**
@@ -137,7 +143,12 @@ export function mergeTasks(stored: readonly PropertyTask[], incoming: ExtrasSave
   return merged;
 }
 
-export async function savePropertyChecklistExtras(propertyId: string, input: ExtrasSaveInput, actorUserId: string): Promise<PropertyChecklistExtrasValue> {
+export async function savePropertyChecklistExtras(
+  propertyId: string,
+  input: ExtrasSaveInput,
+  actorUserId: string,
+  options: { actorRole?: string | null } = {},
+): Promise<PropertyChecklistExtrasValue> {
   if (input.tasks.length > MAX_PROPERTY_TASKS) throw new Error(`A property can have up to ${MAX_PROPERTY_TASKS} tasks.`);
   const hidden = sanitizeHiddenFieldIds(input.hiddenFieldIds);
   return db.$transaction(async (tx) => {
@@ -177,6 +188,13 @@ export async function savePropertyChecklistExtras(propertyId: string, input: Ext
         after: { tasks: saved.tasks, hiddenFieldIds: saved.hiddenFieldIds, revision: saved.revision } as Prisma.InputJsonValue,
       },
     });
+    const acceptedIds = Array.from(new Set(input.acceptedSuggestionIds ?? []));
+    if (acceptedIds.length > 0) {
+      await tx.checklistSuggestion.updateMany({
+        where: { id: { in: acceptedIds }, propertyId, status: "PENDING" },
+        data: { status: "ACCEPTED", decidedById: actorUserId, decidedByRole: options.actorRole ?? null, decidedAt: now },
+      });
+    }
     return readExtras(saved)!;
   });
 }
