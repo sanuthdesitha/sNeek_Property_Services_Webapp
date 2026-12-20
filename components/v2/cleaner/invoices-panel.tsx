@@ -21,7 +21,7 @@
  */
 import { postUploadForm } from "@/lib/uploads/upload-form";
 import type { PayeeAmendmentView } from "@/lib/cleaner/invoice-amend-history";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cleanerExtraText, type CleanerExtraDetail } from "@/lib/pay-adjustments/invoice-text";
 import {
   Download,
@@ -51,11 +51,24 @@ import {
 } from "@/components/v2/shared/pay-adjustment-list";
 import { EvidenceThumbs, type EvidenceThumbItem } from "@/components/v2/shared/evidence-thumbs";
 import { toast } from "@/hooks/use-toast";
+import {
+  FinishJobsNotice,
+  JobGroupHeading,
+  PausedJobsCard,
+  PausedJobsDialog,
+  WorkStatePill,
+  WorkSummaryLines,
+  recordedTimeText,
+  type InvoiceWorkGroup,
+  type InvoiceWorkSummary,
+  type PausedJobChoice,
+} from "@/components/v2/cleaner/invoice-started-jobs";
 
 interface InvoiceRow {
   jobId: string;
   date: string;
   jobName: string;
+  property?: string;
   jobType: string;
   split: number;
   rate: number | null;
@@ -71,7 +84,17 @@ interface InvoiceRow {
   comment?: string;
   /** Approved extras folded into this line (2026-11-18). */
   extraDetails?: CleanerExtraDetail[];
+  /** FINISHED, or billed while unfinished for the time recorded so far. */
+  workState?: InvoiceWorkGroup;
+  recordedHours?: number;
+  /** Base pay an earlier invoice already billed for this job. */
+  alreadyPaidBase?: number;
 }
+
+/** What is generated once the paused-jobs popup is answered. */
+type PausedNextStep = "preview" | "download" | "email" | "none";
+
+const JOB_GROUPS: InvoiceWorkGroup[] = ["FINISHED", "STARTED", "PAUSED"];
 
 interface ExpenseRow {
   runId: string;
@@ -106,6 +129,9 @@ interface InvoicePreview {
     completedAt: string;
   }>;
   rows: InvoiceRow[];
+  /** Paused jobs in the period that are not on the invoice. */
+  pausedJobs?: PausedJobChoice[];
+  workSummary?: InvoiceWorkSummary;
   expenseRows?: ExpenseRow[];
   expenseTotal?: number;
   shoppingTimeRows?: ShoppingTimeRow[];
@@ -298,6 +324,13 @@ export function InvoicesPanel({
   const [excludedJobIds, setExcludedJobIds] = useState<string[]>([]);
   const [excludedRunIds, setExcludedRunIds] = useState<string[]>([]);
   const [excludedAdjustmentIds, setExcludedAdjustmentIds] = useState<string[]>([]);
+  // Paused jobs are never added without the payee choosing them. `pausedAsked`
+  // records that the popup was answered for this period, so it opens once
+  // before a PDF is generated rather than on every button.
+  const [includedPausedJobIds, setIncludedPausedJobIds] = useState<string[]>([]);
+  const [pausedAsked, setPausedAsked] = useState(false);
+  const [pausedNextStep, setPausedNextStep] = useState<PausedNextStep | null>(null);
+  const previewRequest = useRef(0);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [claimTargetId, setClaimTargetId] = useState<string | null>(null);
@@ -363,7 +396,7 @@ export function InvoicesPanel({
     };
   }, [invoicePreview]);
 
-  function buildInvoicePayload() {
+  function buildInvoicePayload(pausedIds: string[] = includedPausedJobIds) {
     const cleanedComments = Object.fromEntries(
       Object.entries(jobComments)
         .map(([id, comment]) => [id, comment.trim()])
@@ -385,6 +418,10 @@ export function InvoicesPanel({
       excludedJobIds,
       excludedRunIds,
       excludedAdjustmentIds,
+      // This screen shows the "finish every job" notice, so it may offer
+      // started jobs.
+      includeStartedJobs: true,
+      includedPausedJobIds: pausedIds,
     };
   }
 
@@ -395,14 +432,18 @@ export function InvoicesPanel({
     setExcludedRunIds((prev) => (prev.includes(runId) ? prev : [...prev, runId]));
   }
 
-  async function loadInvoicePreview() {
+  async function loadInvoicePreview(pausedIds: string[] = includedPausedJobIds) {
+    // Only the newest request may fill the screen: a slow answer for an
+    // earlier period or choice must not replace the current one.
+    const requestNumber = ++previewRequest.current;
     setLoadingPreview(true);
     const res = await fetch("/api/cleaner/invoice/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildInvoicePayload()),
+      body: JSON.stringify(buildInvoicePayload(pausedIds)),
     });
     const body = await res.json().catch(() => ({}));
+    if (requestNumber !== previewRequest.current) return;
     setLoadingPreview(false);
     if (!res.ok) {
       toast({
@@ -426,6 +467,13 @@ export function InvoicesPanel({
     setJobHourOverridesInput((prev) => {
       const next = { ...prev };
       for (const row of body.rows ?? []) {
+        // An unfinished job is paid on recorded time, never typed hours. Its
+        // entry is dropped so a figure from while it was running is not sent
+        // as a typed change once the job is finished.
+        if (row.workState && row.workState !== "FINISHED") {
+          delete next[row.jobId];
+          continue;
+        }
         if (typeof next[row.jobId] !== "string" || next[row.jobId].trim() === "") {
           next[row.jobId] = Number(row.hours ?? row.originalHours ?? 0).toFixed(2);
         }
@@ -437,7 +485,14 @@ export function InvoicesPanel({
   useEffect(() => {
     void loadInvoicePreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startDate, endDate, showSpentHours, excludedJobIds, excludedRunIds, excludedAdjustmentIds]);
+  }, [startDate, endDate, showSpentHours, excludedJobIds, excludedRunIds, excludedAdjustmentIds, includedPausedJobIds]);
+
+  // A new period has its own paused jobs: the choice starts again.
+  useEffect(() => {
+    setIncludedPausedJobIds((prev) => (prev.length > 0 ? [] : prev));
+    setPausedAsked(false);
+    setPausedNextStep(null);
+  }, [startDate, endDate]);
 
   async function loadSubmissions() {
     try {
@@ -541,18 +596,59 @@ export function InvoicesPanel({
     });
     setExcludedJobIds([]);
     setExcludedRunIds([]);
-    void loadInvoicePreview();
+    setIncludedPausedJobIds([]);
+    setPausedAsked(false);
+    void loadInvoicePreview([]);
     void loadSubmissions();
   }
 
-  async function previewInvoicePdf() {
+  // Paused jobs in the period: the ones on the invoice and the ones left off.
+  const pausedChoices: PausedJobChoice[] = [
+    ...(invoicePreview?.rows ?? [])
+      .filter((row) => row.workState === "PAUSED")
+      .map((row) => ({ jobId: row.jobId, date: row.date, property: row.property ?? row.jobName, jobType: row.jobType, recordedHours: row.recordedHours ?? 0, amount: row.amount })),
+    ...(invoicePreview?.pausedJobs ?? []),
+  ];
+
+  function runGenerate(step: PausedNextStep, pausedIds: string[]) {
+    if (step === "preview") void previewInvoicePdf(pausedIds);
+    if (step === "download") void downloadInvoice(pausedIds);
+    if (step === "email") void openEmailPreviewFlow(pausedIds);
+  }
+
+  /** Every PDF goes through here, so the paused jobs are asked about first. */
+  function startGenerate(step: Exclude<PausedNextStep, "none">) {
+    if (pausedChoices.length > 0 && !pausedAsked) {
+      setPausedNextStep(step);
+      return;
+    }
+    runGenerate(step, includedPausedJobIds);
+  }
+
+  function confirmPausedJobs(jobIds: string[]) {
+    const step = pausedNextStep;
+    setIncludedPausedJobIds(jobIds);
+    setPausedAsked(true);
+    setPausedNextStep(null);
+    if (step) runGenerate(step, jobIds);
+  }
+
+  function leaveOutJob(row: InvoiceRow) {
+    if (row.workState === "PAUSED") {
+      setIncludedPausedJobIds((prev) => prev.filter((id) => id !== row.jobId));
+      return;
+    }
+    removeJobFromInvoice(row.jobId);
+  }
+
+  async function previewInvoicePdf(pausedIds: string[] = includedPausedJobIds) {
     setPreviewingPdf(true);
     const res = await fetch("/api/cleaner/invoice/download", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // inline: serve the PDF with an inline disposition so it renders inside the
       // preview iframe (matches exactly what /send will email — same payload).
-      body: JSON.stringify({ ...buildInvoicePayload(), inline: true }),
+      body: JSON.stringify({ ...buildInvoicePayload(pausedIds), inline: true }),
     });
     setPreviewingPdf(false);
     if (!res.ok) {
@@ -571,7 +667,7 @@ export function InvoicesPanel({
     setEmailReviewOpen(true);
   }
 
-  async function openEmailPreviewFlow() {
+  async function openEmailPreviewFlow(pausedIds: string[] = includedPausedJobIds) {
     if (hasPendingApprovals && !hasPendingAwaitingApproval) {
       const proceed = window.confirm(
         `You have ${pendingApprovalCount} extra payment${pendingApprovalCount === 1 ? "" : "s"} (${money(
@@ -582,16 +678,16 @@ export function InvoicesPanel({
       );
       if (!proceed) return;
     }
-    await loadInvoicePreview();
-    await previewInvoicePdf();
+    await loadInvoicePreview(pausedIds);
+    await previewInvoicePdf(pausedIds);
   }
 
-  async function downloadInvoice() {
+  async function downloadInvoice(pausedIds: string[] = includedPausedJobIds) {
     setInvoiceDownloading(true);
     const res = await fetch("/api/cleaner/invoice/download", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildInvoicePayload()),
+      body: JSON.stringify(buildInvoicePayload(pausedIds)),
     });
     setInvoiceDownloading(false);
     if (!res.ok) {
@@ -616,6 +712,10 @@ export function InvoicesPanel({
     setEndDate(range.end);
   }
 
+  const workSummary = invoicePreview?.workSummary;
+  // Any started or paused job in the period brings the compulsory notice.
+  const hasUnfinishedWork =
+    (workSummary?.started.count ?? 0) + (workSummary?.pausedAdded.count ?? 0) + (workSummary?.pausedNotAdded ?? 0) > 0;
   const expenseRows = invoicePreview?.expenseRows ?? [];
   const shoppingTimeRows = invoicePreview?.shoppingTimeRows ?? [];
   const removedCount = excludedJobIds.length + excludedRunIds.length;
@@ -866,6 +966,7 @@ export function InvoicesPanel({
               </ul>
             </div>
           ) : null}
+          {hasUnfinishedWork ? <FinishJobsNotice /> : null}
           {loadingPreview && !invoicePreview ? (
             <p className="text-[0.875rem] text-[hsl(var(--e-muted-foreground))]">Loading invoice preview…</p>
           ) : !invoicePreview ? (
@@ -881,7 +982,18 @@ export function InvoicesPanel({
               }
             />
           ) : (
-            payableJobs.map((row) => {
+            JOB_GROUPS.map((group) => {
+              const groupRows = payableJobs.filter((row) => (row.workState ?? "FINISHED") === group);
+              if (groupRows.length === 0) return null;
+              const groupTotals =
+                group === "FINISHED" ? workSummary?.finished : group === "STARTED" ? workSummary?.started : workSummary?.pausedAdded;
+              return (
+                <section key={group} className="space-y-3" aria-label={group === "FINISHED" ? "Finished jobs" : group === "STARTED" ? "Started, not finished" : "Paused jobs you added"}>
+                  {hasUnfinishedWork && groupTotals ? (
+                    <JobGroupHeading group={group} count={groupTotals.count} amount={groupTotals.amount} />
+                  ) : null}
+                  {groupRows.map((row) => {
+              const unfinished = (row.workState ?? "FINISHED") !== "FINISHED";
               const overrideRaw = jobHourOverridesInput[row.jobId];
               const effectiveHours = Number(overrideRaw ?? row.hours);
               const isChanged = effectiveHours !== Number(row.originalHours);
@@ -894,12 +1006,24 @@ export function InvoicesPanel({
                         {row.date} · {row.jobType} · Split {row.split}
                         {row.rate != null ? ` · Rate ${money(row.rate)}` : " · Rate not set"}
                       </p>
+                      {unfinished ? (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
+                          <WorkStatePill state={row.workState ?? "FINISHED"} />
+                          <span>{recordedTimeText(row.recordedHours ?? 0)} so far</span>
+                        </div>
+                      ) : null}
+                      {Number(row.alreadyPaidBase ?? 0) > 0 ? (
+                        <p className="mt-1 text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
+                          {unfinished ? "Less" : "Balance of this job, less"} {money(row.alreadyPaidBase)} already on an earlier invoice.
+                        </p>
+                      ) : null}
                     </div>
                     <div className="flex items-start gap-2">
                       <div className="text-right">
                         <p className="e-numeral text-[0.9375rem]">{money(row.amount)}</p>
                         <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">line total</p>
                       </div>
+                      {unfinished ? null : (
                       <button
                         type="button"
                         onClick={() => removeJobFromInvoice(row.jobId)}
@@ -909,8 +1033,21 @@ export function InvoicesPanel({
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
+                      )}
                     </div>
                   </div>
+                  {unfinished ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {isInspector ? null : (
+                        <EButton asChild size="sm" variant="outline">
+                          <a href={`/v2/cleaner/jobs/${row.jobId}`}>Open job</a>
+                        </EButton>
+                      )}
+                      <EButton type="button" size="sm" variant="ghost" onClick={() => leaveOutJob(row)}>
+                        Leave out
+                      </EButton>
+                    </div>
+                  ) : null}
 
                   <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
                     <span>Paid: {row.hours.toFixed(2)}h</span>
@@ -928,7 +1065,8 @@ export function InvoicesPanel({
                     </ul>
                   ) : null}
 
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className={unfinished ? "mt-3" : "mt-3 grid gap-3 sm:grid-cols-2"}>
+                    {unfinished ? null : (
                     <EField label="Paid hours override">
                       <EInput
                         type="number"
@@ -945,6 +1083,7 @@ export function InvoicesPanel({
                         </p>
                       ) : null}
                     </EField>
+                    )}
                     <EField label="Comment (optional)">
                       <ETextarea
                         className="min-h-[40px]"
@@ -956,8 +1095,16 @@ export function InvoicesPanel({
                   </div>
                 </div>
               );
+                  })}
+                </section>
+              );
             })
           )}
+          <PausedJobsCard
+            count={invoicePreview?.pausedJobs?.length ?? 0}
+            onChoose={() => setPausedNextStep("none")}
+            disabled={loadingPreview}
+          />
         </ECardBody>
       </ECard>
 
@@ -1142,8 +1289,11 @@ export function InvoicesPanel({
           </p>
         </ECardHeader>
         <ECardBody className="space-y-2 pt-0">
+          {hasUnfinishedWork && workSummary ? (
+            <WorkSummaryLines summary={workSummary} total={Number(invoicePreview?.estimatedPay ?? 0)} />
+          ) : null}
           <EButton
-            onClick={() => void previewInvoicePdf()}
+            onClick={() => startGenerate("preview")}
             disabled={previewingPdf || loadingPreview || !hasBillableWork}
             variant="outline"
             className="w-full"
@@ -1152,12 +1302,12 @@ export function InvoicesPanel({
             {previewingPdf ? "Opening preview…" : "Preview PDF"}
           </EButton>
           <div className="grid gap-2 sm:grid-cols-2">
-            <EButton onClick={() => void downloadInvoice()} disabled={invoiceDownloading} variant="outline" className="w-full">
+            <EButton onClick={() => startGenerate("download")} disabled={invoiceDownloading} variant="outline" className="w-full">
               <Download className="h-4 w-4" />
               {invoiceDownloading ? "Generating…" : "Download invoice PDF"}
             </EButton>
             <EButton
-              onClick={() => void openEmailPreviewFlow()}
+              onClick={() => startGenerate("email")}
               disabled={invoiceSending || previewingPdf || hasPendingAwaitingApproval || missingProfileFields.length > 0}
               variant="gold"
               className="w-full"
@@ -1381,6 +1531,17 @@ export function InvoicesPanel({
           </div>
         </div>
       </EModal>
+
+      <PausedJobsDialog
+        open={pausedNextStep !== null}
+        jobs={pausedChoices}
+        addedIds={includedPausedJobIds}
+        currentTotal={Number(invoicePreview?.estimatedPay ?? 0)}
+        payload={buildInvoicePayload([])}
+        willGenerate={pausedNextStep !== null && pausedNextStep !== "none"}
+        onConfirm={confirmPausedJobs}
+        onClose={() => setPausedNextStep(null)}
+      />
 
       {/* Email review modal */}
       <EModal open={emailReviewOpen} onClose={() => setEmailReviewOpen(false)} title="Review invoice PDF" eyebrow="Before you send" size="xl">

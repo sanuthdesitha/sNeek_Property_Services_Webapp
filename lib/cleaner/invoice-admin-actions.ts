@@ -6,6 +6,7 @@
  * row per transition. Moved out of app/api/admin/cleaner-invoices/[id]/route.ts
  * and .../xero-push/route.ts; the money rules are unchanged.
  */
+import { partJobIdsOf } from "@/lib/cleaner/invoice-started-jobs";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
@@ -101,7 +102,10 @@ export async function applyCleanerInvoiceStatus(input: { id: string; body: Clean
         locked.paidAmount !== current.paidAmount || Boolean(locked.paidAt) !== Boolean(current.paidAt)) {
       throw new Error("Invoice changed while reviewing. Refresh before applying a decision.");
     }
-    const jobIds = jobIdsOf(locked.lineData);
+    // A job billed while unfinished is not fully paid by this invoice: the
+    // rest comes on a later one, so it must not be marked as paid here.
+    const partJobIds = new Set(partJobIdsOf(locked.lineData));
+    const jobIds = jobIdsOf(locked.lineData).filter((jobId) => !partJobIds.has(jobId));
     if (target === "PAID" && jobIds.length) {
       await tx.job.updateMany({ where: { id: { in: jobIds } }, data: { cleanerPaidAt: new Date() } });
     }

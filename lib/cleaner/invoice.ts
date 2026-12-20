@@ -41,6 +41,18 @@ import {
   transportAllowanceTotal,
 } from "@/lib/finance/qa-transport";
 import { loadPayRateBook } from "@/lib/accounts/pay-rate";
+import {
+  FINISHED_JOB_STATUSES,
+  PAUSED_JOB_STATUSES,
+  STARTED_JOB_STATUSES,
+  baseStillOwed,
+  invoiceJobNote,
+  invoiceWorkState,
+  priorJobPayments,
+  unfinishedPaidHours,
+  type InvoiceWorkState,
+  type PartJobRecord,
+} from "@/lib/cleaner/invoice-started-jobs";
 
 interface InvoiceOptions {
   userId: string;
@@ -87,6 +99,17 @@ interface InvoiceOptions {
    * submitted. Used by the cleaner-facing preview/download/send.
    */
   excludeInvoicedJobs?: boolean;
+  /**
+   * Cleaner-facing preview, download and send only (owner request 2026-12-20):
+   * also offer jobs that are started but not finished, at the time recorded so
+   * far (lib/cleaner/invoice-started-jobs.ts). Paused jobs are listed in
+   * `pausedJobs` and go on the invoice only when named in
+   * `includedPausedJobIds`. Off everywhere else, so pay runs and office
+   * screens keep counting finished work only.
+   */
+  includeStartedJobs?: boolean;
+  /** Paused jobs the cleaner chose to add to this invoice. */
+  includedPausedJobIds?: string[];
   /**
    * Job ids the cleaner has removed from THIS invoice (transient — they stay
    * available for a future invoice). Also excludes matching expense/shopping runs
@@ -157,6 +180,7 @@ export interface CleanerInvoiceData {
   }>;
   rows: Array<{
     jobId: string;
+    jobNumber?: string | null;
     date: string;
     jobName: string;
     property: string;
@@ -189,7 +213,36 @@ export interface CleanerInvoiceData {
      */
     extraDetails?: CleanerExtraDetail[];
     comment?: string;
+    /** "STARTED" or "PAUSED" when the job was not finished when this was built. */
+    workState?: InvoiceWorkState;
+    /** Time on the timer so far, for an unfinished job. */
+    recordedHours?: number;
+    /** Base pay earlier invoices already paid for this job while it was unfinished. */
+    alreadyPaidBase?: number;
   }>;
+  /**
+   * Paused jobs in the period that are NOT on this invoice. The cleaner is
+   * shown these and chooses which to add. Detection only: no amount here is in
+   * any total.
+   */
+  pausedJobs?: Array<{
+    jobId: string;
+    jobNumber: string | null;
+    date: string;
+    property: string;
+    jobType: string;
+    recordedHours: number;
+    amount: number;
+  }>;
+  /** Job lines by group (finished, started, paused and added), with what is left off. */
+  workSummary?: {
+    finished: { count: number; amount: number };
+    started: { count: number; amount: number };
+    pausedAdded: { count: number; amount: number };
+    pausedNotAdded: number;
+  };
+  /** Unfinished jobs on this invoice: what the send route stores as `partJobs`. */
+  partJobs?: Record<string, PartJobRecord>;
   expenseRows: Array<{
     runId: string;
     date: string;
@@ -336,19 +389,24 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
   }
 
   // Jobs the cleaner has already put on a submitted invoice — never show again.
+  // A job an earlier invoice billed while it was unfinished is NOT in this
+  // list: it comes back once, for the rest of its pay (partPaidBase).
   const alreadyInvoicedJobIds: string[] = [];
+  let partPaidBase = new Map<string, number>();
   if (options.excludeInvoicedJobs) {
     const priorSubmissions = await db.cleanerInvoiceSubmission.findMany({
       where: { cleanerId: options.userId, status: { notIn: ["VOID", "CHANGES_REQUESTED"] } },
       select: { lineData: true },
     });
-    for (const sub of priorSubmissions) {
-      const ld = (sub.lineData ?? {}) as { jobIds?: unknown };
-      if (Array.isArray(ld.jobIds)) {
-        for (const id of ld.jobIds) if (typeof id === "string") alreadyInvoicedJobIds.push(id);
-      }
-    }
+    const prior = priorJobPayments(priorSubmissions.map((sub) => sub.lineData));
+    alreadyInvoicedJobIds.push(...Array.from(prior.fullyInvoiced));
+    partPaidBase = prior.partPaidBase;
   }
+  const includeStarted = options.includeStartedJobs === true;
+  const chosenPausedIds = new Set(includeStarted ? options.includedPausedJobIds ?? [] : []);
+  const payableStatuses: JobStatus[] = includeStarted
+    ? [...FINISHED_JOB_STATUSES, ...STARTED_JOB_STATUSES, ...PAUSED_JOB_STATUSES]
+    : FINISHED_JOB_STATUSES;
   const excludedJobIds = Array.from(
     new Set([...(options.excludedJobIds ?? []), ...alreadyInvoicedJobIds]),
   );
@@ -359,9 +417,9 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
       { completedAt: { gte: start, lte: end } },
       { completedAt: null, scheduledDate: { gte: start, lte: end } },
     ],
-    status: {
-      in: [JobStatus.SUBMITTED, JobStatus.QA_REVIEW, JobStatus.COMPLETED, JobStatus.INVOICED],
-    },
+    // Paused jobs are fetched too when started work is offered, so the popup
+    // can list them; only the ones the cleaner chose become invoice lines.
+    status: { in: payableStatuses },
     // Only jobs this cleaner is CURRENTLY assigned to (removedAt: null). Without
     // this, a job reassigned away from the cleaner (their assignment removed and
     // given to someone else) still matched via the stale assignment row, so the
@@ -425,7 +483,27 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
     })
     .catch(() => []);
 
-  const jobIds = payableJobs.map((job) => job.id);
+  // Which fetched jobs become lines. A paused job the cleaner did not add, and
+  // an unfinished job with a fixed payout, are not on this invoice, so their
+  // extras must not fold into it either (they would be marked settled without
+  // being paid).
+  const fixedPayoutFor = (job: (typeof payableJobs)[number]): number | undefined => {
+    if (job.isRework) {
+      return typeof job.reworkPayAmount === "number" && Number.isFinite(job.reworkPayAmount) ? job.reworkPayAmount : 0;
+    }
+    return parseJobInternalNotes(job.internalNotes).cleanerPayouts?.[options.userId];
+  };
+  const isLineJob = (job: (typeof payableJobs)[number]): boolean => {
+    // Only a job known to be started or paused is treated as unfinished: the
+    // query above already limits the statuses, so anything else is finished.
+    const state = invoiceWorkState(job.status) ?? "FINISHED";
+    if (state === "FINISHED") return true;
+    if (typeof fixedPayoutFor(job) === "number") return false;
+    return state === "STARTED" || (state === "PAUSED" && chosenPausedIds.has(job.id));
+  };
+  const lineJobIds = new Set(payableJobs.filter(isLineJob).map((job) => job.id));
+  const jobIds = Array.from(lineJobIds);
+  const timedJobIds = payableJobs.map((job) => job.id);
 
   // EVERY approved, not-yet-settled adjustment for this cleaner — NOT just the
   // ones whose job happens to be on this invoice.
@@ -716,23 +794,29 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
   }
 
   const spentByJob = new Map<string, number>();
-  if (jobIds.length > 0) {
+  if (timedJobIds.length > 0) {
     const logs = await db.timeLog.findMany({
       where: {
         userId: options.userId,
-        jobId: { in: jobIds },
-        stoppedAt: { not: null },
+        jobId: { in: timedJobIds },
+        // A running segment counts only when started work is offered: an
+        // unfinished job is paid for the time on the timer so far.
+        ...(includeStarted ? {} : { stoppedAt: { not: null } }),
       },
-      select: { jobId: true, durationM: true },
+      select: { jobId: true, durationM: true, startedAt: true, stoppedAt: true },
     });
 
+    const now = Date.now();
     for (const log of logs) {
       const current = spentByJob.get(log.jobId) ?? 0;
-      spentByJob.set(log.jobId, current + (log.durationM ?? 0) / 60);
+      const minutes = log.stoppedAt
+        ? log.durationM ?? 0
+        : Math.max(0, Math.floor((now - log.startedAt.getTime()) / 60_000));
+      spentByJob.set(log.jobId, current + minutes / 60);
     }
   }
 
-  const rows = payableJobs
+  const allJobRows = payableJobs
     .map((job) => {
       const activeAssignments = job.assignments.filter((assignment) => !assignment.removedAt);
       const splitCount = Math.max(1, activeAssignments.length);
@@ -747,7 +831,16 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
       if (!cleanerAssignment) return null;
 
       const timerHours = Math.max(0, spentByJob.get(job.id) ?? 0);
-      const overrideRaw = options.jobHourOverrides?.[job.id];
+      const workState = invoiceWorkState(job.status) ?? "FINISHED";
+      const unfinished = workState !== "FINISHED";
+      // An unfinished job is paid for the time recorded so far, capped at this
+      // cleaner's share of the allocated time. Typed hours do not apply to it:
+      // the invoice screen sends every line's hours back, which would freeze
+      // the time at the first preview while the timer is still running.
+      const typedOverride = unfinished ? undefined : options.jobHourOverrides?.[job.id];
+      const overrideRaw = unfinished
+        ? unfinishedPaidHours({ recordedHours: timerHours, allocatedHours: job.estimatedHours, split: splitCount })
+        : typedOverride;
       const hasOverride =
         overrideRaw != null &&
         Number.isFinite(Number(overrideRaw)) &&
@@ -761,13 +854,12 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
       // rework contributes $0 and a paid one contributes exactly QA's amount.
       // This overrides the cleanerPayouts meta so a missing/legacy meta entry
       // can't leak an unpaid rework back into pay at the hourly rate.
-      const reworkCustomPayout = job.isRework
-        ? typeof job.reworkPayAmount === "number" && Number.isFinite(job.reworkPayAmount)
-          ? job.reworkPayAmount
-          : 0
-        : undefined;
-      const effectiveCustomPayout =
-        reworkCustomPayout !== undefined ? reworkCustomPayout : jobMeta.cleanerPayouts?.[options.userId];
+      const effectiveCustomPayout = fixedPayoutFor(job);
+      // A fixed payout (or a rework at QA's amount) is one sum for the whole
+      // job: there is no part of it to pay early. It waits until the job is finished.
+      if (unfinished && typeof effectiveCustomPayout === "number") return null;
+      // Travel is paid once, with the finished job.
+      const transportForLine = unfinished ? undefined : jobMeta.transportAllowances?.[options.userId];
 
       // Canonical cleaner-pay math (single source of truth) — the cleaner invoice
       // and the payroll run / finance summary never disagree on what a job pays.
@@ -782,7 +874,7 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
           activeAssignmentCount: splitCount,
           timerHours,
           customPayout: effectiveCustomPayout,
-          transportAllowance: jobMeta.transportAllowances?.[options.userId],
+          transportAllowance: transportForLine,
           approvedAdjustments: approvedExtraAmount,
         }
       );
@@ -802,17 +894,28 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
               // rework (reworkPayAmount null → $0) started billing at the
               // hourly rate the moment anyone adjusted the hours.
               customPayout: effectiveCustomPayout,
-              transportAllowance: jobMeta.transportAllowances?.[options.userId],
+              transportAllowance: transportForLine,
               approvedAdjustments: approvedExtraAmount,
               hoursOverride: Number(overrideRaw),
             }
           )
         : original;
 
-      const isHoursOverridden = hasOverride && Math.abs(pay.hours - original.hours) > 0.0001;
+      // Hours "changed" means the payee typed them; the recorded time of an
+      // unfinished job is not a change to highlight.
+      const isHoursOverridden =
+        typedOverride != null && hasOverride && Math.abs(pay.hours - original.hours) > 0.0001;
+      // Earlier invoices may have paid part of this job while it was unfinished.
+      const alreadyPaidBase = Math.min(pay.base, partPaidBase.get(job.id) ?? 0);
+      const baseAmount = baseStillOwed(pay.base, alreadyPaidBase);
+      const lineAmount = Math.round((pay.total - (pay.base - baseAmount)) * 100) / 100;
 
       return {
         jobId: job.id,
+        jobNumber: job.jobNumber ?? null,
+        workState,
+        recordedHours: unfinished ? Math.round(timerHours * 100) / 100 : undefined,
+        alreadyPaidBase: alreadyPaidBase > 0 ? alreadyPaidBase : undefined,
         // Use the SCHEDULED date (matches the jobs page + the scheduledDate sort
         // order). Using completedAt here caused a job scheduled late one day but
         // completed after the Sydney midnight boundary to display as the next
@@ -834,16 +937,47 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
           ? `${original.hours.toFixed(2)} -> ${pay.hours.toFixed(2)}`
           : undefined,
         spentHours: showSpentHours ? timerHours : null,
-        baseAmount: pay.base,
+        baseAmount,
         approvedExtraAmount: pay.adjustments,
         transportAllowance: pay.transportAllowance,
-        amount: pay.total,
+        amount: lineAmount,
         extraRequestNote: (extraNotesByJob.get(job.id) ?? []).join(" | "),
         extraDetails: extraDetailsByJob.get(job.id) ?? [],
         comment,
       };
     })
     .filter((row): row is NonNullable<typeof row> => Boolean(row));
+
+  // Paused jobs the cleaner has not added are listed for the popup and kept
+  // off the invoice. Nothing below this line counts them.
+  const pausedJobs = allJobRows
+    .filter((row) => row.workState === "PAUSED" && !chosenPausedIds.has(row.jobId))
+    .map((row) => ({
+      jobId: row.jobId,
+      jobNumber: row.jobNumber,
+      date: row.date,
+      property: row.property,
+      jobType: row.jobType,
+      recordedHours: row.recordedHours ?? 0,
+      amount: row.amount,
+    }));
+  const rows = allJobRows.filter((row) => lineJobIds.has(row.jobId));
+  // Counts and amounts per group, so no screen has to add lines up itself.
+  const groupOf = (state: InvoiceWorkState) => {
+    const group = rows.filter((row) => row.workState === state);
+    return { count: group.length, amount: Number(group.reduce((sum, row) => sum + row.amount, 0).toFixed(2)) };
+  };
+  const workSummary = {
+    finished: groupOf("FINISHED"),
+    started: groupOf("STARTED"),
+    pausedAdded: groupOf("PAUSED"),
+    pausedNotAdded: pausedJobs.length,
+  };
+  const partJobs: Record<string, PartJobRecord> = {};
+  for (const row of rows) {
+    if (row.workState === "FINISHED") continue;
+    partJobs[row.jobId] = { paidBase: row.baseAmount, hours: row.hours, state: row.workState };
+  }
 
   const excludedRunSet = new Set(options.excludedRunIds ?? []);
   // Shopping is the FOURTH settlement stream and folds into estimatedPay below,
@@ -996,6 +1130,9 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
     showSpentHours,
     showHours,
     rows,
+    pausedJobs,
+    partJobs,
+    workSummary,
     expenseRows,
     expenseTotal,
     shoppingTimeRows,
@@ -1220,6 +1357,11 @@ export function buildCleanerInvoiceHtml(data: CleanerInvoiceData, issuedNumber?:
           <td class="cell">${row.date}</td>
           <td class="cell">${escapeHtml(row.property)}</td>
           <td class="cell">${escapeHtml(row.jobType)}${
+            // Says plainly when the line is not a plain finished job.
+            invoiceJobNote(row)
+              ? `<div style="color:#444;font-size:10px;margin-top:2px;">${escapeHtml(invoiceJobNote(row) ?? "")}</div>`
+              : ""
+          }${
             // ONE line per job: the combined total in the Total column, and
             // under the description the base pay then each extra's details.
             extraDetails.length > 0
