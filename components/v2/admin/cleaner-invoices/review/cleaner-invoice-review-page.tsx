@@ -31,6 +31,7 @@ import { ComparisonCard, HistoryCard, LinesCard, PayRuleBand, StatusNotice, Xero
 import { AmendmentsCard, XeroOutOfDateNotice } from "./amendment-sections";
 import { AmendInvoicePanel } from "./amend-invoice-panel";
 import { JobDisclosure } from "@/components/v2/admin/jobs/detail/job-disclosure";
+import { HoldDialog, UnfinishedNotice, useHoldJobs } from "./unfinished-jobs";
 
 /** The page leads with the next step; Approve first for an administrator. */
 const PRIMARY_ORDER: CleanerUiAction[] = ["approve", "review-delivery", "push-xero", "record-payment"];
@@ -87,7 +88,11 @@ export function CleanerInvoiceReviewPage({ review, role, backHref, canManage = t
       return item;
     });
   const title = `${row.invoiceNumber ?? "Invoice (not numbered)"} · ${row.cleanerName}`;
-  const busy = busyId === row.id || Boolean(dialog);
+  const hold = useHoldJobs(review, refresh);
+  const busy = busyId === row.id || Boolean(dialog) || hold.busy || Boolean(hold.target);
+  // A hold rewrites a Submitted invoice only (the server refuses any other state).
+  const canHold = canManage && row.status === "SUBMITTED" && (role === "ADMIN" || role === "OPS_MANAGER");
+  const unfinishedJobIds = review.unfinished?.jobIds ?? [];
   const menu = items.length ? (
     <ERowMenu label={`More actions for ${title}`} trigger="More" triggerVariant="outline" items={items} disabled={busy} footnote="Only actions the server allows for this status and your role are listed." />
   ) : null;
@@ -108,7 +113,7 @@ export function CleanerInvoiceReviewPage({ review, role, backHref, canManage = t
             <EPill tone={STATUS_PILL[row.status] ?? "neutral"} className="align-middle font-sans text-[0.75rem]">{STATUS_LABEL[row.status] ?? row.status}</EPill>
           </>
         }
-        description={`${fmtDay(row.periodStart)} – ${fmtDay(row.periodEnd)} · ${row.jobCount} jobs · ${Number(row.hours || 0).toFixed(2)} h · ${money(row.totalAmount)} · submitted ${fmtDay(row.createdAt)}`}
+        description={`${fmtDay(row.periodStart)} – ${fmtDay(row.periodEnd)} · ${row.jobCount} ${row.jobCount === 1 ? "job" : "jobs"} · ${Number(row.hours || 0).toFixed(2)} h · ${money(row.totalAmount)} · submitted ${fmtDay(row.createdAt)}`}
         actions={
           <>
             <EButton asChild size="sm" variant="outline">
@@ -125,6 +130,16 @@ export function CleanerInvoiceReviewPage({ review, role, backHref, canManage = t
       ) : null}
       <StatusNotice review={review} />
       <XeroOutOfDateNotice review={review} readOnly={!canManage} />
+      <UnfinishedNotice
+        review={review}
+        canHold={canHold}
+        canApprove={canManage && actions.includes("approve" as never)}
+        canAskChanges={canManage && actions.includes("request-changes" as never)}
+        busy={busy}
+        onHoldAll={(thenApprove) => hold.ask({ jobIds: unfinishedJobIds, label: unfinishedJobIds.length === 1 ? "the unfinished job" : `${unfinishedJobIds.length} unfinished jobs`, thenApprove })}
+        onApproveAll={() => run("approve")}
+        onAskChanges={() => run("request-changes")}
+      />
       <div role="group" aria-label="Invoice sections" className="flex gap-1.5 sm:hidden">
         {(["lines", "compare", "history"] as PhoneTab[]).map((tab) => (
           <button
@@ -142,7 +157,10 @@ export function CleanerInvoiceReviewPage({ review, role, backHref, canManage = t
         <div className={cn("min-w-0 flex-1 space-y-3.5", tabClass("lines"))}>
           <PayRuleBand review={review} />
           <AmendmentsCard review={review} />
-          <LinesCard review={review} />
+          <LinesCard
+            review={review}
+            hold={canHold ? { busy, onHold: (line) => line.work && hold.ask({ jobIds: [line.work.jobId], label: `“${line.description}”`, thenApprove: false }) } : null}
+          />
           {canManage ? (
             <JobDisclosure id="amend-invoice" label="Amend this invoice" description="Change, add or remove lines and hours with a reason. The payee is told; their original submission is kept.">
               <AmendInvoicePanel row={row} role={role} />
@@ -160,6 +178,7 @@ export function CleanerInvoiceReviewPage({ review, role, backHref, canManage = t
         </aside>
       </div>
       <EPhoneActionBar label="Invoice actions" primary={primaryButton("h-11 w-full") ?? <span />} secondary={menu} hidden={!primary && !menu} />
+      <HoldDialog hold={hold} review={review} />
       <CleanerInvoiceDialogs
         dialog={dialog}
         onClose={() => setDialog(null)}

@@ -24,6 +24,21 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.20-invoice-steps-hold-job",
+    date: "2026-12-20",
+    author: "Invoice steps for the payee and Hold job for the office",
+    items: [
+      {
+        change: "Pay › Invoices shows four steps on each sent invoice and which jobs on it are still to finish.",
+        noVisibleChange: "The change is on the Invoices tab of Pay. The Request extra pay tour covers the Requests tab, where no control changed.",
+      },
+      {
+        change: "The office review of a cleaner invoice shows unfinished jobs and can hold them or approve the finished jobs only.",
+        noVisibleChange: "The change is on the cleaner invoice review page and the Cleaner invoices list. The Send an invoice tour covers client invoices, where no control changed.",
+      },
+    ],
+  },
+  {
     release: "2026.12.20-started-jobs-invoice",
     date: "2026-12-20",
     author: "Started jobs on the cleaner invoice",
