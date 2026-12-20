@@ -4522,6 +4522,10 @@ The app refuses to be framed (`X-Frame-Options: DENY`, CSP `frame-ancestors 'non
 
 ## Change Log
 
+### 2026-12-20 — robots.txt and sitemap.xml reachable
+
+- The middleware sent `/robots.txt` and `/sitemap.xml` to sign-in, so search engines could not read them on the live site. The middleware matcher now leaves exactly these two paths to their routes; pages and APIs are unchanged.
+
 ### 2026-12-20 — Checklist learning suggestions (step 5B)
 
 - Property › Forms › Checklist shows suggestions for the selected job type: items often answered N/A, QA areas that keep failing, and cleaners' suggestions, each with why. "Use" adds it to the checklist draft (accepted only when saved); "Dismiss" is recorded and the same evidence is not proposed again.
