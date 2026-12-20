@@ -4520,7 +4520,28 @@ The app refuses to be framed (`X-Frame-Options: DENY`, CSP `frame-ancestors 'non
 
 **Sending without the preview.** The "I've reviewed" switch no longer waits for the preview. Pressing Send before the preview shows (still loading, or failed) asks "Send anyway?" with the reason; confirming sends with `previewSkipped: true`, recorded on the invoice's `CLIENT_INVOICE_SENT` history entry.
 
+## Bank details: two records kept the same (2026-12-20)
+
+**Why.** A cleaner's BSB read 062225 in the pay record and 062245 in the profile record. No code changes a digit: the numbers were typed on two screens, saved to two places, and nothing compared them.
+
+**The two records.** The pay record is the User row (`bankBsb`, `bankAccountNumber`, `bankAccountName`): pay runs (`lib/payroll/engine.ts`), ABA files (`lib/payroll/aba.ts`) and cleaner invoices (`lib/cleaner/invoice.ts`) read it. The profile record is `bankDetails` in the extended profile (`lib/accounts/user-details.ts`): onboarding and the office account editor read it. Before this change `PATCH /api/me/profile` wrote only the pay record, and `PATCH /api/me/onboarding`, `PATCH /api/admin/users/[id]` and account creation wrote only the profile record, so an office correction never reached payroll.
+
+**Rules (`lib/banking/bank-details.ts`, pure; `lib/banking/bank-records.ts`, server).**
+- A save that changes a BSB or account number needs each number typed twice (`planBankWrite`). The server refuses with 400 and a code: `BANK_CONFIRM_REQUIRED`, `BANK_CONFIRM_MISMATCH` or `BANK_FORMAT` (BSB exactly 6 digits, account number 6 to 10). The office is held to the same rule as the person.
+- A confirmed save writes both records together (`writeBothBankRecords`), digits only, with an audit entry `UPDATE_BANK_DETAILS` that holds the last three digits only.
+- A save that leaves the numbers alone never copies one record over the other, so two records that already disagree stay flagged until someone enters the numbers again.
+- When only one record holds numbers, the empty one is filled from it (`fillEmptyBankRecord`, audit `FILL_EMPTY_BANK_RECORD`); a record that already has numbers is never overwritten there.
+- Clearing numbers needs no second entry. A blank office form over a person who only has a pay record does not clear it.
+
+**Screens.** `BankNumberFields` (`components/v2/shared/bank-number-fields.tsx`) and `BankNumberFieldsLegacy` (`components/profile/bank-number-fields-legacy.tsx`) show "BSB again" and "Account number again" once a number changes; pasting into the second entry is turned off. Used by: the cleaner, QA and laundry profile (`components/v2/laundry/estate-profile.tsx`; bank numbers now save on a button, not on leaving the field), both onboarding pages, the classic cleaner profile and settings pages, the office person page (Payroll & identity) and the classic accounts editor. Invite person still takes the numbers once: the one entry goes to both records, and the person is asked to type them twice the first time they change them.
+
+**Flags for records that already disagree.** The person sees a notice on their profile asking them to type the numbers again. The office sees "Bank details to confirm" on the person's Payroll & identity section, where Edit then requires the typed-twice entry, and Invoices and payments › Pay runs lists every active cleaner, laundry, QA and maintenance account whose records differ (`listBankRecordMismatches`, names only). Nothing is resolved automatically: which number is right is not something the system can know.
+
 ## Change Log
+
+### 2026-12-20 — Bank details typed twice and saved to both records
+
+- Bank details were held in two records that were saved separately and never compared, which let a one-digit slip leave payroll and the profile disagreeing. A changed BSB or account number must now be typed twice (checked on the server for the person and the office), a confirmed save writes both records, and existing disagreements are flagged to the person, on their account page and above pay runs. No schema change.
 
 ### 2026-12-20 — robots.txt and sitemap.xml reachable
 

@@ -33,6 +33,8 @@ const bankDetailsSchema = z
     bankName: z.string().trim().max(160).optional(),
     bsb: optionalBsbSchema,
     accountNumber: optionalAccountNumberSchema,
+    bsbConfirm: z.string().trim().max(16).optional(),
+    accountNumberConfirm: z.string().trim().max(32).optional(),
   })
   .optional();
 
@@ -133,6 +135,9 @@ export const onboardingProfileSchema = z.object({
       bankName: z.string().trim().max(160).optional(),
       bsb: optionalBsbSchema,
       accountNumber: optionalAccountNumberSchema,
+      // The second entry of each number (lib/banking/bank-details.ts).
+      bsbConfirm: z.string().trim().max(16).optional(),
+      accountNumberConfirm: z.string().trim().max(32).optional(),
     })
     .optional(),
   tutorialSeen: z.boolean().optional(),

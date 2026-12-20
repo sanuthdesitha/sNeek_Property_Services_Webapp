@@ -10,6 +10,8 @@ import { EField, EInput, ETextarea } from "@/components/v2/admin/estate-kit";
 import type { PersonCapabilities, PersonProfile } from "@/lib/accounts/person-types";
 import { BankFields, EMPTY_BANK, type BankDraft } from "./bank-fields";
 import { EditableSection, FactList, ensureOk } from "./editable-section";
+import { EToneNotice } from "@/components/v2/ui/tone-band";
+import { bankConfirmationPayload, bankNumberProblems } from "@/lib/banking/bank-form";
 
 export { PaySection } from "./pay-section";
 
@@ -77,6 +79,10 @@ const TEXT_FIELDS: Array<[Exclude<keyof IdentityDraft, "bank">, string]> = [
 export function PayrollIdentitySection({ profile, caps, onChanged }: SectionProps) {
   const showBank = profile.role === "CLEANER" || profile.role === "LAUNDRY";
   const d = profile.payroll.display;
+  const editableBank = profile.payroll.editable.bankDetails;
+  const savedBank = editableBank ? { bsb: editableBank.bsb, accountNumber: editableBank.accountNumber } : null;
+  /** The two records disagree: the next save must be a deliberate, typed-twice entry. */
+  const bankForced = Boolean(d.bankMismatch);
   const rows = [
     { label: "Business", value: d.businessName },
     { label: "ABN", value: d.abn },
@@ -94,7 +100,17 @@ export function PayrollIdentitySection({ profile, caps, onChanged }: SectionProp
       title="Payroll & identity"
       personId={profile.id}
       canEdit={caps.isAdmin}
-      view={rows.length ? <FactList labelWidth={96} rows={rows} /> : <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">No payroll or identity details on file.</p>}
+      view={
+        <div className="space-y-3">
+          {d.bankMismatch ? (
+            <EToneNotice tone="problem" title="Bank details to confirm" role="alert">
+              {d.bankMismatch} Pay runs and cleaner invoices use the Payroll bank. Confirm the right numbers with this
+              person before paying, then use Edit and type them twice: both records are then saved the same.
+            </EToneNotice>
+          ) : null}
+          {rows.length ? <FactList labelWidth={96} rows={rows} /> : <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">No payroll or identity details on file.</p>}
+        </div>
+      }
       makeDraft={() => {
         const e = profile.payroll.editable;
         return {
@@ -117,11 +133,21 @@ export function PayrollIdentitySection({ profile, caps, onChanged }: SectionProp
               </EField>
             ))}
           </div>
-          {showBank ? <BankFields title="Bank details (payouts)" value={draft.bank} onChange={(bank) => setDraft({ ...draft, bank })} /> : null}
+          {showBank ? <BankFields title="Bank details (payouts)" saved={savedBank} forced={bankForced} value={draft.bank} onChange={(bank) => setDraft({ ...draft, bank })} /> : null}
         </>
       )}
       save={async (draft) => {
         const trimmed = (value: string) => value.trim() || null;
+        const numberDraft = {
+          bsb: draft.bank.bsb,
+          bsbConfirm: draft.bank.bsbConfirm ?? "",
+          accountNumber: draft.bank.accountNumber,
+          accountNumberConfirm: draft.bank.accountNumberConfirm ?? "",
+        };
+        if (showBank) {
+          const problem = Object.values(bankNumberProblems(numberDraft, savedBank, bankForced))[0];
+          if (problem) throw new Error(problem);
+        }
         const res = await fetch(`/api/admin/users/${profile.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -134,7 +160,13 @@ export function PayrollIdentitySection({ profile, caps, onChanged }: SectionProp
             department: trimmed(draft.department),
             baseLocation: trimmed(draft.baseLocation),
             bankDetails: showBank
-              ? { accountName: draft.bank.accountName.trim(), bankName: draft.bank.bankName.trim(), bsb: draft.bank.bsb.trim(), accountNumber: draft.bank.accountNumber.trim() }
+              ? {
+                  accountName: draft.bank.accountName.trim(),
+                  bankName: draft.bank.bankName.trim(),
+                  bsb: draft.bank.bsb.trim(),
+                  accountNumber: draft.bank.accountNumber.trim(),
+                  ...bankConfirmationPayload(numberDraft, savedBank, bankForced),
+                }
               : null,
           }),
         });

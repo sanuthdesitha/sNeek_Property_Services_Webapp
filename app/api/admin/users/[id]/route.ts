@@ -7,6 +7,8 @@ import { getUserExtendedProfile, upsertUserExtendedProfile } from "@/lib/account
 import { verifySensitiveAction, isSensitiveRefusal } from "@/lib/security/admin-verification";
 import { updateUserByAdminSchema } from "@/lib/validations/user";
 import { getValidationErrorMessage } from "@/lib/validations/errors";
+import { BankDetailsError, digitsOnly, planBankWrite } from "@/lib/banking/bank-details";
+import { writeBothBankRecords } from "@/lib/banking/bank-records";
 import {
   normalizeClientEmail,
   syncClientContactFromPrimaryUser,
@@ -90,6 +92,34 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       body.baseLocation !== undefined
         ? body.baseLocation?.trim() || null
         : existingExtended?.baseLocation ?? null;
+    // The editor is filled from the profile record, or from the pay record
+    // when there is no profile record. A changed BSB or account number must be
+    // typed twice and is then written to both; untouched numbers are left
+    // alone, so saving a job title never copies one record over the other.
+    const payRecord = body.bankDetails
+      ? await db.user.findUnique({ where: { id: existing.id }, select: { bankBsb: true, bankAccountNumber: true } })
+      : null;
+    const profileBank = existingExtended?.bankDetails ?? null;
+    const payBank =
+      payRecord?.bankBsb || payRecord?.bankAccountNumber
+        ? { bsb: payRecord.bankBsb ?? "", accountNumber: payRecord.bankAccountNumber ?? "" }
+        : null;
+    const submittedBank = body.bankDetails
+      ? { bsb: body.bankDetails.bsb ?? "", accountNumber: body.bankDetails.accountNumber ?? "" }
+      : null;
+    // An older editor is filled from the profile record only. Blank numbers
+    // from it, when the profile record never held any, are not a request to
+    // clear the pay record.
+    const blankOverPayRecordOnly =
+      submittedBank !== null && !profileBank && !digitsOnly(submittedBank.bsb) && !digitsOnly(submittedBank.accountNumber);
+    const bankPlan =
+      body.bankDetails && submittedBank && !blankOverPayRecordOnly
+        ? planBankWrite({
+            submitted: submittedBank,
+            confirmation: { bsb: body.bankDetails.bsbConfirm, accountNumber: body.bankDetails.accountNumberConfirm },
+            formRecord: profileBank ?? payBank,
+          })
+        : null;
     const nextBankDetails =
       body.bankDetails !== undefined
         ? body.bankDetails
@@ -165,6 +195,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       baseLocation: nextBaseLocation,
       bankDetails: nextBankDetails,
     });
+    if (body.bankDetails && bankPlan?.action === "write-both") {
+      await writeBothBankRecords({
+        userId: updated.id,
+        actorUserId: session.user.id,
+        source: "office account editor",
+        entry: {
+          ...bankPlan.numbers,
+          accountName: body.bankDetails.accountName?.trim() ?? "",
+          bankName: body.bankDetails.bankName?.trim() ?? "",
+        },
+      });
+    }
     if (updated.role === Role.CLEANER) {
       await ensureDefaultLearningPaths(session.user.id);
       await autoAssignCleanerLearning(updated.id, session.user.id);
@@ -200,6 +242,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
     return NextResponse.json({ ...updated, extendedProfile, registrationApproved, approvalFollowUp });
   } catch (err: any) {
+    if (err instanceof BankDetailsError) {
+      return NextResponse.json({ error: err.message, code: err.code, field: err.field }, { status: 400 });
+    }
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: getValidationErrorMessage(err, "Update failed.") }, { status });
   }
