@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Page-wide actions in the Invoices and pay header: the Xero connection state,
+ * Page-wide actions in the Invoices and payments header: the Xero connection state,
  * "Billing schedule" (the draft cadence settings) and "New invoice".
  *
  * The schedule opens in a dialog that stays mounted once opened, so unsaved

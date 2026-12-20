@@ -4,7 +4,7 @@
  * Client invoices tab: figures, status chips and filters, the paged table with
  * one action per row, the bulk bar, and the dialogs each action opens.
  *
- * Phones (below 640px, board "Admin phone: Invoices and pay"): the table's own
+ * Phones (below 640px, board "Admin phone: Invoices and payments"): the table's own
  * stacked cards (number, client, period, due, total, owing, status, Xero, the
  * next step and ⋯), filters behind "Filter", and "New invoice" docked at the
  * bottom (hidden while the bulk bar is up) opening a chooser sheet.

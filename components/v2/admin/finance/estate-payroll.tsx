@@ -42,6 +42,14 @@ const STATUS_TONE: Record<string, "neutral" | "info" | "warning" | "success" | "
   FAILED: "danger",
 };
 
+const STAGE_LABEL: Record<string, string> = {
+  DRAFT: "Draft",
+  CONFIRMED: "Confirmed",
+  PROCESSING: "Paying",
+  PAID: "Paid",
+  FAILED: "Failed",
+};
+
 const money = (n: number) =>
   new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(Number(n ?? 0));
 const fmt = (v: string) => new Date(v).toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" });
@@ -115,7 +123,7 @@ export function EstatePayroll({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="e-display-sm">Payroll runs</h2>
+          <h2 className="e-display-sm">Pay runs</h2>
           <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">
             Create a run for a period, then review and process cleaner payouts.
           </p>
@@ -139,7 +147,7 @@ export function EstatePayroll({
                       {run.cleanerCount} {run.cleanerCount === 1 ? "person" : "people"} · paid {run.paidCount}/{run.payoutCount} · created {fmt(run.createdAt)}
                     </p>
                   </div>
-                  <EBadge tone={STATUS_TONE[run.status] ?? "neutral"} soft>{run.status}</EBadge>
+                  <EBadge tone={STATUS_TONE[run.status] ?? "neutral"} soft>{STAGE_LABEL[run.status] ?? run.status}</EBadge>
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[0.8125rem]">
@@ -163,10 +171,10 @@ export function EstatePayroll({
             headers={[
               { label: "Period" },
               { label: "Cleaners", align: "center" },
-              { label: "Paid", align: "center" },
+              { label: "Payments", align: "center" },
               { label: "Total", align: "right" },
-              { label: "Status", align: "center" },
-              { label: "", align: "right" },
+              { label: "Stage", align: "center" },
+              { label: "Next step", align: "right" },
             ]}
           >
             {runs.map((run) => (
@@ -184,7 +192,7 @@ export function EstatePayroll({
                   {run.cleanerCount}
                 </td>
                 <td className="px-4 py-3 text-center e-tnum text-[hsl(var(--e-muted-foreground))]">
-                  {run.paidCount}/{run.payoutCount}
+                  {run.paidCount} of {run.payoutCount} paid
                 </td>
                 <td className="px-4 py-3 text-right">
                   <span className="e-numeral text-[0.9375rem] text-[hsl(var(--e-foreground))]">
@@ -193,7 +201,7 @@ export function EstatePayroll({
                 </td>
                 <td className="px-4 py-3 text-center">
                   <EBadge tone={STATUS_TONE[run.status] ?? "neutral"} soft>
-                    {run.status}
+                    {STAGE_LABEL[run.status] ?? run.status}
                   </EBadge>
                 </td>
                 <td className="px-4 py-3 text-right">

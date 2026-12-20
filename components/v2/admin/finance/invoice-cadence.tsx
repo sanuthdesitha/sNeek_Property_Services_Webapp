@@ -24,7 +24,7 @@ export function InvoiceCadenceSettings() {
     finally { setBusy(false); }
   }
   // Restyled with Estate primitives; it now sits behind "Billing schedule" on
-  // Invoices and pay, which supplies the heading.
+  // Invoices and payments, which supplies the heading.
   return (
     <div className="space-y-3">
       <p className="text-[0.8125rem] text-[hsl(var(--e-text-secondary))]">Selected client logins prepare draft invoices at 8am Sydney time on the 16th and 1st, covering the previous half-month through the full final day. Work must have started by the cutoff; offers and acceptance alone do not qualify. Unfinished work is flagged for office review and reconciliation after completion. Draft preparation does not approve cleaner pay or send, pay or export invoices. Other accounts retain their existing cadence. Requires the scheduled invoice worker.</p>

@@ -29,7 +29,7 @@ describe("admin rail", () => {
 
     const byGroup = (group: string) => items.filter((item) => item.group === group).map((item) => item.label);
     expect(byGroup("Today")).toEqual(["Command", "Jobs", "Calendar", "Live ops", "Approvals", "Messages"]);
-    expect(byGroup("Money")).toEqual(["Invoices and pay", "Quotes and pricing", "Growth"]);
+    expect(byGroup("Money")).toEqual(["Invoices and payments", "Quotes and pricing", "Growth"]);
     expect(byGroup("Setup")).toEqual(["Forms", "Notifications", "Settings", "Activity log"]);
     expect(byGroup("Operations")).toEqual(expect.arrayContaining(["Cases", "Laundry", "Lost and found", "Stock", "Suppliers", "Properties"]));
     expect(byGroup("People and quality")).toEqual(expect.arrayContaining(["People", "Quality", "Insights"]));

@@ -24,6 +24,21 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.20-invoices-and-payments-today",
+    date: "2026-12-20",
+    author: "Invoices and payments opens on Today",
+    items: [
+      {
+        change: "Invoices and pay is now called Invoices and payments and opens on a Today tab that lists what needs the office.",
+        covered: { tourKey: "welcome.admin", version: 2, stepIds: ["where"] },
+      },
+      {
+        change: "The page has a Today tab, Overview is called Reports, and phones choose the tab from a Section list.",
+        noVisibleChange: "The Send an invoice tour starts on the Client invoices tab by its own link. No control on that tab changed.",
+      },
+    ],
+  },
+  {
     release: "2026.12.20-invoice-steps-hold-job",
     date: "2026-12-20",
     author: "Invoice steps for the payee and Hold job for the office",

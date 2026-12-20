@@ -86,7 +86,7 @@ export const OFFICE_PAGE_NAMES: Readonly<Record<string, string>> = {
   hiring: "Hiring",
   quality: "Quality",
   reports: "Insights",
-  finance: "Invoices and pay",
+  finance: "Invoices and payments",
   quotes: "Quotes and pricing",
   growth: "Growth",
   forms: "Forms",
@@ -99,8 +99,8 @@ export const OFFICE_PAGE_NAMES: Readonly<Record<string, string>> = {
   "system/test-as": "Test as",
   diagnostics: "System health",
   // Older pages that are now tabs of a rail page keep their URLs.
-  payroll: "Invoices and pay",
-  "cleaner-invoices": "Invoices and pay",
+  payroll: "Invoices and payments",
+  "cleaner-invoices": "Invoices and payments",
   clients: "People",
   cleaners: "People",
   workforce: "People",
@@ -131,7 +131,7 @@ export function portalOfPath(path: string | null): DenialPortal | null {
   return PORTAL_ROOTS.find(([, pattern]) => pattern.test(pathname))?.[0] ?? null;
 }
 
-/** The office page name for a path ("Invoices and pay"), or null. */
+/** The office page name for a path ("Invoices and payments"), or null. */
 export function officePageName(path: string | null): string | null {
   const safe = safeFromPath(path);
   if (!safe || portalOfPath(safe) !== "admin") return null;

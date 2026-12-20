@@ -114,7 +114,7 @@ describe("Finance overview: no silent default pay rate", () => {
 });
 
 describe("classic finance screens", () => {
-  it("send classic invoice management to Invoices and pay, keeping other params", () => {
+  it("send classic invoice management to Invoices and payments, keeping other params", () => {
     expect(financeTabRedirect("invoices", { tab: "invoices", status: "SENT" })).toBe("/v2/admin/finance?tab=invoices&status=SENT");
     expect(financeTabRedirect("cleaner-invoices", { status: "SUBMITTED" })).toBe("/v2/admin/finance?tab=cleaner-invoices&status=SUBMITTED");
   });
