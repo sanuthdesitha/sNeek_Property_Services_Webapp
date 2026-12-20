@@ -597,6 +597,8 @@ async function validateActiveSession(req: NextRequestWithAuth) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|icon|manifest.json|images|fonts).*)",
+    // robots.txt and sitemap.xml are for search engines and never need a
+    // session; through the middleware they were redirected to sign-in.
+    "/((?!_next/static|_next/image|favicon.ico|icon|manifest.json|images|fonts|robots\\.txt$|sitemap\\.xml$).*)",
   ],
 };
