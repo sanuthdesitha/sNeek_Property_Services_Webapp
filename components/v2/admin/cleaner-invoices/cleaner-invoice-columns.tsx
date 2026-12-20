@@ -27,6 +27,14 @@ import {
 
 export const cleanerReviewHref = (id: string, back?: string) =>
   `/v2/admin/finance/cleaner-invoices/${id}${back ? `?back=${encodeURIComponent(back)}` : ""}`;
+/** "3 not finished" / "All finished", only on an invoice that billed a job before it was finished. */
+export function UnfinishedPill({ row }: { row: CleanerRow }) {
+  if (!row.startedJobCount || row.status === "VOID" || row.status === "CHANGES_REQUESTED") return null;
+  if (row.unfinishedJobCount === null || row.unfinishedJobCount === undefined) return <EPill tone="neutral">Unfinished jobs not checked</EPill>;
+  if (row.unfinishedJobCount === 0) return <EPill tone="ok">All finished</EPill>;
+  return <EPill tone="warn">{row.unfinishedJobCount} not finished</EPill>;
+}
+
 export const cleanerPdfHref = (id: string) => `/api/admin/cleaner-invoices/${id}/pdf?inline=1`;
 
 export function CleanerRowActions({
@@ -124,6 +132,7 @@ export function cleanerColumns(input: {
             </span>
           ) : null}
           {row.amendmentCount ? <EPill tone="warn">Amended by the office</EPill> : null}
+          <UnfinishedPill row={row} />
           {row.xeroOutOfDateSince ? <EPill tone="bad">Needs updating in Xero</EPill> : null}
         </span>
       ),

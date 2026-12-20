@@ -13,6 +13,8 @@ import { cleanerBillLineKind, planCleanerBillAccounts, type CleanerBillLineKind 
 import { getPhase3IntegrationsSettings } from "@/lib/phase3/integrations";
 import { xeroAccountName } from "@/lib/billing/xero-account-name";
 import type { CleanerInvoiceRow } from "./invoice-admin-list-types";
+import { invoiceWorkState } from "./invoice-started-jobs";
+import { heldJobsOf, type HeldJobRecord } from "./invoice-hold-rules";
 
 /** One stored line, as the payee sent it. */
 export type CleanerInvoiceLineView = {
@@ -26,7 +28,41 @@ export type CleanerInvoiceLineView = {
   amount: number | null;
   jobId: string | null;
   jobNumber: string | null;
+  /** How the line's job stands now (2026-12-20). Null or absent when the line is not matched to a job. */
+  work?: CleanerLineWork | null;
 };
+
+/** The job behind a line, as it is now, for the office's check. */
+export type CleanerLineWork = {
+  jobId: string;
+  /** The job was not finished when the invoice was sent: the line pays the time recorded so far. */
+  partJob: boolean;
+  /** A paused job the cleaner chose to add. */
+  addedByCleaner: boolean;
+  state: "FINISHED" | "IN_PROGRESS" | "PAUSED" | "WAITING_APPROVAL" | "OTHER";
+  /** A job form has been submitted for the job. */
+  formSubmitted: boolean;
+  /** This payee's recorded time on the job so far; null when no time is recorded. */
+  recordedMinutes: number | null;
+};
+
+/** Unfinished jobs on the invoice right now, and the jobs the office already held. */
+export type CleanerUnfinishedSummary = {
+  count: number;
+  /** Null when a line's amount is not stored (never shown as $0). */
+  amount: number | null;
+  jobIds: string[];
+  /** The stored total less the unfinished lines: what "Approve finished jobs only" approves. Null when unknown. */
+  totalWithoutUnfinished: number | null;
+  held: HeldJobRecord[];
+};
+
+export function cleanerUnfinishedSummary(lines: CleanerInvoiceLineView[], lineData: unknown, storedTotal: number): CleanerUnfinishedSummary {
+  const open = lines.filter((line) => line.work?.partJob && line.work.state !== "FINISHED");
+  const amount = open.some((line) => line.amount === null) ? null : Math.round(open.reduce((sum, line) => sum + (line.amount ?? 0) * 100, 0)) / 100;
+  const totalWithoutUnfinished = amount === null || !Number.isFinite(storedTotal) ? null : Math.round(storedTotal * 100 - amount * 100) / 100;
+  return { count: open.length, amount, jobIds: open.map((line) => line.work!.jobId), totalWithoutUnfinished, held: heldJobsOf(lineData) };
+}
 
 export type CleanerPayRequestView = {
   id: string;
@@ -66,7 +102,45 @@ export type CleanerXeroView = {
   accounts?: CleanerBillAccountsView;
 };
 
-type StoredLine = { description?: unknown; label?: unknown; jobNumber?: unknown; hours?: unknown; amount?: unknown; unitAmount?: unknown; quantity?: unknown };
+type StoredLine = { description?: unknown; label?: unknown; jobNumber?: unknown; hours?: unknown; amount?: unknown; unitAmount?: unknown; quantity?: unknown; partJobId?: unknown };
+
+type WorkJob = {
+  id: string;
+  status: Parameters<typeof invoiceWorkState>[0];
+  formSubmissions: Array<{ id: string }>;
+  timeLogs: Array<{ startedAt: Date; stoppedAt: Date | null; durationM: number | null }>;
+};
+
+function workStateOf(status: WorkJob["status"]): CleanerLineWork["state"] {
+  if (String(status) === "WAITING_CONTINUATION_APPROVAL") return "WAITING_APPROVAL";
+  const state = invoiceWorkState(status);
+  if (state === "FINISHED") return "FINISHED";
+  if (state === "STARTED") return "IN_PROGRESS";
+  if (state === "PAUSED") return "PAUSED";
+  return "OTHER";
+}
+
+/** Recorded minutes; a running segment counts up to now. Null when nothing is recorded. */
+function recordedMinutesOf(logs: WorkJob["timeLogs"], now: Date): number | null {
+  if (logs.length === 0) return null;
+  let minutes = 0;
+  for (const log of logs) {
+    if (log.stoppedAt) minutes += log.durationM ?? Math.max(0, Math.round((log.stoppedAt.getTime() - log.startedAt.getTime()) / 60000));
+    else minutes += Math.max(0, Math.round((now.getTime() - log.startedAt.getTime()) / 60000));
+  }
+  return minutes;
+}
+
+function lineWork(job: WorkJob, part: { state?: unknown } | undefined, now: Date): CleanerLineWork {
+  return {
+    jobId: job.id,
+    partJob: Boolean(part),
+    addedByCleaner: part?.state === "PAUSED",
+    state: workStateOf(job.status),
+    formSubmitted: job.formSubmissions.length > 0,
+    recordedMinutes: recordedMinutesOf(job.timeLogs, now),
+  };
+}
 
 function finiteOrNull(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
@@ -107,14 +181,26 @@ export async function cleanerInvoiceLines(row: Pick<CleanerInvoiceRow, "cleanerI
   const jobs = jobIds.length
     ? await db.job.findMany({
         where: { id: { in: jobIds } },
-        select: { id: true, jobNumber: true, property: { select: { name: true } }, assignments: { where: { userId: row.cleanerId }, select: { payRate: true } } },
+        select: {
+          id: true,
+          jobNumber: true,
+          status: true,
+          property: { select: { name: true } },
+          assignments: { where: { userId: row.cleanerId }, select: { payRate: true } },
+          formSubmissions: { select: { id: true }, take: 1 },
+          timeLogs: { where: { userId: row.cleanerId }, select: { startedAt: true, stoppedAt: true, durationM: true } },
+        },
       })
     : [];
   const jobById = new Map(jobs.map((job) => [job.id, job]));
+  const partJobs = ((row.lineData as { partJobs?: Record<string, { state?: unknown }> } | null)?.partJobs ?? {}) as Record<string, { state?: unknown }>;
+  const now = new Date();
   return lines.map((line, index) => {
     const description = String(line.description ?? line.label ?? line.jobNumber ?? "Line");
-    const job = index < jobIds.length ? jobById.get(jobIds[index]) : undefined;
-    const matches = Boolean(job?.property?.name && description.includes(job.property.name));
+    // A line that part-paid an unfinished job names its job, so it is matched by that and not by position.
+    const marked = typeof line.partJobId === "string" ? jobById.get(line.partJobId) : undefined;
+    const job = marked ?? (index < jobIds.length ? jobById.get(jobIds[index]) : undefined);
+    const matches = Boolean(marked) || Boolean(job?.property?.name && description.includes(job.property.name));
     return {
       index,
       description,
@@ -123,6 +209,7 @@ export async function cleanerInvoiceLines(row: Pick<CleanerInvoiceRow, "cleanerI
       amount: storedLineAmount(line),
       jobId: matches ? job!.id : null,
       jobNumber: matches ? job!.jobNumber ?? null : null,
+      work: matches ? lineWork(job as WorkJob, partJobs[job!.id], now) : null,
     };
   });
 }

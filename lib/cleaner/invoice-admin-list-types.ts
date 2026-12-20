@@ -58,6 +58,10 @@ export type CleanerInvoiceRow = {
   xeroOutOfDateSince?: string | null;
   /** The amend form's stale-write guard. */
   updatedAt?: string;
+  /** Jobs billed while unfinished (2026-12-20). Optional for older callers and fixtures. */
+  startedJobCount?: number;
+  /** Of those, the jobs still not finished now; null when it could not be read. */
+  unfinishedJobCount?: number | null;
 };
 
 export type CleanerInvoiceCounts = {
