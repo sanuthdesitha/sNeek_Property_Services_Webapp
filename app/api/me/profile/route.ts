@@ -9,6 +9,8 @@ import { getProfilePolicyForUser } from "@/lib/settings";
 import { getUserNotificationPreferences } from "@/lib/notifications/preferences";
 import { profileUpdateSchema } from "@/lib/validations/user";
 import { getValidationErrorMessage } from "@/lib/validations/errors";
+import { BankDetailsError, planBankWrite } from "@/lib/banking/bank-details";
+import { writeBothBankRecords } from "@/lib/banking/bank-records";
 
 // V9 extended profile schema — allowlist of self-updateable fields beyond
 // the legacy name/email/phone/image set already governed by profileUpdateSchema.
@@ -38,6 +40,9 @@ const extendedProfileSchema = z.object({
   bankBsb: z.string().max(10).optional(),
   bankAccountNumber: z.string().max(30).optional(),
   bankAccountName: z.string().max(100).optional(),
+  // The second entry of each number. Never stored.
+  bankBsbConfirm: z.string().max(16).optional(),
+  bankAccountNumberConfirm: z.string().max(32).optional(),
   languages: z.array(z.string()).optional(),
   hasVehicle: z.boolean().optional(),
   vehicleRegoExpiry: z.string().nullable().optional(),
@@ -136,6 +141,9 @@ export async function PATCH(req: NextRequest) {
         image: true,
         profileEditingEnabled: true,
         passwordHash: true,
+        bankBsb: true,
+        bankAccountNumber: true,
+        bankAccountName: true,
       },
     });
     if (!current) {
@@ -211,10 +219,30 @@ export async function PATCH(req: NextRequest) {
       data.image = body.image || null;
     }
 
+    // Bank numbers never go through the generic field loop: a change needs the
+    // number typed twice and is then written to both bank records.
+    const bankKeys = new Set(["bankBsb", "bankAccountNumber", "bankBsbConfirm", "bankAccountNumberConfirm"]);
+    const touchesBankNumbers = extendedBody ? Object.keys(extendedBody).some((key) => bankKeys.has(key)) : false;
+    const bankPlan = touchesBankNumbers && extendedBody
+      ? planBankWrite({
+          submitted: {
+            // Not sent: keep the saved number. Sent as null or "": clear it.
+            bsb: extendedBody.bankBsb === undefined ? current.bankBsb ?? "" : extendedBody.bankBsb ?? "",
+            accountNumber:
+              extendedBody.bankAccountNumber === undefined
+                ? current.bankAccountNumber ?? ""
+                : extendedBody.bankAccountNumber ?? "",
+          },
+          confirmation: { bsb: extendedBody.bankBsbConfirm, accountNumber: extendedBody.bankAccountNumberConfirm },
+          formRecord: { bsb: current.bankBsb ?? "", accountNumber: current.bankAccountNumber ?? "" },
+        })
+      : null;
+
     if (extendedBody) {
       const dateKeys = ["dateOfBirth", "vehicleRegoExpiry", "driverLicenseExpiry"] as const;
       for (const [k, v] of Object.entries(extendedBody)) {
         if (v === undefined) continue;
+        if (bankKeys.has(k)) continue;
         if ((dateKeys as readonly string[]).includes(k)) {
           data[k] = v === null ? null : new Date(v as string);
         } else {
@@ -223,7 +251,7 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    if (Object.keys(data).length === 0 && !emailChangeTo) {
+    if (Object.keys(data).length === 0 && !emailChangeTo && bankPlan?.action !== "write-both") {
       return NextResponse.json({ error: "No changes submitted." }, { status: 400 });
     }
 
@@ -238,9 +266,25 @@ export async function PATCH(req: NextRequest) {
           select: { id: true, name: true, email: true, phone: true, role: true, image: true },
         });
 
+    if (bankPlan?.action === "write-both") {
+      await writeBothBankRecords({
+        userId: current.id,
+        actorUserId: current.id,
+        source: "own profile",
+        entry: {
+          ...bankPlan.numbers,
+          accountName: extendedBody?.bankAccountName ?? current.bankAccountName ?? "",
+          bankName: null,
+        },
+      });
+    }
+
     const emailChange = emailChangeTo ? await startOwnEmailChange(current.id, emailChangeTo) : null;
     return NextResponse.json({ ...updated, emailChange });
   } catch (err: any) {
+    if (err instanceof BankDetailsError) {
+      return NextResponse.json({ error: err.message, code: err.code, field: err.field }, { status: 400 });
+    }
     const status = err.message === "UNAUTHORIZED" ? 401 : 400;
     return NextResponse.json({ error: getValidationErrorMessage(err, "Could not update profile.") }, { status });
   }

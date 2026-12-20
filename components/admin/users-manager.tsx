@@ -17,6 +17,9 @@ import { TwoStepConfirmDialog } from "@/components/shared/two-step-confirm-dialo
 import { ProfileActivityLog } from "@/components/admin/profile-activity-log";
 import { GoogleAddressInput } from "@/components/shared/google-address-input";
 import { toast } from "@/hooks/use-toast";
+import { BankNumberFieldsLegacy } from "@/components/profile/bank-number-fields-legacy";
+import type { BankNumbers } from "@/lib/banking/bank-details";
+import { bankConfirmationPayload, bankNumberProblems } from "@/lib/banking/bank-form";
 
 type AccountRole = "ADMIN" | "OPS_MANAGER" | "QA_INSPECTOR" | "CLEANER" | "CLIENT" | "LAUNDRY";
 
@@ -76,6 +79,7 @@ export function UsersManager({ canManage, embedded = false }: { canManage: boole
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingOverride, setSavingOverride] = useState(false);
+  const [editBankConfirm, setEditBankConfirm] = useState({ bsbConfirm: "", accountNumberConfirm: "" });
   const [availabilityByCleaner, setAvailabilityByCleaner] = useState<Record<string, string>>({});
   const [roleFilter, setRoleFilter] = useState<"all" | string>("all");
   const [editingUser, setEditingUser] = useState<UserItem | null>(null);
@@ -314,7 +318,17 @@ export function UsersManager({ canManage, embedded = false }: { canManage: boole
     }
   }
 
+  const editOnFile = editingUser?.extendedProfile?.bankDetails;
+  const editSavedBank: BankNumbers | null =
+    editOnFile?.bsb || editOnFile?.accountNumber ? { bsb: editOnFile.bsb ?? "", accountNumber: editOnFile.accountNumber ?? "" } : null;
+  const editBankDraft = {
+    bsb: accountForm.bankDetails.bsb,
+    accountNumber: accountForm.bankDetails.accountNumber,
+    ...editBankConfirm,
+  };
+
   function openEditor(user: UserItem) {
+    setEditBankConfirm({ bsbConfirm: "", accountNumberConfirm: "" });
     const roleDefault = rolePolicyDefaults[user.role] ?? {
       canEditName: true,
       canEditPhone: true,
@@ -361,6 +375,14 @@ export function UsersManager({ canManage, embedded = false }: { canManage: boole
       return;
     }
 
+    if (accountForm.role === "CLEANER" || accountForm.role === "LAUNDRY") {
+      const bankProblem = Object.values(bankNumberProblems(editBankDraft, editSavedBank))[0];
+      if (bankProblem) {
+        toast({ title: "Check the bank numbers", description: bankProblem, variant: "destructive" });
+        return;
+      }
+    }
+
     setBusyUserId(editingUser.id);
     try {
       const updateRes = await fetch(`/api/admin/users/${editingUser.id}`, {
@@ -388,6 +410,7 @@ export function UsersManager({ canManage, embedded = false }: { canManage: boole
                   bankName: accountForm.bankDetails.bankName.trim(),
                   bsb: accountForm.bankDetails.bsb.trim(),
                   accountNumber: accountForm.bankDetails.accountNumber.trim(),
+                  ...bankConfirmationPayload(editBankDraft, editSavedBank),
                 }
               : null,
         }),
@@ -1112,36 +1135,18 @@ export function UsersManager({ canManage, embedded = false }: { canManage: boole
                         }
                       />
                     </div>
-                    <div className="space-y-1.5">
-                        <Label>BSB</Label>
-                        <Input
-                          inputMode="numeric"
-                          maxLength={7}
-                          placeholder="123456"
-                          value={accountForm.bankDetails.bsb}
-                          onChange={(e) =>
-                            setAccountForm((prev) => ({
-                            ...prev,
-                            bankDetails: { ...prev.bankDetails, bsb: e.target.value },
-                          }))
-                        }
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                        <Label>Account number</Label>
-                        <Input
-                          inputMode="numeric"
-                          maxLength={10}
-                          placeholder="6 to 10 digits"
-                          value={accountForm.bankDetails.accountNumber}
-                          onChange={(e) =>
-                            setAccountForm((prev) => ({
-                            ...prev,
-                            bankDetails: { ...prev.bankDetails, accountNumber: e.target.value },
-                          }))
-                        }
-                      />
-                    </div>
+                    <BankNumberFieldsLegacy
+                      draft={editBankDraft}
+                      saved={editSavedBank}
+                      disabled={busyUserId === editingUser?.id}
+                      onChange={(numbers) => {
+                        setAccountForm((prev) => ({
+                          ...prev,
+                          bankDetails: { ...prev.bankDetails, bsb: numbers.bsb, accountNumber: numbers.accountNumber },
+                        }));
+                        setEditBankConfirm({ bsbConfirm: numbers.bsbConfirm, accountNumberConfirm: numbers.accountNumberConfirm });
+                      }}
+                    />
                   </div>
                 </div>
               ) : null}

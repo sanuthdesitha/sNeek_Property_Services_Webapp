@@ -11,6 +11,8 @@ import {
 import { notifyAdminsOfNewProfile } from "@/lib/notifications/profile-created";
 import { onboardingProfileSchema } from "@/lib/validations/user";
 import { getValidationErrorMessage } from "@/lib/validations/errors";
+import { BankDetailsError, planBankWrite } from "@/lib/banking/bank-details";
+import { fillEmptyBankRecord, writeBothBankRecords } from "@/lib/banking/bank-records";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
 
 export async function GET() {
@@ -61,6 +63,18 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "User not found." }, { status: 404 });
     }
 
+    // The onboarding form is filled from the profile record. A changed number
+    // must be typed twice and is then written to both bank records; untouched
+    // numbers are left alone in both.
+    const profileBefore = await getUserExtendedProfile(user.id);
+    const bankPlan = body.bankDetails
+      ? planBankWrite({
+          submitted: { bsb: body.bankDetails.bsb ?? "", accountNumber: body.bankDetails.accountNumber ?? "" },
+          confirmation: { bsb: body.bankDetails.bsbConfirm, accountNumber: body.bankDetails.accountNumberConfirm },
+          formRecord: profileBefore?.bankDetails ?? null,
+        })
+      : null;
+
     const userUpdate: { name?: string; phone?: string | null } = {};
     if (body.name !== undefined) userUpdate.name = body.name;
     if (body.phone !== undefined) userUpdate.phone = body.phone || null;
@@ -71,20 +85,38 @@ export async function PATCH(req: NextRequest) {
     const resolvedContactNumber =
       body.contactNumber !== undefined ? body.contactNumber : body.phone !== undefined ? body.phone : undefined;
 
-    const extendedProfile = await upsertUserExtendedProfile(user.id, {
+    const upsertedProfile = await upsertUserExtendedProfile(user.id, {
       businessName: body.businessName,
       abn: body.abn,
       address: body.address,
       contactNumber: resolvedContactNumber,
+      // Names only here. The numbers are written below, to both records.
       bankDetails: body.bankDetails
         ? {
             accountName: body.bankDetails.accountName ?? "",
             bankName: body.bankDetails.bankName ?? "",
-            bsb: body.bankDetails.bsb ?? "",
-            accountNumber: body.bankDetails.accountNumber ?? "",
+            bsb: profileBefore?.bankDetails?.bsb ?? "",
+            accountNumber: profileBefore?.bankDetails?.accountNumber ?? "",
           }
         : undefined,
     });
+    if (body.bankDetails && bankPlan?.action === "write-both") {
+      await writeBothBankRecords({
+        userId: user.id,
+        actorUserId: user.id,
+        source: "onboarding",
+        entry: {
+          ...bankPlan.numbers,
+          accountName: body.bankDetails.accountName ?? "",
+          bankName: body.bankDetails.bankName ?? "",
+        },
+      });
+    }
+    if (body.bankDetails) {
+      await fillEmptyBankRecord({ userId: user.id, actorUserId: user.id, source: "onboarding" });
+    }
+    const extendedProfile =
+      (bankPlan?.action === "write-both" ? await getUserExtendedProfile(user.id) : null) ?? upsertedProfile;
 
     const currentState = await getAuthUserState(user.id);
     const missingFields = getMissingRequiredProfileFields(user.role as Role, extendedProfile);
@@ -128,6 +160,9 @@ export async function PATCH(req: NextRequest) {
       onboardingComplete: nextState.tutorialSeen && missingFields.length === 0,
     });
   } catch (err: any) {
+    if (err instanceof BankDetailsError) {
+      return NextResponse.json({ error: err.message, code: err.code, field: err.field }, { status: 400 });
+    }
     const status = err.message === "UNAUTHORIZED" ? 401 : 400;
     return NextResponse.json({ error: getValidationErrorMessage(err, "Could not save onboarding.") }, { status });
   }

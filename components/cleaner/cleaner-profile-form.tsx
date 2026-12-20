@@ -17,6 +17,16 @@ import {
 import { AddressAutocomplete } from "@/components/ui/address-autocomplete";
 import { ProfileEditingLockedBanner } from "@/components/profile/profile-editing-locked-banner";
 import type { AddressResult } from "@/lib/google-maps/types";
+import { Button } from "@/components/ui/button";
+import { BankNumberFieldsLegacy } from "@/components/profile/bank-number-fields-legacy";
+import type { BankNumbers } from "@/lib/banking/bank-details";
+import {
+  bankConfirmationPayload,
+  bankNumberProblems,
+  bankNumbersChanged,
+  emptyBankNumberDraft,
+  type BankNumberDraft,
+} from "@/lib/banking/bank-form";
 
 type VisaStatus = "CITIZEN" | "PERMANENT_RESIDENT" | "WORK_VISA" | "STUDENT_VISA" | "OTHER";
 type EmploymentType = "CONTRACTOR" | "CASUAL" | "PART_TIME" | "FULL_TIME";
@@ -93,8 +103,14 @@ export function CleanerProfileForm({
   const [visaStatus, setVisaStatus] = React.useState<VisaStatus | "">(user.visaStatus ?? "");
   const [abn, setAbn] = React.useState(user.abn ?? "");
 
-  const [bankBsb, setBankBsb] = React.useState(user.bankBsb ?? "");
-  const [bankAccountNumber, setBankAccountNumber] = React.useState(user.bankAccountNumber ?? "");
+  const savedBank = React.useMemo<BankNumbers | null>(
+    () => (user.bankBsb || user.bankAccountNumber ? { bsb: user.bankBsb ?? "", accountNumber: user.bankAccountNumber ?? "" } : null),
+    [user.bankBsb, user.bankAccountNumber],
+  );
+  const [bankNumbers, setBankNumbers] = React.useState<BankNumberDraft>(() => emptyBankNumberDraft(savedBank));
+  const [bankConfirmForced, setBankConfirmForced] = React.useState(false);
+  const [bankSaving, setBankSaving] = React.useState(false);
+  const [bankError, setBankError] = React.useState<string | null>(null);
   const [bankAccountName, setBankAccountName] = React.useState(user.bankAccountName ?? "");
 
   const [languagesText, setLanguagesText] = React.useState((user.languages ?? []).join(", "));
@@ -124,6 +140,44 @@ export function CleanerProfileForm({
       setError(e.message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  /** Bank numbers save together, on the button, and only after each is typed twice. */
+  async function saveBankNumbers() {
+    const problem = Object.values(bankNumberProblems(bankNumbers, savedBank, bankConfirmForced))[0];
+    if (problem) {
+      setBankError(problem);
+      return;
+    }
+    const confirmation = bankConfirmationPayload(bankNumbers, savedBank, bankConfirmForced);
+    setBankSaving(true);
+    setBankError(null);
+    try {
+      const res = await fetch("/api/me/profile", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          bankBsb: bankNumbers.bsb,
+          bankAccountNumber: bankNumbers.accountNumber,
+          bankBsbConfirm: confirmation?.bsbConfirm,
+          bankAccountNumberConfirm: confirmation?.accountNumberConfirm,
+        }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+      if (!res.ok) {
+        if (body.code?.startsWith("BANK_")) setBankConfirmForced(true);
+        setBankError(body.error || `Save failed (${res.status}). Your numbers are still here.`);
+        return;
+      }
+      setBankConfirmForced(false);
+      setBankNumbers({ ...bankNumbers, bsbConfirm: "", accountNumberConfirm: "" });
+      setSavedAt(Date.now());
+      router.refresh();
+    } catch {
+      setBankError("Could not save. Check your connection; your numbers are still here.");
+    } finally {
+      setBankSaving(false);
     }
   }
 
@@ -362,26 +416,27 @@ export function CleanerProfileForm({
               onBlur={() => bankAccountName !== (user.bankAccountName ?? "") && patch({ bankAccountName })}
             />
           </FormField>
-          <FormField id="bankBsb" label="BSB">
-            <Input
-              id="bankBsb"
-              value={bankBsb}
-              placeholder="e.g. 062-000"
-              onChange={(e) => setBankBsb(e.target.value)}
-              onBlur={() => bankBsb !== (user.bankBsb ?? "") && patch({ bankBsb })}
-            />
-          </FormField>
-          <FormField id="bankAccountNumber" label="Account number" className="sm:col-span-2">
-            <Input
-              id="bankAccountNumber"
-              value={bankAccountNumber}
-              onChange={(e) => setBankAccountNumber(e.target.value)}
-              onBlur={() =>
-                bankAccountNumber !== (user.bankAccountNumber ?? "") &&
-                patch({ bankAccountNumber })
-              }
-            />
-          </FormField>
+          <BankNumberFieldsLegacy
+            draft={bankNumbers}
+            saved={savedBank}
+            forced={bankConfirmForced}
+            disabled={bankSaving}
+            onChange={setBankNumbers}
+          />
+          <div className="space-y-2 sm:col-span-2">
+            {bankError ? (
+              <p role="alert" className="text-sm font-medium text-destructive">
+                {bankError}
+              </p>
+            ) : null}
+            <Button
+              type="button"
+              disabled={bankSaving || !bankNumbersChanged(bankNumbers, savedBank, bankConfirmForced)}
+              onClick={() => void saveBankNumbers()}
+            >
+              {bankSaving ? "Saving…" : "Save bank numbers"}
+            </Button>
+          </div>
         </CardContent>
       </Card>
 

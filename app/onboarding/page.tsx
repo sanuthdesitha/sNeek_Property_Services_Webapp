@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { BankNumberFieldsLegacy } from "@/components/profile/bank-number-fields-legacy";
+import type { BankNumbers } from "@/lib/banking/bank-details";
+import { bankConfirmationPayload, bankNumberProblems } from "@/lib/banking/bank-form";
 import { useRouter } from "next/navigation";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -74,7 +77,11 @@ export default function OnboardingPage() {
     bankName: "",
     bsb: "",
     accountNumber: "",
+    bsbConfirm: "",
+    accountNumberConfirm: "",
   });
+  const [savedBank, setSavedBank] = useState<BankNumbers | null>(null);
+  const [bankConfirmForced, setBankConfirmForced] = useState(false);
 
   const role = data?.user.role;
   const needsBusiness = role === "CLIENT" || role === "LAUNDRY";
@@ -103,7 +110,11 @@ export default function OnboardingPage() {
         bankName: body.extendedProfile?.bankDetails?.bankName ?? "",
         bsb: body.extendedProfile?.bankDetails?.bsb ?? "",
         accountNumber: body.extendedProfile?.bankDetails?.accountNumber ?? "",
+        bsbConfirm: "",
+        accountNumberConfirm: "",
       });
+      const onFile = body.extendedProfile?.bankDetails;
+      setSavedBank(onFile?.bsb || onFile?.accountNumber ? { bsb: onFile.bsb ?? "", accountNumber: onFile.accountNumber ?? "" } : null);
       setLoading(false);
     }
     load();
@@ -122,6 +133,14 @@ export default function OnboardingPage() {
 
   async function handleSave() {
     setError(null);
+    const numberDraft = { bsb: form.bsb, bsbConfirm: form.bsbConfirm, accountNumber: form.accountNumber, accountNumberConfirm: form.accountNumberConfirm };
+    if (needsBank) {
+      const problem = Object.values(bankNumberProblems(numberDraft, savedBank, bankConfirmForced))[0];
+      if (problem) {
+        setError(problem);
+        return;
+      }
+    }
     setSaving(true);
     const res = await fetch("/api/me/onboarding", {
       method: "PATCH",
@@ -138,6 +157,7 @@ export default function OnboardingPage() {
               bankName: form.bankName,
               bsb: form.bsb,
               accountNumber: form.accountNumber,
+              ...bankConfirmationPayload(numberDraft, savedBank, bankConfirmForced),
             }
           : undefined,
         tutorialSeen: tutorialDone,
@@ -146,6 +166,7 @@ export default function OnboardingPage() {
     const body = (await res.json().catch(() => ({}))) as any;
     setSaving(false);
     if (!res.ok) {
+      if (typeof body.code === "string" && body.code.startsWith("BANK_")) setBankConfirmForced(true);
       setError(body.error ?? "Could not save onboarding.");
       return;
     }
@@ -296,26 +317,13 @@ export default function OnboardingPage() {
                     onChange={(e) => setForm((prev) => ({ ...prev, bankName: e.target.value }))}
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label>BSB</Label>
-                  <Input
-                    inputMode="numeric"
-                    maxLength={7}
-                    placeholder="123456"
-                    value={form.bsb}
-                    onChange={(e) => setForm((prev) => ({ ...prev, bsb: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Account number</Label>
-                  <Input
-                    inputMode="numeric"
-                    maxLength={10}
-                    placeholder="6 to 10 digits"
-                    value={form.accountNumber}
-                    onChange={(e) => setForm((prev) => ({ ...prev, accountNumber: e.target.value }))}
-                  />
-                </div>
+                <BankNumberFieldsLegacy
+                  saved={savedBank}
+                  forced={bankConfirmForced}
+                  disabled={saving}
+                  draft={{ bsb: form.bsb, bsbConfirm: form.bsbConfirm, accountNumber: form.accountNumber, accountNumberConfirm: form.accountNumberConfirm }}
+                  onChange={(numbers) => setForm((prev) => ({ ...prev, ...numbers }))}
+                />
               </div>
             </>
           ) : null}

@@ -4,6 +4,7 @@
  */
 import type { UserExtendedProfile } from "@/lib/accounts/user-details";
 import type { PayrollIdentity } from "./person-types";
+import { bankMismatchMessage, compareBankRecords } from "@/lib/banking/bank-details";
 
 type PayrollUser = {
   phone: string | null;
@@ -80,6 +81,9 @@ export function buildPayrollIdentity(user: PayrollUser, extended: UserExtendedPr
             .filter(Boolean)
             .join(" · ") || null
         : null,
+      bankMismatch: bankMismatchMessage(
+        compareBankRecords({ bsb: user.bankBsb ?? "", accountNumber: user.bankAccountNumber ?? "" }, extendedBank),
+      ),
       payoutMethod: prettify(user.preferredPayoutMethod),
       department: extended?.department ?? null,
       baseLocation: extended?.baseLocation ?? null,

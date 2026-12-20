@@ -21,6 +21,8 @@ import { EPasskeySection } from "@/components/v2/shared/passkey-section";
 import { OnboardingFields, EMPTY_ONBOARDING_FORM, type OnboardingForm } from "@/components/v2/onboarding/onboarding-fields";
 import { firstStepWithMissing, onboardingSteps, roleBusinessOptional, roleNeedsBank, roleNeedsBusiness } from "@/lib/onboarding/steps";
 import { toneNoticeClass } from "@/components/v2/ui/tone-band";
+import type { BankNumbers } from "@/lib/banking/bank-details";
+import { bankConfirmationPayload, bankNumberProblems } from "@/lib/banking/bank-form";
 
 type OnboardingResponse = {
   user: { name: string | null; phone: string | null; role: string };
@@ -34,7 +36,7 @@ type OnboardingResponse = {
   missingFields?: string[];
 };
 
-type SaveResponse = { error?: string; onboardingComplete?: boolean; missingFields?: string[] };
+type SaveResponse = { error?: string; code?: string; onboardingComplete?: boolean; missingFields?: string[] };
 
 function fieldLabel(field: string): string {
   if (field === "contactNumber") return "phone";
@@ -52,6 +54,8 @@ export default function V2OnboardingPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
+  const [savedBank, setSavedBank] = useState<BankNumbers | null>(null);
+  const [bankConfirmForced, setBankConfirmForced] = useState(false);
 
   const role = data?.user.role;
   const needsBusiness = roleNeedsBusiness(role);
@@ -80,7 +84,12 @@ export default function V2OnboardingPage() {
         bankName: body.extendedProfile?.bankDetails?.bankName ?? "",
         bsb: body.extendedProfile?.bankDetails?.bsb ?? "",
         accountNumber: body.extendedProfile?.bankDetails?.accountNumber ?? "",
+        bsbConfirm: "",
+        accountNumberConfirm: "",
       });
+      const onFile = body.extendedProfile?.bankDetails;
+      setSavedBank(onFile?.bsb || onFile?.accountNumber ? { bsb: onFile.bsb ?? "", accountNumber: onFile.accountNumber ?? "" } : null);
+      setBankConfirmForced(false);
     } catch {
       setLoadError("Your details could not be loaded. Check your connection.");
     } finally {
@@ -108,6 +117,16 @@ export default function V2OnboardingPage() {
 
   async function save() {
     setError(null);
+    const numberDraft = { bsb: form.bsb, bsbConfirm: form.bsbConfirm, accountNumber: form.accountNumber, accountNumberConfirm: form.accountNumberConfirm };
+    if (needsBank) {
+      const problem = Object.values(bankNumberProblems(numberDraft, savedBank, bankConfirmForced))[0];
+      if (problem) {
+        const bankStep = steps.findIndex((entry) => entry.key === "bank");
+        if (bankStep >= 0) setStepIndex(bankStep);
+        setError(problem);
+        return;
+      }
+    }
     setSaving(true);
     try {
       const res = await fetch("/api/me/onboarding", {
@@ -120,13 +139,24 @@ export default function V2OnboardingPage() {
           businessName: needsBusiness ? form.businessName : undefined,
           abn: needsBusiness ? form.abn : undefined,
           bankDetails: needsBank
-            ? { accountName: form.accountName, bankName: form.bankName, bsb: form.bsb, accountNumber: form.accountNumber }
+            ? {
+                accountName: form.accountName,
+                bankName: form.bankName,
+                bsb: form.bsb,
+                accountNumber: form.accountNumber,
+                ...bankConfirmationPayload(numberDraft, savedBank, bankConfirmForced),
+              }
             : undefined,
           tutorialSeen: true,
         }),
       });
       const body = (await res.json().catch(() => ({}))) as SaveResponse;
       if (!res.ok) {
+        if (body.code === "BANK_CONFIRM_REQUIRED" || body.code === "BANK_CONFIRM_MISMATCH" || body.code === "BANK_FORMAT") {
+          setBankConfirmForced(true);
+          const bankStep = steps.findIndex((entry) => entry.key === "bank");
+          if (bankStep >= 0) setStepIndex(bankStep);
+        }
         setError(body.error ?? "Could not save. Please try again.");
         return;
       }
@@ -188,7 +218,7 @@ export default function V2OnboardingPage() {
             <div className="space-y-5">
               <EStageBar label="Setup steps" stages={stageStates} />
               <fieldset disabled={saving} className="space-y-5">
-                {step && step.key !== "finish" ? <OnboardingFields step={step.key} form={form} onChange={set} businessOptional={roleBusinessOptional(role)} /> : null}
+                {step && step.key !== "finish" ? <OnboardingFields step={step.key} form={form} onChange={set} businessOptional={roleBusinessOptional(role)} savedBank={savedBank} bankConfirmForced={bankConfirmForced} /> : null}
                 {isLast ? (
                   <div className="space-y-4">
                     <h2 className="text-[1rem] font-[600]">Ready when you are</h2>

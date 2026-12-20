@@ -3,6 +3,7 @@ import { hashPassword } from "@/lib/auth/password-policy";
 import { randomBytes } from "node:crypto";
 import { Prisma, Role } from "@prisma/client";
 import { db } from "@/lib/db";
+import { fillEmptyBankRecord } from "@/lib/banking/bank-records";
 import { logger } from "@/lib/logger";
 import {
   buildInvitationUrl,
@@ -258,6 +259,10 @@ async function prepareAccount(options: AccountCreateOptions, created: CreatedRow
         }
       : null,
   });
+  // A new account has one set of bank details: both records get it.
+  if (input.bankDetails) {
+    await fillEmptyBankRecord({ userId: created.user.id, actorUserId: actor.id, source: "account creation" });
+  }
   await upsertAuthUserState(created.user.id, {
     requiresOnboarding: true,
     tutorialSeen: false,

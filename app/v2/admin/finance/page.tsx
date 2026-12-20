@@ -19,6 +19,8 @@ import { FINANCE_TAB_LABEL, type FinanceTabKey } from "@/components/v2/admin/fin
 import { MoneyHeaderActions, type XeroConnectionSummary } from "@/components/v2/admin/finance/money-header-actions";
 import { FinanceOverview } from "@/components/v2/admin/finance/finance-overview";
 import { EstateInvoices } from "@/components/v2/admin/finance/estate-invoices";
+import { BankMismatchNotice } from "@/components/v2/admin/finance/bank-mismatch-notice";
+import { listBankRecordMismatches } from "@/lib/banking/bank-records";
 import { EstatePayroll, type EstatePayrollRun } from "@/components/v2/admin/finance/estate-payroll";
 import { EstatePayAdjustments } from "@/components/v2/admin/finance/pay-adjustments";
 import { EstateTimeAdjustments } from "@/components/v2/admin/finance/time-adjustments";
@@ -87,12 +89,17 @@ async function loadPayroll() {
 }
 
 async function PayRunsTab() {
-  const [summary, payroll] = await Promise.all([getFinanceHubSummary(), loadPayroll()]);
+  const [summary, payroll, bankMismatches] = await Promise.all([
+    getFinanceHubSummary(),
+    loadPayroll(),
+    listBankRecordMismatches(),
+  ]);
   const lastRunLabel = summary.lastRun
     ? `${format(new Date(summary.lastRun.periodStart), "dd MMM")} – ${format(new Date(summary.lastRun.periodEnd), "dd MMM")}`
     : "No runs yet";
   return (
     <div className="space-y-4">
+      <BankMismatchNotice rows={bankMismatches} />
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <EKpiLink label="Payroll due (MTD)" value={money(summary.payrollDue)} tone={summary.payrollDue > 0 ? "info" : "neutral"} />
         <EKpiLink label={`Last run · ${lastRunLabel}`} value={summary.lastRun ? money(summary.lastRun.grandTotal) : "—"} tone="gold" />
