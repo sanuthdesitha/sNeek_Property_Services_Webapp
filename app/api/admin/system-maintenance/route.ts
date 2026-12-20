@@ -1,6 +1,6 @@
 /**
  * Settings › System › Maintenance mode (build brief feature 3, 2026-12-20).
- * GET the switch and its history; PUT { enabled, message }. ADMIN only, live
+ * GET the switch, its history and the work under way; PUT { enabled, message, expectedBackAt? }. ADMIN only, live
  * session and role on every call; an operations manager cannot change it.
  * The administrator's own requests pass the gate, so it can always be turned off.
  */
@@ -10,6 +10,7 @@ import { requireRole } from "@/lib/auth/session";
 import {
   SystemMaintenanceError,
   loadSystemMaintenance,
+  maintenanceActivity,
   maintenanceHistory,
   setSystemMaintenance,
   systemMaintenanceInput,
@@ -29,8 +30,8 @@ function failure(err: unknown, fallback: string) {
 export async function GET() {
   try {
     await requireRole([Role.ADMIN]);
-    const [state, history] = await Promise.all([loadSystemMaintenance(), maintenanceHistory()]);
-    return NextResponse.json({ state, history }, { headers: privateHeaders });
+    const [state, history, activity] = await Promise.all([loadSystemMaintenance(), maintenanceHistory(), maintenanceActivity()]);
+    return NextResponse.json({ state, history, activity }, { headers: privateHeaders });
   } catch (err) {
     return failure(err, "Could not load maintenance mode.");
   }
@@ -48,8 +49,8 @@ export async function PUT(req: NextRequest) {
     const parsed = systemMaintenanceInput.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Check the message.", code: "INVALID_INPUT" }, { status: 400, headers: privateHeaders });
     const state = await setSystemMaintenance({ id: session.user.id, role: session.user.role as Role }, parsed.data);
-    const history = await maintenanceHistory();
-    return NextResponse.json({ state, history }, { headers: privateHeaders });
+    const [history, activity] = await Promise.all([maintenanceHistory(), maintenanceActivity()]);
+    return NextResponse.json({ state, history, activity }, { headers: privateHeaders });
   } catch (err) {
     return failure(err, "Maintenance mode was not changed.");
   }

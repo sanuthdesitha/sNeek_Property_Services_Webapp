@@ -122,6 +122,45 @@ describe.skipIf(!url)("maintenance mode (database)", () => {
     expect((await deps!.readState()).enforcing).toBe(false);
   });
 
+  it("keeps who closed it and when, an expected-back time, and how long it was closed", async () => {
+    await setPilot("ON");
+    await m.client.auditLog.deleteMany({ where: { entity: "SystemMaintenance" } });
+    const start = new Date("2026-12-20T03:00:00.000Z");
+    const back = "2026-12-20T03:30:00.000Z";
+    await expect(
+      setSystemMaintenance({ id: adminId, role: Role.ADMIN }, { enabled: true, message: MESSAGE, expectedBackAt: "2026-12-20T02:59:00.000Z" }, start),
+    ).rejects.toMatchObject({ status: 400, code: "INVALID_EXPECTED_BACK" });
+    await expect(
+      setSystemMaintenance({ id: adminId, role: Role.ADMIN }, { enabled: true, message: MESSAGE, expectedBackAt: "2026-12-28T03:00:00.000Z" }, start),
+    ).rejects.toMatchObject({ code: "INVALID_EXPECTED_BACK" });
+    const on = await setSystemMaintenance({ id: adminId, role: Role.ADMIN }, { enabled: true, message: MESSAGE, expectedBackAt: back }, start);
+    expect(on).toMatchObject({ enabled: true, startedAt: start.toISOString(), startedByName: "Hannah Lee", expectedBackAt: back });
+    // A later save without the field keeps the time; the start stays with the first administrator.
+    const later = new Date("2026-12-20T03:40:00.000Z");
+    const kept = await setSystemMaintenance({ id: extraAdminId, role: Role.ADMIN }, { enabled: true, message: "Nearly done, thank you." }, later);
+    expect(kept).toMatchObject({ startedAt: start.toISOString(), startedByName: "Hannah Lee", expectedBackAt: back });
+    // A passed time is shown as overdue; it never opens the system.
+    expect((await deps!.readState()).enforcing).toBe(true);
+    const extended = await setSystemMaintenance(
+      { id: extraAdminId, role: Role.ADMIN },
+      { enabled: true, message: "Nearly done, thank you.", expectedBackAt: "2026-12-20T04:00:00.000Z" },
+      later,
+    );
+    expect(extended.expectedBackAt).toBe("2026-12-20T04:00:00.000Z");
+    const off = await setSystemMaintenance({ id: adminId, role: Role.ADMIN }, { enabled: false, message: "Nearly done, thank you." }, new Date("2026-12-20T03:45:00.000Z"));
+    expect(off).toMatchObject({ enabled: false, startedAt: null, startedByName: null, expectedBackAt: null });
+    const history = await maintenanceHistory();
+    expect(history.map((row) => row.action)).toEqual([
+      "SYSTEM_MAINTENANCE_OFF",
+      "SYSTEM_MAINTENANCE_EXPECTED_BACK",
+      "SYSTEM_MAINTENANCE_MESSAGE",
+      "SYSTEM_MAINTENANCE_ON",
+    ]);
+    expect(history[0].closedMinutes).toBe(45);
+    expect(history[1].expectedBackAt).toBe("2026-12-20T04:00:00.000Z");
+    expect(history[3].expectedBackAt).toBe(back);
+  });
+
   it("checks administrators live: main role or added role, active only", async () => {
     expect(await deps!.isActiveAdmin(adminId)).toBe(true);
     expect(await deps!.isActiveAdmin(extraAdminId)).toBe(true);
