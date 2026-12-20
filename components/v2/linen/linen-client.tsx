@@ -19,36 +19,66 @@ export const linenHintClass = "text-[0.75rem] text-[hsl(var(--e-muted-foreground
 export type LinenResource<T> =
   | { status: "loading"; data: null; error: null }
   | { status: "failed"; data: null; error: string }
-  | { status: "ready"; data: T; error: null };
+  | { status: "ready"; data: T; error: null; stale: boolean };
 
+/**
+ * Reads one linen resource. A different URL starts from "loading", so one
+ * property or job never shows another's data. Reloading the same URL keeps
+ * what is on screen (and so the drafts typed into it) while the new answer
+ * is fetched; if that refresh fails the old data stays and is marked stale.
+ */
 export function useLinenResource<T>(url: string | null): { resource: LinenResource<T>; reload: () => void; setData: (data: T) => void } {
   const [resource, setResource] = React.useState<LinenResource<T>>({ status: "loading", data: null, error: null });
   const [attempt, setAttempt] = React.useState(0);
+  const shown = React.useRef<{ url: string; data: T } | null>(null);
 
   React.useEffect(() => {
     if (!url) return;
     const controller = new AbortController();
-    setResource({ status: "loading", data: null, error: null });
+    const kept = shown.current && shown.current.url === url ? shown.current.data : null;
+    if (kept === null) {
+      shown.current = null;
+      setResource({ status: "loading", data: null, error: null });
+    }
+    const fail = (message: string) => {
+      if (kept === null) setResource({ status: "failed", data: null, error: message });
+      else setResource({ status: "ready", data: kept, error: null, stale: true });
+    };
     (async () => {
       try {
         const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
         const body = await response.json().catch(() => null);
         if (controller.signal.aborted) return;
         if (!response.ok || !body) {
-          setResource({ status: "failed", data: null, error: body?.error || "Linen could not be loaded." });
+          fail(body?.error || "Linen could not be loaded.");
           return;
         }
-        setResource({ status: "ready", data: body as T, error: null });
+        shown.current = { url, data: body as T };
+        setResource({ status: "ready", data: body as T, error: null, stale: false });
       } catch {
-        if (!controller.signal.aborted) setResource({ status: "failed", data: null, error: "No connection. Linen could not be loaded." });
+        if (!controller.signal.aborted) fail("No connection. Linen could not be loaded.");
       }
     })();
     return () => controller.abort();
   }, [url, attempt]);
 
   const reload = React.useCallback(() => setAttempt((value) => value + 1), []);
-  const setData = React.useCallback((data: T) => setResource({ status: "ready", data, error: null }), []);
+  const setData = React.useCallback((data: T) => {
+    if (url) shown.current = { url, data };
+    setResource({ status: "ready", data, error: null, stale: false });
+  }, [url]);
   return { resource, reload, setData };
+}
+
+/** Shown above data that could not be refreshed after a save. */
+export function LinenStaleNotice({ stale, reload }: { stale: boolean; reload: () => void }) {
+  if (!stale) return null;
+  return (
+    <p role="status" className="flex flex-wrap items-center gap-x-2 text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">
+      Could not refresh. This is what was loaded earlier.
+      <button type="button" className="font-semibold underline" onClick={reload}>Try again</button>
+    </p>
+  );
 }
 
 export type LinenPostResult<T> = { ok: true; data: T } | { ok: false; error: string };

@@ -145,6 +145,16 @@ describe.skipIf(!url)("linen tracking", () => {
     await expect(loadRunLinen({ id: other, role: Role.CLEANER }, { jobId: id })).rejects.toThrow("not assigned");
   });
 
+  it("refuses an empty count with nothing to differ from, and treats an empty bag after a count as a difference", async () => {
+    await expect(recordPieceCount({ id: cleaner, role: Role.CLEANER }, count("CLEANER_PACKED", 0, 0))).rejects.toThrow("Nothing was counted");
+    await expect(recordPieceCount({ id: laundry, role: Role.LAUNDRY }, count("LAUNDRY_RECEIVED", 0, 0))).rejects.toThrow("Nothing was counted");
+    expect(await m.client.linenPieceCount.count({ where: { propertyId: id } })).toBe(0);
+    await recordPieceCount({ id: cleaner, role: Role.CLEANER }, count("CLEANER_PACKED", 2, 7));
+    await expect(recordPieceCount({ id: laundry, role: Role.LAUNDRY }, count("LAUNDRY_RECEIVED", 0, 0))).rejects.toThrow("Say why");
+    const empty = await recordPieceCount({ id: laundry, role: Role.LAUNDRY }, count("LAUNDRY_RECEIVED", 0, 0, { reason: "The bag was empty", photoKey: photo(laundry) }));
+    expect(empty.exceptionId).toBeTruthy();
+  });
+
   it("refuses counts and reports while the pilot is off, and shows nothing", async () => {
     m.pilot = false;
     expect(await loadRunLinen({ id: cleaner, role: Role.CLEANER }, { jobId: id })).toEqual({ pilotOn: false });

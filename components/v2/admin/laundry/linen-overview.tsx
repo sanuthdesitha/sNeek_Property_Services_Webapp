@@ -9,13 +9,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { BedLevelPill } from "@/components/v2/admin/properties/property-linen-card";
-import { LinenChoices, linenFieldClass, linenHintClass, linenLabelClass, useLinenResource } from "@/components/v2/linen/linen-client";
+import { LinenChoices, linenFieldClass, linenHintClass, linenLabelClass, useLinenResource, LinenStaleNotice } from "@/components/v2/linen/linen-client";
 import { EButton, ECard } from "@/components/v2/ui/primitives";
 import { EToneNotice } from "@/components/v2/ui/tone-band";
 import { LINEN_COUNT_STAGE_LABEL, LINEN_METHOD_LABEL, LINEN_REPORT_REASON_LABEL, costInWords, type LinenCountStage, type LinenReportReason } from "@/lib/linen/model";
 import type { LinenOverview, PieceExceptionRow, WarningRow } from "@/lib/linen/property";
 
-type Payload = { pilotOn: false } | { pilotOn: true; overview: LinenOverview };
+type Payload = { pilotOn: false } | { pilotOn: true; canChange: boolean; overview: LinenOverview };
 type Period = "30" | "90" | "365";
 
 const PERIODS: { value: Period; label: string }[] = [
@@ -58,10 +58,11 @@ export function LinenOverviewPanel({ timeZone }: { timeZone: string }) {
   if (!resource.data.pilotOn) {
     return <EToneNotice tone="info" title="Linen tracking is switched off">Switch it on in Settings › System › Pilot features.</EToneNotice>;
   }
-  const { overview } = resource.data;
+  const { overview, canChange } = resource.data;
 
   return (
     <div className="space-y-6">
+      <LinenStaleNotice stale={resource.stale} reload={reload} />
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <ECard className="space-y-3 p-5">
           <div className="flex items-baseline justify-between gap-2">
@@ -94,7 +95,7 @@ export function LinenOverviewPanel({ timeZone }: { timeZone: string }) {
             <p className="text-[0.875rem]">No piece count is waiting for an answer.</p>
           ) : (
             <ul className="divide-y divide-[hsl(var(--e-border))]">
-              {overview.pieceExceptions.map((row) => <ExceptionItem key={row.id} row={row} formatWhen={(iso) => when.format(new Date(iso))} onAnswered={reload} />)}
+              {overview.pieceExceptions.map((row) => <ExceptionItem key={row.id} row={row} formatWhen={(iso) => when.format(new Date(iso))} canAnswer={canChange} onAnswered={reload} />)}
             </ul>
           )}
           <p className={linenHintClass}>These are the existing bag exceptions with pieces as the unit. Answer one here, and write a piece off on the property if it is gone.</p>
@@ -126,7 +127,23 @@ export function LinenOverviewPanel({ timeZone }: { timeZone: string }) {
         {overview.losses.length === 0 ? (
           <p className="text-[0.875rem]">Nothing was written off in this period.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <ul className="divide-y divide-[hsl(var(--e-border))] text-[0.875rem] sm:hidden">
+            {overview.losses.map((row) => (
+              <li key={row.propertyId} className="flex items-start justify-between gap-3 py-2.5">
+                <div className="min-w-0">
+                  <Link className="font-[550] underline-offset-2 hover:underline" href={propertyHref(row.propertyId)}>{row.propertyName}</Link>
+                  <p className={linenHintClass}>{LINEN_METHOD_LABEL[row.method]} · {row.total.pieces} {row.total.pieces === 1 ? "piece" : "pieces"}: {row.stained} stained, {row.torn} torn, {row.lost} lost</p>
+                </div>
+                <span className="shrink-0 text-right font-semibold tabular-nums">{costInWords(row.total)}</span>
+              </li>
+            ))}
+            <li className="flex items-start justify-between gap-3 border-t-2 border-[hsl(var(--e-foreground))] py-2.5 font-bold">
+              <span>All properties · {overview.lossTotal.pieces} {overview.lossTotal.pieces === 1 ? "piece" : "pieces"}</span>
+              <span className="shrink-0 text-right tabular-nums">{costInWords(overview.lossTotal)}</span>
+            </li>
+          </ul>
+          <div className="hidden overflow-x-auto sm:block">
             <table className="w-full min-w-[36rem] text-left text-[0.875rem]">
               <thead>
                 <tr className={columnHead}>
@@ -161,6 +178,7 @@ export function LinenOverviewPanel({ timeZone }: { timeZone: string }) {
               </tfoot>
             </table>
           </div>
+          </>
         )}
         <p className={linenHintClass}>Cost is the piece&apos;s replacement price on the day it was written off. A piece with no price is shown as not priced and left out of the sum.</p>
       </ECard>
@@ -168,7 +186,7 @@ export function LinenOverviewPanel({ timeZone }: { timeZone: string }) {
   );
 }
 
-function ExceptionItem({ row, formatWhen, onAnswered }: { row: PieceExceptionRow; formatWhen: (iso: string) => string; onAnswered: () => void }) {
+function ExceptionItem({ row, formatWhen, canAnswer, onAnswered }: { row: PieceExceptionRow; formatWhen: (iso: string) => string; canAnswer: boolean; onAnswered: () => void }) {
   const [open, setOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
   const [saving, setSaving] = React.useState(false);
@@ -204,7 +222,7 @@ function ExceptionItem({ row, formatWhen, onAnswered }: { row: PieceExceptionRow
           </ul>
           <p className="mt-1 text-[hsl(var(--e-text-secondary))]">{row.reason}</p>
         </div>
-        {!open ? <EButton variant="outline" size="sm" onClick={() => setOpen(true)}>Answer</EButton> : null}
+        {canAnswer && !open ? <EButton variant="outline" size="sm" onClick={() => setOpen(true)}>Answer</EButton> : null}
       </div>
       {open ? (
         <div className="space-y-2">
