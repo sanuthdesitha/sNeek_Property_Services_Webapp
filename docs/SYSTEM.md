@@ -4520,7 +4520,21 @@ The app refuses to be framed (`X-Frame-Options: DENY`, CSP `frame-ancestors 'non
 
 **Sending without the preview.** The "I've reviewed" switch no longer waits for the preview. Pressing Send before the preview shows (still loading, or failed) asks "Send anyway?" with the reason; confirming sends with `previewSkipped: true`, recorded on the invoice's `CLIENT_INVOICE_SENT` history entry.
 
+## Beta site (brief feature 2, 2026-12-20)
+
+A second deployment of the same image on a recent copy of production data, for trying changes before they go live. Runbook: `docs/ops/beta-site.md`; brief status: `docs/plans/build-brief-2026-12-20.md`. Draft, not deployed; the host is not decided.
+
+- **Switch:** `SNEEK_SITE_MODE=beta` on the container (`lib/site/beta.ts`, `isBetaSite`). An environment setting on purpose: a switch stored in the database would be copied from production.
+- **On a beta site:** a "Beta" strip on every page (`components/shared/beta-banner.tsx`, root layout), "Beta ·" in the browser tab, `robots.txt` disallows everything. Refused in code whatever the copied settings say: email (`sendEmailDetailed` returns not sent, `skipped`), SMS (`status: "disabled"`), web and mobile push, the automation worker (`workers/boss.ts` exits, `embeddedWorkerDecision` does not run it), every Xero call including token refresh, connect and disconnect (a refresh would rotate the live sign-in), and Stripe/Square/PayPal (`createPaymentAdapter` throws; the two payment-link routes answer 503 `BETA_SITE`). In-app notices still work.
+- **Start-up guard** (`scripts/beta/beta-site.cjs`, run by `scripts/run-next.cjs start`, `npm run beta:check`): a beta site starts only when `SNEEK_PRODUCTION_DATABASE_ID` is set and differs from `DATABASE_URL`, and the database carries the beta mark (`AppSetting` `siteEnvironment` = `{mode:"beta"}`), which only the refresh writes. Does nothing on other sites.
+- **Refresh** (`npm run beta:refresh -- --confirm`, `scripts/beta/refresh-beta.cjs`): restores the newest `backups/*/database.dump` into `BETA_DATABASE_URL` (never `DATABASE_URL`), refuses production's identity and any unmarked database that holds data (`--first-time` once), then writes the mark. Uploads are not copied.
+- **Migrations by hand, beta first** (`scripts/migrate-once.sh`): on beta it first confirms the mark; elsewhere it refuses without `SNEEK_BETA_MIGRATED=yes`.
+
 ## Change Log
+
+### 2026-12-20 — Beta site (brief feature 2, draft)
+
+- A beta deployment (`SNEEK_SITE_MODE=beta`) shows a "Beta" strip, sends no email, SMS or push, runs no automation, and makes no Xero or payment calls. It refuses to start on the production database or on one not marked as a beta copy. `npm run beta:refresh` restores the latest backup into the beta database and marks it. `migrate-once.sh` now runs beta first.
 
 ### 2026-12-20 — robots.txt and sitemap.xml reachable
 
