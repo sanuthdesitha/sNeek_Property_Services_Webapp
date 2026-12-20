@@ -26,6 +26,10 @@ const PARENT_POLL_MS = 5_000;
  * the old "no automation in the web container" flag both still win.
  */
 function embeddedWorkerDecision(env) {
+  // A beta site runs no automation at all: no iCal sync, reminders or sends.
+  if (String(env.SNEEK_SITE_MODE || "").trim().toLowerCase() === "beta") {
+    return { run: false, reason: "SNEEK_SITE_MODE=beta (the beta site runs no automation)" };
+  }
   if (env.SNEEK_WORKERS_DISABLED === "true") {
     return { run: false, reason: "SNEEK_WORKERS_DISABLED=true" };
   }
