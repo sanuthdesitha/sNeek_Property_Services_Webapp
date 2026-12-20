@@ -26,6 +26,7 @@ export const PILOT_KEYS = [
   "qa-fix-reminders",
   "issues-register",
   "cleaning-focus",
+  "linen-tracking",
 ] as const;
 
 export type PilotKey = (typeof PILOT_KEYS)[number];
@@ -114,6 +115,14 @@ export const PILOTS: readonly PilotDefinition[] = [
     description: "Every week or fortnight the office sets a focus area for chosen properties and job types (Airbnb turnovers by default): work that is not on the general cleaning list, to keep properties in very good condition (Settings › Cleaning focus). Extra time, if needed, is arranged with the office. Cleaners see it on Today beside their matching jobs and add a proof photo (or say why it is not possible) in Wrap up before submitting.",
     affects: "Cleaners with jobs in a focus period; the office (proof on the job page and per period).",
     whenOff: "No card, popup or proof area, and submitting never waits for focus proof. Focus periods stay in Settings and can still be planned; proof already added stays on the job.",
+    built: true,
+  },
+  {
+    key: "linen-tracking",
+    name: "Linen tracking",
+    description: "Linen is tracked per bed by one of two methods, set per property or client: kits (one bag is one bed's set; the cleaner reports only a short kit) or piece counts (the cleaner and the laundry both count, and a difference is flagged that day). Each bed has a target number of sets with a low warning, the office writes off stained, torn or lost pieces with a photo, and the Laundry page shows losses and cost per property.",
+    affects: "The office (property Laundry tab, Laundry page Linen tab, settings); cleaners and the laundry team at the properties it is switched on for.",
+    whenOff: "The laundry step, pickup screen, property page and Laundry page are as before. Kits, beds, counts, reports and write-offs already saved are kept and return when it is switched on again; new ones are refused.",
     built: true,
   },
 ];
