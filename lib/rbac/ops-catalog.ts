@@ -371,6 +371,7 @@ const ADMIN_SECTIONS: Record<string, OpsFeature | "owner"> = {
   "qa-templates": "quality",
   accountability: "quality",
   laundry: "laundry",
+  linen: "laundry",
   inventory: "inventory",
   "stock-runs": "inventory",
   "shopping-runs": "inventory",
@@ -677,7 +678,7 @@ export function opsRequestFeature(input: string): OpsRequestFeature {
     [/^\/(?:api\/)?(?:integrations|xero)(?:\/|$)/, "integrations"],
     [/^\/api\/(?:scan-tasks|nfc)(?:\/|$)/, "inventory"],
     [/^\/(?:api\/)?jobs(?:\/|$)/, "jobs"],
-    [/^\/(?:api\/)?(?:laundry|linen-bags)(?:\/|$)/, "laundry"],
+    [/^\/(?:api\/)?(?:laundry|linen|linen-bags)(?:\/|$)/, "laundry"],
     [
       /^\/(?:api\/)?(?:inventory|urgent-stock|shopping|stock)(?:\/|$)/,
       "inventory",

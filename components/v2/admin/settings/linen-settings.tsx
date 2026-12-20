@@ -297,7 +297,7 @@ function PiecesCard({ pieces, locked, canEdit, save }: CardProps & { pieces: Pie
                   <th scope="row" className="py-2.5 pr-2 font-[550]">{piece.name}{piece.isActive ? "" : " (not offered)"}</th>
                   <td className="px-2 py-2.5 text-[hsl(var(--e-text-secondary))]">{piece.sizes || "—"}</td>
                   <td className="px-2 py-2.5 text-right tabular-nums">
-                    {piece.replacementCostCents == null ? <span className="rounded-[var(--e-radius-sm)] border border-dashed border-[hsl(var(--e-input))] px-2 py-1 text-[hsl(var(--e-muted-foreground))]">Not set</span> : formatCents(piece.replacementCostCents)}
+                    {piece.replacementCostCents == null ? <span className="rounded-[var(--e-radius-sm)] whitespace-nowrap border border-dashed border-[hsl(var(--e-input))] px-2 py-1 text-[hsl(var(--e-muted-foreground))]">Not set</span> : formatCents(piece.replacementCostCents)}
                   </td>
                   <td className="py-2.5 pl-2 text-right">
                     {canEdit ? <EButton variant="ghost" size="sm" disabled={locked || Boolean(draft)} onClick={() => { setError(null); setDraft(pieceDraft(piece)); }}>Edit</EButton> : null}

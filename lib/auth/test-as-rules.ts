@@ -155,6 +155,8 @@ export const TEST_AS_RULES: readonly TestAsRule[] = [
       route("qa/visit-order"),
       route("laundry/office-requests/[requestId]/reply"),
       route("laundry/quantity-exceptions"),
+      // A short-kit report and a piece count are the cleaner's or driver's own statement of what they saw.
+      route("linen/run"),
       // A cleaner's confirmation that they read a changed briefing is evidence
       // of their own reading; an administrator testing as them cannot give it.
       route("cleaner/jobs/[id]/briefing-ack"),

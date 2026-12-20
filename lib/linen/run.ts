@@ -298,6 +298,7 @@ export async function recordPieceCount(actor: RunActor, input: PieceCountInput):
     photo = await verifyOwnLinenPhoto(input.photoKey, actor.id);
   }
   const total = totalPieces(lines);
+  if (total === 0 && differences.length === 0) throw new LinenError(400, "Count the pieces before saving. Nothing was counted.");
   try {
     return await db.$transaction(async (tx) => {
       const count = await tx.linenPieceCount.create({

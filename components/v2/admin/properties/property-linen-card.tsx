@@ -56,7 +56,7 @@ const columnHead = "text-[0.6875rem] font-semibold uppercase tracking-[0.08em] t
 export function BedLevelPill({ level }: { level: BedLevel }) {
   const tone = BED_LEVEL_TONE[level];
   if (!tone) {
-    return <span className="inline-block rounded-full border border-[hsl(var(--e-border))] px-2.5 py-0.5 text-[0.75rem] font-semibold text-[hsl(var(--e-muted-foreground))]">{BED_LEVEL_LABEL[level]}</span>;
+    return <span className="inline-block whitespace-nowrap rounded-full border border-[hsl(var(--e-border))] px-2.5 py-0.5 text-[0.75rem] font-semibold text-[hsl(var(--e-muted-foreground))]">{BED_LEVEL_LABEL[level]}</span>;
   }
   return <ETonePill tone={tone}>{BED_LEVEL_LABEL[level]}</ETonePill>;
 }
@@ -94,18 +94,25 @@ export function PropertyLinenCard({ propertyId, timeZone }: { propertyId: string
   const day = new Intl.DateTimeFormat("en-AU", { timeZone, day: "numeric", month: "short" });
 
   return (
-    <section aria-label="Linen" className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-      <div className="min-w-0 space-y-6">
-        <MethodCard view={view} locked={locked} save={save} />
-        <BedsCard view={view} locked={locked} canEdit={canEdit} save={save} />
-        <ReportsCard view={view} locked={locked} canEdit={canEdit} save={save} formatDay={(iso) => day.format(new Date(iso))} />
-        <LossesCard view={view} formatDay={(iso) => day.format(new Date(iso))} />
-      </div>
-      <div className="min-w-0 space-y-6">
+    <section aria-label="Linen" className="space-y-6">
+      <MethodCard view={view} locked={locked} save={save} />
+      <BedsCard view={view} locked={locked} canEdit={canEdit} save={save} />
+      <ReportsCard view={view} locked={locked} canEdit={canEdit} save={save} formatDay={(iso) => day.format(new Date(iso))} />
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         <KitContentsCard view={view} />
         {canEdit ? <WriteOffCard key={propertyId} view={view} locked={locked} save={save} /> : null}
       </div>
+      <LossesCard view={view} formatDay={(iso) => day.format(new Date(iso))} />
     </section>
+  );
+}
+
+function BedFigure({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div className="w-16">
+      <dt className="text-[0.6875rem] font-semibold uppercase tracking-[0.04em] text-[hsl(var(--e-muted-foreground))]">{label}</dt>
+      <dd className={typeof value === "number" ? "text-[1rem] font-semibold tabular-nums" : "text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]"}>{value}</dd>
+    </div>
   );
 }
 
@@ -199,38 +206,26 @@ function BedsCard({ view, locked, canEdit, save }: CardProps & { canEdit: boolea
         <p className="text-[0.875rem]">No beds set up yet. Add each bed, choose its kit and say how many sets it should have.</p>
       ) : null}
       {beds.length > 0 ? (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[34rem] text-left text-[0.875rem]">
-            <thead>
-              <tr className={columnHead}>
-                <th scope="col" className="py-2 pr-2 font-semibold">Bed</th>
-                <th scope="col" className="px-2 py-2 font-semibold">Kit</th>
-                <th scope="col" className="px-2 py-2 font-semibold">Target</th>
-                <th scope="col" className="px-2 py-2 font-semibold">Held</th>
-                <th scope="col" className="px-2 py-2 font-semibold">Clean on site</th>
-                <th scope="col" className="px-2 py-2 font-semibold">At laundry</th>
-                <th scope="col" className="px-2 py-2 font-semibold">Status</th>
-                <th scope="col" className="py-2 pl-2"><span className="sr-only">Change</span></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[hsl(var(--e-border))]">
-              {beds.map((bed) => (
-                <tr key={bed.id}>
-                  <th scope="row" className="py-2.5 pr-2 font-[550]">{bed.name}</th>
-                  <td className="px-2 py-2.5">{bed.kitName ?? <span className="text-[hsl(var(--e-muted-foreground))]">No kit chosen</span>}</td>
-                  <td className="px-2 py-2.5 tabular-nums">{bed.targetSets}</td>
-                  <td className="px-2 py-2.5 tabular-nums">{bed.standing.setsNow ?? "Not counted"}</td>
-                  <td className="px-2 py-2.5 tabular-nums">{bed.standing.cleanOnSite ?? "Not known"}</td>
-                  <td className="px-2 py-2.5 tabular-nums">{bed.standing.atLaundry}</td>
-                  <td className="px-2 py-2.5"><BedLevelPill level={bed.standing.level} /></td>
-                  <td className="py-2.5 pl-2 text-right">
-                    {canEdit ? <EButton variant="ghost" size="sm" disabled={locked || Boolean(draft)} onClick={() => { setError(null); setDraft(bedDraft(bed, view.settings.defaultTargetSets)); }}>Edit</EButton> : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="divide-y divide-[hsl(var(--e-border))]">
+          {beds.map((bed) => (
+            <li key={bed.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 py-3 text-[0.875rem]">
+              <div className="min-w-0 flex-1 basis-40">
+                <p className="font-[550]">{bed.name}</p>
+                <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">{bed.kitName ?? "No kit chosen"}</p>
+              </div>
+              <dl className="grid grid-cols-4 gap-x-4 text-center">
+                <BedFigure label="Target" value={bed.targetSets} />
+                <BedFigure label="Held" value={bed.standing.setsNow ?? "Not counted"} />
+                <BedFigure label="Clean on site" value={bed.standing.cleanOnSite ?? "Not known"} />
+                <BedFigure label="At laundry" value={bed.standing.atLaundry} />
+              </dl>
+              <div className="flex items-center gap-2">
+                <BedLevelPill level={bed.standing.level} />
+                {canEdit ? <EButton variant="ghost" size="sm" disabled={locked || Boolean(draft)} aria-label={`Edit ${bed.name}`} onClick={() => { setError(null); setDraft(bedDraft(bed, view.settings.defaultTargetSets)); }}>Edit</EButton> : null}
+              </div>
+            </li>
+          ))}
+        </ul>
       ) : null}
       {retired.length > 0 ? (
         <p className={linenHintClass}>
@@ -471,7 +466,21 @@ function LossesCard({ view, formatDay }: { view: PropertyLinenView; formatDay: (
       {view.writeOffs.length === 0 ? (
         <p className="text-[0.875rem]">Nothing written off in the last {view.lossDays} days.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        <ul className="divide-y divide-[hsl(var(--e-border))] text-[0.875rem] sm:hidden">
+          {view.writeOffs.map((row) => (
+            <li key={row.id} className="flex items-start justify-between gap-3 py-2.5">
+              <div className="min-w-0">
+                <p className="font-[550]">{row.quantity} × {row.pieceName}{row.bedName ? ` · ${row.bedName}` : ""}</p>
+                <p className={linenHintClass}>
+                  {formatDay(row.createdAt)} · {LINEN_WRITE_OFF_REASON_LABEL[row.reason as LinenWriteOffReason] ?? row.reason} · {row.byName ?? "Office"} · <a className="underline" href={row.photoUrl} target="_blank" rel="noreferrer">Photo</a>
+                </p>
+              </div>
+              <span className="shrink-0 font-semibold tabular-nums">{row.unitCostCents == null ? "Not known" : formatCents(row.unitCostCents * row.quantity)}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full min-w-[30rem] text-left text-[0.875rem]">
             <thead>
               <tr className={columnHead}>
@@ -497,6 +506,7 @@ function LossesCard({ view, formatDay }: { view: PropertyLinenView; formatDay: (
             </tbody>
           </table>
         </div>
+        </>
       )}
     </ECard>
   );

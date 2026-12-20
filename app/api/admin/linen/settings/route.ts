@@ -11,6 +11,7 @@ import { NextRequest } from "next/server";
 import { Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
 import { applyCatalogAction, catalogAction, loadLinenCatalog } from "@/lib/linen/catalog";
+import { linenOfficeAccess } from "@/lib/linen/access";
 import { linenFailure, linenJson } from "@/lib/linen/http";
 import { loadPilotState } from "@/lib/pilots/state";
 
@@ -21,6 +22,7 @@ async function pilotMode() {
 export async function GET() {
   try {
     const session = await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
+    if (!(await linenOfficeAccess(session.user)).canRead) throw new Error("FORBIDDEN");
     const mode = await pilotMode();
     return linenJson({
       pilotOn: mode !== "OFF",

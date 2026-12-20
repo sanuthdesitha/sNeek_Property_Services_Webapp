@@ -1353,6 +1353,23 @@ All driver UI is v2 Estate (`app/v2/laundry/**`, components in `components/v2/la
 
 **Client views.** The client portal (`app/v2/client/laundry/page.tsx`) shows the laundry schedule for the client's properties with the same friendly status labels (Delivered/Skipped etc.); flagged tasks surface in the admin Approval Center rather than to clients.
 
+
+### C5a. Linen tracking (pilot "Linen tracking", 2026-12-20; migration `20261221120000_linen_tracking`)
+
+Brief feature 4. Off after deploy; an administrator switches it on in Settings › System › Pilot features for everyone, or for selected properties or people. While it is off every screen below is as before and the write routes refuse; saved kits, beds, counts, reports and write-offs are kept.
+
+- **Nothing is fixed in code except behaviour keys.** Pieces (`LinenPieceType`, with a replacement price in cents that may be empty), kits (`LinenKit`, `LinenKitItem`) and beds (`PropertyLinenBed`) are rows. The two method keys (`KIT`, `PIECE_COUNT`) and the reason keys live in `lib/linen/model.ts` because each is a behaviour.
+- **Method.** `Property.linenMethod` beats `Client.linenMethod`, which beats the default in the `linenSettings` app setting (`resolveLinenMethod`). An unknown stored value is skipped, never guessed.
+- **Kit method.** One bag is one bed's set. On the job the cleaner records each bed's bag number (typed, or read from a photo of its QR code); this is a `REGISTERED` event in the existing bag custody (`lib/laundry/bag-custody.ts`), now carrying an optional `bedId`. The laundry team scans each bag out (`PICKED_UP`) at the pickup stop and back (`RETURNED`) at the drop stop through the same service. The cleaner reports only a short or damaged kit.
+- **Piece-count method.** `LinenPieceCount` holds one count per stage: `CLEANER_PACKED` (cleaner), `LAUNDRY_RECEIVED` and `LAUNDRY_RETURNED` (laundry team or office). A count that differs from the stage before must carry a reason and the counter's own photo, and in the same transaction opens the existing `LaundryQuantityException` with `unit = "pieces"`; its `pickupConfirmationId` is `linen-count:<count id>` and its `baseline` holds each differing piece. With no earlier count the result says "not compared"; it is never treated as a match. The existing exceptions list (`/v2/laundry/tracking`) shows piece exceptions with their differing pieces. Piece counts are refused at a kit property.
+- **Target sets and the low warning.** Each bed has `targetSets` and `setsHeld` (complete sets counted by the office, with `setsCountedAt`; empty = not counted). `bedStanding`: one set is on the bed, bags that are out for the bed are at the laundry, the rest are clean on site. None clean on site is "No clean set"; under target is "Low"; a bed nobody has counted is "Not counted" and gets no invented warning. Write-offs made after the count reduce the sets by the piece that runs out first (`setsLostToWriteOffs`); a new count replaces that.
+- **Reports and write-offs.** A cleaner's `LinenReport` (not there, stained, torn; photo required unless the piece is not there) is a claim: it changes no count. The office answers it on the property with a write-off or "Nothing lost". `LinenWriteOff` needs a photo (the office's own upload, or the photo on the report being answered), copies the price at that moment, and stores no price as empty, never zero. It does not order a replacement. Requests carry a `requestId`, so a repeat does not write twice.
+- **Screens.** Settings › Laundry & locations › "Linen: kits, pieces and tracking method" (lazy disclosure; ADMIN edits, OPS_MANAGER reads). Property › Laundry tab: `PropertyLinenCard` (method, beds, kit contents, reports waiting, write-off, losses for 90 days). Laundry page: new "Linen" tab, offered only while the pilot is on (`linen-overview.tsx`): beds low before a clean in the next 7 days, piece counts that differ, reports waiting, losses and cost per property for 30 days, 90 days or 12 months. Cleaner job › Wrap up and laundry stop: `components/v2/linen/run-linen.tsx`.
+- **Routes.** `GET/POST /api/admin/linen/settings` (POST ADMIN only), `GET/POST /api/admin/linen/properties/[id]` and `GET /api/admin/linen/overview` (ADMIN, OPS_MANAGER), `GET/POST /api/linen/run` (CLEANER assigned to the job, LAUNDRY for a property on their team, ADMIN, OPS_MANAGER). Every route calls `requireRole`, rechecks the pilot and refuses writes while testing as another person. Photos go to the `laundry/linen` upload folder and are checked in storage as the caller's own image.
+- **Cost.** `costTotal` sums whole cents for priced pieces and counts unpriced pieces apart; screens show "$25.00 + 3 not priced" or "Not known".
+- **Permissions map.** `/api/admin/linen/**` and `/api/linen/**` belong to the operations feature `laundry` (`lib/rbac/ops-catalog.ts`), so an operations manager needs Laundry "view" to read and "manage" to write off; without the mapping the request guard fails closed. `linen/run` is in the Test as table (`lib/auth/test-as-rules.ts`) as a refusing route.
+- **Reads on screen.** `useLinenResource` (`components/v2/linen/linen-client.tsx`) cancels an obsolete read and checks again after parsing. A different property or job starts from loading; a refresh of the same one after a save keeps what is on screen, so a half-written report or a typed bag number is not cleared, and a refresh that fails leaves the earlier data with "Could not refresh. This is what was loaded earlier." and Try again.
+
 ### C6. QA assignments & queue
 
 **Queue readiness and maintenance lifecycle (2026-09).** QA exposes existing waiting/ready/planned/inspecting/blocked/reviewed distinctions, prevents blocked/cancelled start actions, preserves the existing early-start explanation and offers retry after read failures. Maintenance tickets use 50-row pagination with a separate authorized count; list/board/search filters explicitly apply to that page. Worker lists use the existing assigned-worker detail scope. Needs-parts, follow-up, no-access and approval outcomes retain their actual meaning rather than being called completed.
@@ -4521,6 +4538,12 @@ The app refuses to be framed (`X-Frame-Options: DENY`, CSP `frame-ancestors 'non
 **Sending without the preview.** The "I've reviewed" switch no longer waits for the preview. Pressing Send before the preview shows (still loading, or failed) asks "Send anyway?" with the reason; confirming sends with `previewSkipped: true`, recorded on the invoice's `CLIENT_INVOICE_SENT` history entry.
 
 ## Change Log
+
+### 2026-12-20 — Linen tracking with two methods (pilot, Off after deploy)
+
+- Brief feature 4: kit and piece-count methods per property or client, target sets per bed with a low warning, write-offs with a photo and a copied price, and losses and cost per property on a new Laundry › Linen tab. See C5a. Migration `20261221120000_linen_tracking` adds seven tables and `linenMethod` on Property and Client; no existing column or index changes.
+- Reuses the laundry run, bag custody (optional `bedId` on a bag event) and `LaundryQuantityException` (`unit = "pieces"`). The exceptions list now shows the unit and accepts piece counts from 0.
+- Nothing changes while the pilot is Off.
 
 ### 2026-12-20 — robots.txt and sitemap.xml reachable
 

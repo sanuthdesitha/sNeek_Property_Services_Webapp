@@ -24,7 +24,7 @@ import {
   type PieceCountLine,
 } from "@/lib/linen/model";
 import type { PieceCountResult, RunBag, RunLinenView } from "@/lib/linen/run";
-import { LinenChoices, LinenStepper, linenFieldClass, linenHintClass, linenLabelClass, newRequestId, postLinen, useLinenResource } from "./linen-client";
+import { LinenChoices, LinenStepper, linenFieldClass, linenHintClass, linenLabelClass, newRequestId, postLinen, useLinenResource, LinenStaleNotice } from "./linen-client";
 
 const PHOTO_FOLDER = "laundry/linen";
 const RUN_URL = "/api/linen/run";
@@ -58,14 +58,23 @@ export function RunLinen({ query, side, disabled = false }: { query: { jobId: st
   if (side === "CLEANER") {
     return (
       <div className="space-y-3">
+        <LinenStaleNotice stale={resource.stale} reload={reload} />
         <LowSets view={view} />
         {view.method === "KIT" ? <BagsOut key={`bags:${key}`} view={view} disabled={disabled} onSaved={reload} /> : <PieceCount key={`count:${key}`} view={view} stage="CLEANER_PACKED" disabled={disabled} onSaved={reload} />}
         <ReportForm key={`report:${key}`} view={view} disabled={disabled} onSaved={reload} />
       </div>
     );
   }
-  if (view.method === "KIT") return <BagsAtStop key={`bags:${key}`} view={view} side={side} disabled={disabled} onSaved={reload} />;
-  return <PieceCount key={`count:${key}`} view={view} stage={side === "LAUNDRY_PICKUP" ? "LAUNDRY_RECEIVED" : "LAUNDRY_RETURNED"} disabled={disabled} onSaved={reload} />;
+  return (
+    <div className="space-y-3">
+      <LinenStaleNotice stale={resource.stale} reload={reload} />
+      {view.method === "KIT" ? (
+        <BagsAtStop key={`bags:${key}`} view={view} side={side} disabled={disabled} onSaved={reload} />
+      ) : (
+        <PieceCount key={`count:${key}`} view={view} stage={side === "LAUNDRY_PICKUP" ? "LAUNDRY_RECEIVED" : "LAUNDRY_RETURNED"} disabled={disabled} onSaved={reload} />
+      )}
+    </div>
+  );
 }
 
 function LowSets({ view }: { view: ReadyView }) {
@@ -248,6 +257,7 @@ function PieceCount({ view, stage, disabled, onSaved }: { view: ReadyView; stage
 
   const submit = async () => {
     if (photoBusy) return setMessage({ ok: false, text: "Wait for the photo to finish uploading." });
+    if (differences.length === 0 && totalPieces(lines) === 0) return setMessage({ ok: false, text: "Count the pieces before saving. Nothing was counted." });
     if (differences.length && reason.trim().length < 3) return setMessage({ ok: false, text: "Say why the count is different." });
     if (differences.length && !photos[0]?.key) return setMessage({ ok: false, text: "Add a photo of the pieces." });
     setSaving(true);
