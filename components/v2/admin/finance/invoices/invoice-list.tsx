@@ -19,6 +19,7 @@ import { EPagination } from "@/components/v2/ui/pagination";
 import { EPhoneActionBar } from "@/components/v2/ui/phone-bars";
 import { NewInvoiceSheet } from "./new-invoice-sheet";
 import { newInvoicePath } from "./new-invoice/new-invoice-format";
+import { ReadyToBillPanel } from "./ready-to-bill-panel";
 import type { ClientInvoiceBulkResponse } from "@/lib/billing/client-invoice-list-types";
 import { InvoiceStats } from "./invoice-stats";
 import { InvoiceFilters } from "./invoice-filters";
@@ -189,6 +190,7 @@ export function InvoiceList() {
   return (
     <div className="space-y-3.5">
       <InvoiceStats reloadToken={statsToken} canCreate onCreateDrafts={() => setDialog({ kind: "batch-drafts" })} />
+      <ReadyToBillPanel reloadToken={statsToken} />
       <InvoiceFilters
         state={state}
         counts={payload?.counts ?? null}

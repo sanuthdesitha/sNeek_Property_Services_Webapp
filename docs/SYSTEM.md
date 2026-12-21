@@ -1904,6 +1904,24 @@ Effective Jackson Airbnb turnover forms add required Ring/Minut charging proof, 
 
 **Live API authorization and Admin rights (2026-10).** Protected API handlers authorize locally through `requireRole`/`requireSession` or audited wrappers, including live account/role validation, impersonation identity and OPS feature enforcement. Middleware supplies trusted path/method headers but no longer repeats API authorization via an HTTP session callback. Effective ADMIN and accounts holding ADMIN have full feature access independently of manager packs or policy-store availability; this never gives an impersonated target the actor’s owner rights. Revoked/inactive accounts remain unauthorized. Read-only impersonation, retained identity validation and route-specific sensitive-action checks remain enforced. Page navigation and retained-account resolution still use the trusted `NEXTAUTH_URL_INTERNAL` transport (the standard runner defaults to loopback at its Next port); those callbacks reject redirects and time out after five seconds. The Estate Jobs error card distinguishes session, permission, service and malformed-payload failures.
 
+### Client invoices: office list figures and the client's own view (2026-12-20)
+
+Stage 4a and 4b of the invoicing redesign (boards "Admin · client invoices" and "Client · invoices", approved 2026-12-20). No schema change.
+
+**Office list (`/v2/admin/finance?tab=invoices`).**
+- The figures show **Waiting for payment** and **Overdue** as separate cards. Overdue is what is still owing on the overdue invoices, read once by `lib/billing/overdue-owing.ts` (`getOverdueOwing`: the list's `overdueWhere` rule and `summarizeReceivables`). The Today tab uses the same read, so the two agree. `getClientInvoiceStats` returns it as `outstanding.overdueOwing`.
+- Each row shows the number of jobs on the invoice under its period (`jobCount`: distinct `jobId` on the invoice's lines; `invoiceJobCount`). Null when not read; nothing is shown for an invoice with no job line.
+- **Ready to bill, by client** is a lazy disclosure under the figures (`components/v2/admin/finance/invoices/ready-to-bill-panel.tsx`). Nothing is read until it is opened; then it reads the existing `GET /api/admin/invoices?view=ready-to-bill`. Each client shows finished jobs, the first and last scheduled day (`firstDay`/`lastDay`, the stored calendar day, not shifted) and the charges of the jobs that have a rate. Jobs with no rate are named and left out of the amount. "Make invoice" opens the existing new-invoice page with that client chosen; nothing is created by the panel.
+- A line under the figures counts started jobs that are not finished (`startedNotFinishedJobs`: IN_PROGRESS, PAUSED or WAITING_CONTINUATION_APPROVAL, not a skipped clean, on no live invoice). The generator bills finished jobs only, so the line says they are billed once finished. The board's wording "left out unless you add them" was not used because the generator has no way to add them.
+- The board's note "Sent and paid invoices are locked" was not added: it was not verified against the editor.
+
+**Client portal (`/v2/client/finance`).**
+- The To pay card says how many invoices are to pay and how much is overdue (`summarizeToPay` now returns `overdueCount` and `overdueTotal`).
+- It shows what the invoice to pay first is made of, by property (`lib/billing/client-invoice-breakdown.ts`, pure rules in `client-invoice-breakdown-rules.ts`). Every amount is stored: line totals summed in whole cents per property, then the invoice's stored GST and total. If the lines do not add up to the stored subtotal the parts are withheld and the card says the detail is on the PDF. A failed read hides the parts; the totals still show.
+- Download PDF is offered to the account holder only (the PDF route's own rule). "Ask about this invoice" opens Messages, and is shown only to someone with the messages permission.
+- The invoice page (`/v2/client/finance/invoices/[id]`) shows the same parts and lists the cleans on the invoice. Each clean links to its own page (report and photos) only when the portal shows Jobs (`showJobLinks` from `getPortalInvoiceSummary`).
+- The board's "How to pay" button was not added; Pay now stays the one way to pay online.
+
 ### Invoices and payments: Today tab, Reports, pay runs panel (2026-12-20)
 
 Supersedes the page name and default tab in the 2026-11 section below; everything else there still holds.
@@ -4593,6 +4611,12 @@ Extended profiles (`user_extended_profiles_v1`, `lib/accounts/user-details.ts`: 
 `updateJsonSetting` (`lib/settings-store/locked-json-setting.ts`) now does the read, the change and the write in one transaction that first takes `pg_advisory_xact_lock(hashtext('app-setting:<key>'))`, so saves to the same row queue up (wait up to 15 s for a connection, 20 s in the transaction). `upsertUserExtendedProfile` and `upsertAuthUserState` use it; their inputs, results, sanitising and the stored JSON are unchanged, and reads are not locked. Neither is called from inside another transaction, so the lock cannot wait on its own caller. The empty-store default is no longer one shared object that a first save could change in memory. No schema change.
 
 ## Change Log
+
+### 2026-12-20 — Client invoices: office figures, ready to bill by client, the client's own view
+
+- Office list: Waiting for payment and Overdue are separate figures, each invoice shows its job count, and Ready to bill opens by client with Make invoice. Started jobs that are not finished are counted and not billed.
+- Client portal: the To pay card says what is overdue and what the first invoice is made of, by property, from stored amounts. The invoice page lists its cleans.
+- No schema change. Details under "Client invoices: office list figures and the client's own view".
 
 ### 2026-12-20 — Invoices and payments opens on Today
 

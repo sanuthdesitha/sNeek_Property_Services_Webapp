@@ -47,7 +47,7 @@ describe("client financial information", () => {
     const list = within(screen.getByRole("region", { name: "Invoices" }));
     expect(list.getByRole("link", { name: /^INV-1\b/ })).toHaveAttribute("href", "/v2/client/finance/invoices/invoice");
     // The amount owing points at the invoice to pay first.
-    expect(within(screen.getByText("To pay").parentElement!).getByRole("link", { name: /INV-1/ })).toHaveAttribute("href", "/v2/client/finance/invoices/invoice");
+    expect(within(screen.getByText("To pay now").parentElement!).getByRole("link", { name: /INV-1/ })).toHaveAttribute("href", "/v2/client/finance/invoices/invoice");
     // "Paid" only for the invoice whose payment is recorded; never for the sent one.
     expect(screen.getAllByText("Paid")).toHaveLength(1);
     expect(within(list.getByRole("link", { name: /^INV-2\b/ })).getByText("Paid")).toBeVisible();

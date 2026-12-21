@@ -24,6 +24,17 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.20-client-invoice-list-and-client-view",
+    date: "2026-12-20",
+    author: "Client invoices: office list and the client's own view",
+    items: [
+      {
+        change: "Client invoices shows waiting for payment and overdue as separate figures, the jobs on each invoice, and Ready to bill by client with Make invoice.",
+        covered: { tourKey: "admin.finance.send", version: 7, stepIds: ["readyByClient"] },
+      },
+    ],
+  },
+  {
     release: "2026.12.20-invoices-and-payments-today",
     date: "2026-12-20",
     author: "Invoices and payments opens on Today",
