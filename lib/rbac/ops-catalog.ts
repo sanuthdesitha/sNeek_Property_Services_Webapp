@@ -414,6 +414,8 @@ const ADMIN_SECTIONS: Record<string, OpsFeature | "owner"> = {
   "payment-gateways": "finance",
   payroll: "payroll",
   "cleaner-invoices": "payroll",
+  // Laundry invoices the laundry team sends the office (2026-12-21).
+  "laundry-invoices": "finance",
   "pay-adjustments": "payroll",
   "time-adjustments": "payroll",
   pricebook: "pricing",

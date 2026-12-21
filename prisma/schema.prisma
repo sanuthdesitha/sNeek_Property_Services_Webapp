@@ -7218,3 +7218,72 @@ enum VideoCompressionState {
   SKIPPED
   FAILED
 }
+
+/// Invoicing stage 4c (2026-12-21): a laundry invoice the laundry sends from its
+/// portal and the office checks. SUBMITTED → APPROVED → PAID, or RETURNED (sent
+/// back with a note; its runs can go on a new invoice). A sent invoice is never
+/// edited: amounts and bags are a snapshot on its lines.
+enum LaundryInvoiceStatus {
+  SUBMITTED
+  APPROVED
+  RETURNED
+  PAID
+}
+
+model LaundryInvoice {
+  id                   String               @id @default(cuid())
+  /// "LN-0001", one sequence for every laundry.
+  invoiceNumber        String               @unique
+  /// The laundry user who sent it, and their name when sent.
+  senderId             String
+  senderName           String
+  /// Organisation-timezone calendar days, "2026-12-01". Never shifted.
+  periodStartDay       String
+  periodEndDay         String
+  status               LaundryInvoiceStatus @default(SUBMITTED)
+  totalAmount          Float
+  /// Bags on runs with a recorded count, and runs with no count recorded.
+  bagCount             Int
+  runsWithoutBagCount  Int                  @default(0)
+  /// The sender's idempotency key: a retried send never makes a second invoice.
+  requestKey           String               @unique
+  submittedAt          DateTime             @default(now())
+  approvedById         String?
+  approvedAt           DateTime?
+  /// True when the office approved while the lines no longer matched the records.
+  approvedWithMismatch Boolean              @default(false)
+  returnedById         String?
+  returnedAt           DateTime?
+  returnNote           String?              @db.Text
+  paidById             String?
+  paidAt               DateTime?
+  /// The day the money was sent, as entered ("2026-12-21").
+  paidDay              String?
+  paymentReference     String?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  lines                LaundryInvoiceLine[]
+
+  @@index([status, submittedAt])
+  @@index([senderId, submittedAt])
+}
+
+/// One laundry run (LaundryTask) on a laundry invoice, as it was when sent.
+model LaundryInvoiceLine {
+  id           String         @id @default(cuid())
+  invoiceId    String
+  invoice      LaundryInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  taskId       String
+  /// Set to taskId while the invoice is live (not sent back), so one run is on
+  /// at most one live laundry invoice. Cleared when the invoice is sent back.
+  liveTaskId   String?        @unique
+  propertyId   String
+  propertyName String
+  bagCount     Int?
+  amount       Float
+  droppedAt    DateTime
+  createdAt    DateTime       @default(now())
+
+  @@index([invoiceId])
+  @@index([taskId])
+}
