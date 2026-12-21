@@ -322,7 +322,7 @@ export function PortalShell({
     <TutorialProvider portal={accent}>
     <div className="min-h-screen bg-[hsl(var(--e-background))]">
       {/* Desktop rail — truly fixed so it never scrolls with the page */}
-      <aside className="fixed left-0 top-0 z-40 hidden h-screen w-60 flex-shrink-0 border-r border-[hsl(var(--e-border))] bg-[hsl(var(--e-sidebar-bg))] lg:flex lg:flex-col">
+      <aside className="fixed left-0 top-[var(--sneek-strip-h,0px)] z-40 hidden h-[calc(100vh-var(--sneek-strip-h,0px))] w-60 flex-shrink-0 border-r border-[hsl(var(--e-border))] bg-[hsl(var(--e-sidebar-bg))] lg:flex lg:flex-col">
         {railInner("desktop")}
       </aside>
 

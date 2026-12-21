@@ -1226,6 +1226,13 @@ html.impersonating body {
   }
 }
 
+/* Maintenance mode strip for administrators (components/shared/maintenance-strip.tsx):
+ * fixed at the top like the "test as" bar; the body is padded by its measured
+ * height and the v2 portal rail starts below it (top: var(--sneek-strip-h)). */
+html.has-maintenance-strip body {
+  padding-top: var(--sneek-strip-h, 0px);
+}
+
 /* Shared workflow vectors: restrained, finite motion; never an activity claim. */
 .job-status-vector { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; flex-shrink: 0; border: 1px solid currentColor; border-radius: 50%; background: hsl(var(--e-surface, var(--background))); }
 .job-status-vector svg { transform-origin: center; }
