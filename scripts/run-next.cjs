@@ -130,6 +130,13 @@ if (mode === "build") {
 }
 
 if (mode === "start") {
+  // Beta site: refuse to start on the production database or on a database
+  // not marked as a beta copy (scripts/beta/beta-site.cjs). No-op otherwise.
+  const betaCheck = spawnSync(process.execPath, [path.resolve(process.cwd(), "scripts", "beta", "beta-site.cjs")], { stdio: "inherit", env });
+  if (betaCheck.status !== 0) process.exit(1);
+}
+
+if (mode === "start") {
   // Production automation runs beside the web server, never inside a request.
   // The supervisor applies the operator switches and exits with this process.
   const supervisor = path.resolve(process.cwd(), "scripts", "embedded-worker.cjs");

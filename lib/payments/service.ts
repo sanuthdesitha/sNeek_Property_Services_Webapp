@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { GatewayProvider, GatewayStatus } from "@prisma/client";
+import { refuseOnBetaSite } from "@/lib/site/beta";
 
 export interface PaymentGatewayConfig {
   id: string;
@@ -72,6 +73,8 @@ export async function getPrimaryGateway(): Promise<PaymentGatewayConfig | null> 
  * Create a payment adapter for the given gateway config.
  */
 export function createPaymentAdapter(gateway: PaymentGatewayConfig): PaymentGatewayAdapter {
+  // Beta site: no real payment, capture or refund.
+  refuseOnBetaSite("Card payments");
   switch (gateway.provider) {
     case GatewayProvider.STRIPE:
       return createStripeAdapter(gateway.credentials as Record<string, string>);
