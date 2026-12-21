@@ -1122,6 +1122,8 @@ model Client {
   shoppingClientCharges ShoppingClientCharge[]
   id                        String    @id @default(cuid())
   name                      String
+  /// Linen tracking: "KIT" or "PIECE_COUNT"; null follows the default in settings.
+  linenMethod               String?   @db.VarChar(20)
   email                     String?
   phone                     String?
   address                   String?
@@ -1183,7 +1185,11 @@ model Property {
   notes                      String?  @db.Text
   accessInfo                 Json? // { lockbox, codes, parking, other }
   linenBufferSets            Int      @default(0)
+  /// Linen tracking (2026-12-20): "KIT" or "PIECE_COUNT"; null follows the client, then the default in settings.
+  linenMethod                String?  @db.VarChar(20)
   inventoryEnabled           Boolean  @default(false)
+  /// Cupboard type the cleaners' stock cupboard follows (brief feature 1, 2026-12-20); none = not set up.
+  cupboardTypeId             String?
   /// Per-property override for the on-site check-in radius, in metres. Null =
   /// the default (lib/gps/distance.ts ON_SITE_RADIUS_M). Exists because a large
   /// complex or an underground carpark legitimately needs more slack than a
@@ -1280,7 +1286,9 @@ model Property {
   reservations        Reservation[]
   jobs                Job[]
   propertyStock       PropertyStock[]
+  cupboardType        CupboardType?   @relation(fields: [cupboardTypeId], references: [id], onDelete: SetNull)
   laundryTasks        LaundryTask[]
+  linenBeds                    PropertyLinenBed[]
   icalSyncRuns        IcalSyncRun[]
   cases               IssueTicket[]
   damageReports       DamageReport[]
@@ -2827,15 +2835,54 @@ model PropertyStock {
   onHand           Float    @default(0)
   parLevel         Float    @default(0)
   reorderThreshold Float    @default(0)
+  /// Where the item sits in the property's cupboard (brief feature 1): a level
+  /// of the property's cupboard type and its order on that level. Empty = not
+  /// placed (left out of the cupboard view, never a made-up spot).
+  cupboardLevelId  String?
+  cupboardOrder    Int?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   property      Property       @relation(fields: [propertyId], references: [id])
   item          InventoryItem  @relation(fields: [itemId], references: [id])
+  cupboardLevel CupboardLevel? @relation(fields: [cupboardLevelId], references: [id], onDelete: SetNull)
   transactions  StockTx[]
   stockRunLines StockRunLine[]
 
   @@unique([propertyId, itemId])
+  @@index([cupboardLevelId])
+}
+
+/// A saved cupboard shape (brief feature 1, 2026-12-20), reused by many
+/// properties: outside width, depth and height in centimetres and its levels
+/// from the top. Archived types stay on the properties that use them.
+model CupboardType {
+  id        String   @id @default(cuid())
+  name      String
+  widthCm   Float
+  depthCm   Float
+  heightCm  Float
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  levels     CupboardLevel[]
+  properties Property[]
+}
+
+/// One level of a cupboard type; position 0 is the top. Removing a level
+/// leaves the items on it unplaced.
+model CupboardLevel {
+  id             String @id @default(cuid())
+  cupboardTypeId String
+  position       Int
+  name           String
+  heightCm       Float
+
+  cupboardType CupboardType    @relation(fields: [cupboardTypeId], references: [id], onDelete: Cascade)
+  stocks       PropertyStock[]
+
+  @@index([cupboardTypeId, position])
 }
 
 model StockTx {
@@ -7286,4 +7333,136 @@ model LaundryInvoiceLine {
 
   @@index([invoiceId])
   @@index([taskId])
+}
+
+/// Linen tracking (brief feature 4, 2026-12-20). Kits, pieces and prices are
+/// rows the office edits in Settings; nothing about them is fixed in code.
+model LinenPieceType {
+  id                   String   @id @default(cuid())
+  name                 String   @unique @db.VarChar(80)
+  sizes                String?  @db.VarChar(200)
+  /// Replacement price in cents. Null = not set; never treated as zero.
+  replacementCostCents Int?
+  isActive             Boolean  @default(true)
+  sortOrder            Int      @default(0)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  kitItems LinenKitItem[]
+}
+
+model LinenKit {
+  id        String   @id @default(cuid())
+  name      String   @unique @db.VarChar(80)
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items LinenKitItem[]
+  beds  PropertyLinenBed[]
+}
+
+model LinenKitItem {
+  id          String @id @default(cuid())
+  kitId       String
+  pieceTypeId String
+  quantity    Int
+
+  kit       LinenKit       @relation(fields: [kitId], references: [id], onDelete: Cascade)
+  pieceType LinenPieceType @relation(fields: [pieceTypeId], references: [id], onDelete: Restrict)
+
+  @@unique([kitId, pieceTypeId])
+}
+
+/// One bed (or other place a set of linen belongs) at a property.
+model PropertyLinenBed {
+  id            String    @id @default(cuid())
+  propertyId    String
+  name          String    @db.VarChar(80)
+  kitId         String?
+  targetSets    Int
+  /// Complete sets counted for this bed, wherever they are. Null = not counted yet.
+  setsHeld      Int?
+  setsCountedAt DateTime?
+  isActive      Boolean   @default(true)
+  sortOrder     Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  property Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  kit      LinenKit? @relation(fields: [kitId], references: [id], onDelete: SetNull)
+
+  @@index([propertyId, isActive, sortOrder])
+}
+
+/// Piece-count method: one count of the pieces in a run's bag at one stage
+/// (CLEANER_PACKED, LAUNDRY_RECEIVED, LAUNDRY_RETURNED). A difference from the
+/// stage before opens a LaundryQuantityException with unit "pieces".
+model LinenPieceCount {
+  id            String   @id @default(cuid())
+  laundryTaskId String
+  propertyId    String
+  jobId         String
+  stage         String   @db.VarChar(24)
+  /// [{ pieceTypeId, name, count }]
+  lines         Json
+  total         Int
+  recordedById  String
+  requestId     String   @unique
+  createdAt     DateTime @default(now())
+
+  @@index([laundryTaskId, stage, createdAt])
+  @@index([propertyId, createdAt])
+}
+
+/// A cleaner's report: a kit was short, or a piece is stained or torn.
+/// A report is a claim for the office to review, never a write-off by itself.
+model LinenReport {
+  id             String    @id @default(cuid())
+  propertyId     String
+  jobId          String
+  bedId          String?
+  pieceTypeId    String
+  pieceName      String    @db.VarChar(80)
+  quantity       Int
+  reason         String    @db.VarChar(20)
+  photoKey       String?
+  photoUrl       String?   @db.Text
+  note           String?   @db.Text
+  reportedById   String
+  requestId      String    @unique
+  createdAt      DateTime  @default(now())
+  status         String    @default("OPEN") @db.VarChar(20)
+  resolvedAt     DateTime?
+  resolvedById   String?
+  resolutionNote String?   @db.Text
+
+  @@index([status, createdAt])
+  @@index([propertyId, createdAt])
+  @@index([jobId])
+}
+
+/// Linen taken out of a property's sets by the office, with a photo. The
+/// price is copied at the time; null means it was not known, never zero.
+model LinenWriteOff {
+  id                String   @id @default(cuid())
+  propertyId        String
+  bedId             String?
+  pieceTypeId       String
+  pieceName         String   @db.VarChar(80)
+  quantity          Int
+  reason            String   @db.VarChar(20)
+  photoKey          String
+  photoUrl          String   @db.Text
+  unitCostCents     Int?
+  note              String?  @db.Text
+  sourceReportId    String?  @unique
+  sourceExceptionId String?
+  createdById       String
+  requestId         String   @unique
+  createdAt         DateTime @default(now())
+
+  @@index([propertyId, createdAt])
+  @@index([createdAt])
 }

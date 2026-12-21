@@ -15,6 +15,7 @@ import {
   type XeroTokenFailure,
 } from "./token-service";
 import { buildXeroStatus, type XeroStatus } from "./connection-status";
+import { refuseOnBetaSite } from "@/lib/site/beta";
 
 export { xeroSignInMessage, xeroSignInState, type XeroSignIn, type XeroStatus } from "./connection-status";
 
@@ -83,6 +84,7 @@ type XeroCallInit = { method: string; path: string; body?: unknown; idempotencyK
 type XeroCallResult = { ok: true; res: Response; token: XeroAccessToken } | { ok: false; failure: XeroTokenFailure };
 
 function sendWithToken(token: XeroAccessToken, init: XeroCallInit): Promise<Response> {
+  refuseOnBetaSite("Xero");
   return fetch(`${XERO_BASE}${init.path}`, {
     method: init.method,
     headers: {
@@ -173,6 +175,7 @@ function grantedScopes(scope: unknown): string[] {
  * connection is deactivated so exactly one is used.
  */
 export async function exchangeXeroCode(code: string, redirectUri: string): Promise<{ tenantId: string; tenantName: string }> {
+  refuseOnBetaSite("Connecting Xero");
   const { clientId, clientSecret } = await getXeroCredentials();
   if (!clientId || !clientSecret) {
     throw new Error("Xero Client ID/Secret not configured in Settings → Integrations.");
@@ -264,6 +267,8 @@ export async function exchangeXeroCode(code: string, redirectUri: string): Promi
  * row, which is kept for audit.
  */
 export async function disconnectXero(): Promise<void> {
+  // A revoke from beta would end production's Xero sign-in.
+  refuseOnBetaSite("Disconnecting Xero");
   const conn = await db.xeroConnection.findFirst({ where: { isActive: true }, orderBy: { createdAt: "desc" } });
   if (!conn) return;
 

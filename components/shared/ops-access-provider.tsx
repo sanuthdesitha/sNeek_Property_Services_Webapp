@@ -66,6 +66,12 @@ export function OpsAccessProvider({ children, seed = null }: { children: ReactNo
           signal: controller.signal,
         });
         const data = await response.json();
+        if (response.status === 503 && data?.code === "MAINTENANCE") {
+          // Maintenance mode (brief feature 3): the page already says the
+          // system is closed; keep the last answer and add no second warning.
+          if (!controller.signal.aborted) setFailure(false);
+          return;
+        }
         if (
           !response.ok ||
           !(

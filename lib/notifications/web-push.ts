@@ -4,6 +4,7 @@ import { logger } from "@/lib/logger";
 import { readIntegrationStrings } from "@/lib/integrations/credentials-store";
 import { guardOutbound, recordOutboundOutcome, type SafeguardMeta } from "@/lib/notifications/safeguards/gate";
 import { checkPersonalSend } from "@/lib/notifications/personal/enforce";
+import { isBetaSite } from "@/lib/site/beta";
 
 /**
  * Browser / PWA Web Push (VAPID) delivery.
@@ -167,6 +168,8 @@ async function deliverToSubscription(
   subscription: StoredPushSubscription,
   payload: WebPushPayload
 ): Promise<SendResult> {
+  // Beta site: no push leaves the system (every web push path ends here).
+  if (isBetaSite()) return { ok: false, gone: false };
 
   const target: WebPushSubscription = {
     endpoint: subscription.endpoint,

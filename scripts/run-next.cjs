@@ -112,7 +112,13 @@ if (mode === "build") {
 
 const nextBin = path.resolve(process.cwd(), "node_modules", "next", "dist", "bin", "next");
 const patch = path.resolve(process.cwd(), "scripts", "fs-readlink-patch.cjs");
-const args = ["-r", patch, nextBin, mode, ...forwardedArgs];
+// The web server also loads the maintenance gate (brief feature 3), which
+// answers for every request while the office has maintenance switched on.
+const maintenanceGate = path.resolve(process.cwd(), "scripts", "maintenance", "system-maintenance.cjs");
+const args = mode === "start"
+  ? ["-r", patch, "-r", maintenanceGate, nextBin, mode, ...forwardedArgs]
+  : ["-r", patch, nextBin, mode, ...forwardedArgs];
+if (mode === "start") env.SNEEK_MAINTENANCE_GATE = "install";
 
 // Heap ceiling (override with NEXT_BUILD_MEMORY_MB on small hosts to avoid the
 // build swapping itself into a crawl/hang).
@@ -127,6 +133,13 @@ if (mode === "build") {
   console.log(
     `[run-next] Starting next build — heap ${memMb}MB, timeout ${Math.round(buildTimeoutMs / 60000)} min.`
   );
+}
+
+if (mode === "start") {
+  // Beta site: refuse to start on the production database or on a database
+  // not marked as a beta copy (scripts/beta/beta-site.cjs). No-op otherwise.
+  const betaCheck = spawnSync(process.execPath, [path.resolve(process.cwd(), "scripts", "beta", "beta-site.cjs")], { stdio: "inherit", env });
+  if (betaCheck.status !== 0) process.exit(1);
 }
 
 if (mode === "start") {
