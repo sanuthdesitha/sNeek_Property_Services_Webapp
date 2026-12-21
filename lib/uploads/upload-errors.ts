@@ -43,6 +43,8 @@ export type UploadFailureKind =
   | "timeout"
   | "busy"
   | "server"
+  /** The server or its storage needs fixing by the office (disk full, storage keys refused). */
+  | "server_setup"
   | "not_saved"
   /** The original is no longer on this phone (a reload, or the browser cleared it). */
   | "file_gone"
@@ -62,6 +64,18 @@ export const TRANSIENT_STATUSES: ReadonlySet<number> = new Set([408, 425, 429, 5
 
 /** Evidence attachment codes that clear on their own once the draft catches up. */
 const TRANSIENT_CODES: ReadonlySet<string> = new Set(["EVIDENCE_FIELD_INACTIVE"]);
+
+/**
+ * Server answers that no automatic retry can fix: someone in the office must
+ * free disk space or repair the storage settings first. Mirrors the permanent
+ * codes in lib/uploads/server-failure.ts.
+ */
+export const SERVER_SETUP_CODES: ReadonlySet<string> = new Set([
+  "SERVER_DISK_FULL",
+  "STORAGE_KEYS_REFUSED",
+  "STORAGE_BUCKET_MISSING",
+  "STORAGE_NOT_CONFIGURED",
+]);
 
 const NETWORK_MESSAGE = /network|failed to fetch|load failed|networkerror|connection (?:lost|reset|dropped|closed)|dropped during upload|ECONNRESET|socket/i;
 const TIMEOUT_MESSAGE = /timed out|timeout|stalled|too slow to finish/i;
@@ -94,6 +108,7 @@ export function classifyUploadError(error: unknown): UploadFailureClass {
 
 export function classifyStatus(status: number, code?: string): UploadFailureClass {
   if (code && TRANSIENT_CODES.has(code)) return { kind: "busy", transient: true, retryable: true };
+  if (code && SERVER_SETUP_CODES.has(code)) return { kind: "server_setup", transient: false, retryable: true };
   if (status === 413) return { kind: "too_large", transient: false, retryable: false };
   if (status === 415) return { kind: "unsupported_type", transient: false, retryable: false };
   if (status === 401) return { kind: "signed_out", transient: false, retryable: true };
@@ -157,6 +172,7 @@ export function failureKindLabel(kind: UploadFailureKind): string {
     case "timeout": return "Connection too slow";
     case "busy": return "Server busy";
     case "server": return "Server problem";
+    case "server_setup": return "Server needs fixing — tell the office";
     case "not_saved": return "Not saved on this phone";
     case "file_gone": return "No longer on this phone — take it again";
     case "cancelled": return "Stopped";
@@ -167,6 +183,6 @@ export function failureKindLabel(kind: UploadFailureKind): string {
 export function isUploadFailureKind(value: unknown): value is UploadFailureKind {
   return typeof value === "string" && [
     "too_large", "unsupported_type", "signed_out", "not_allowed", "offline", "network", "timeout",
-    "busy", "server", "not_saved", "file_gone", "needs_review", "cancelled",
+    "busy", "server", "server_setup", "not_saved", "file_gone", "needs_review", "cancelled",
   ].includes(value);
 }

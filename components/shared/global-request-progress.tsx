@@ -343,6 +343,8 @@ function FailedUploadsLine({ entries }: { entries: FailedUploadEntry[] }) {
             <li key={entry.id}>
               <span className="activity-bar-file-name">{entry.where ? `${entry.where} · ${entry.name}` : entry.name}</span>
               <span className="activity-bar-file-reason">{failureKindLabel(entry.kind)}</span>
+              {/* The actual reason, not only its category (2026-12-21). */}
+              {entry.message && entry.message !== failureKindLabel(entry.kind) ? <span className="activity-bar-file-why">{entry.message}</span> : null}
             </li>
           ))}
         </ul>

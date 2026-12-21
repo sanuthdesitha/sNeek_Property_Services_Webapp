@@ -6,6 +6,7 @@ import { clearAttachedEvidence, getEvidence, listEvidence, putEvidence, sameEvid
 import { getVolatileEvidence, getVolatileEvidenceRevision, subscribeVolatileEvidence, releaseVolatileEvidence } from "@/lib/cleaner/evidence-volatile";
 import { destinationOf, type EvidenceDestination } from "@/lib/cleaner/evidence-destination";
 import { cancelPendingEvidence, removeEvidence } from "@/lib/cleaner/evidence-client";
+import { failureKindLabel, isUploadFailureKind } from "@/lib/uploads/upload-errors";
 import { prepareAndUploadFiles, type CapturedMedia } from "./media-capture";
 
 export function EvidenceRecovery({ scope, locked, onRecovered, onRemoved }: {
@@ -74,7 +75,7 @@ export function EvidenceRecovery({ scope, locked, onRecovered, onRemoved }: {
       {exported.includes(record.id) ? <EButton type="button" variant="outline" size="sm" className="min-h-11 h-auto whitespace-normal text-left" onClick={() => releaseVolatileEvidence(record.id)}>I saved the original; remove from this page</EButton> : null}
     </div>)}
     {records.map(record => <div key={record.id} className="flex flex-wrap gap-2 items-center rounded-[var(--e-radius)] bg-[hsl(var(--e-surface-raised))] p-3 text-sm [&>span]:w-full [&>span]:break-words">
-      <span>{record.filename} — {record.status === "detached" ? "Removed from job" : record.status === "attached" ? "Attached to job" : !sameEvidenceTemplate(record, scope) ? "Another form — keep for review" : record.receipt ? "Verifying attachment" : record.status === "preparing" ? "Preparing file; original saved" : record.status === "uploading" ? "Upload started; verification pending" : "Queued on this device"}</span>
+      <span>{record.filename} — {record.status === "detached" ? "Removed from job" : record.status === "attached" ? "Attached to job" : !sameEvidenceTemplate(record, scope) ? "Another form — keep for review" : record.receipt ? "Verifying attachment" : record.status === "preparing" ? "Preparing file; original saved" : record.status === "uploading" ? "Upload started; verification pending" : "Queued on this device"}{record.error && !["attached", "detached"].includes(record.status) ? <span className="mt-1 block text-[hsl(var(--e-danger))]">Why: {isUploadFailureKind(record.errorKind) ? `${failureKindLabel(record.errorKind)}. ` : ""}{record.error}</span> : null}</span>
       <EButton type="button" variant="outline" size="sm" className="min-h-11 h-auto whitespace-normal text-left" onClick={() => download(record)}>Save original</EButton>
       {!["attached", "detached"].includes(record.status) && sameEvidenceTemplate(record, scope) && !locked ? <EButton type="button" variant="outline" size="sm" className="min-h-11 h-auto whitespace-normal text-left" disabled={Boolean(busy)} onClick={() => void retry(record)}>{busy === record.id ? "Recovering…" : "Retry attachment"}</EButton> : null}
       {!["attached", "detached"].includes(record.status) && sameEvidenceTemplate(record, scope) && !locked ? <EButton type="button" variant="outline" size="sm" className="min-h-11 h-auto whitespace-normal text-left" disabled={Boolean(busy)} onClick={() => {

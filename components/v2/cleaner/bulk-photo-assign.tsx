@@ -24,11 +24,13 @@ import * as React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { z } from "zod";
 import {
+  AlertTriangle,
   Camera,
   Check,
   CheckCircle2,
   ImagePlus,
   Loader2,
+  Square,
   Undo2,
   Trash2,
   X,
@@ -43,7 +45,10 @@ import {
 } from "@/components/v2/cleaner/media-capture";
 import type { UploadMap } from "@/components/v2/cleaner/form-renderer";
 import { useEvidenceScope } from "./evidence-context";
-import { moveEvidence, moveEvidenceBatch, removeEvidence } from "@/lib/cleaner/evidence-client";
+import { cancelPendingEvidence, moveEvidence, moveEvidenceBatch, removeEvidence } from "@/lib/cleaner/evidence-client";
+import { getEvidence } from "@/lib/cleaner/evidence-store";
+import { releaseVolatileEvidence } from "@/lib/cleaner/evidence-volatile";
+import { failureKindLabel } from "@/lib/uploads/upload-errors";
 import { clearFailedUploadGroup, reportFailedUploads } from "@/lib/uploads/failed-uploads";
 import { destinationOf, isLegacyEvidenceKey, type EvidenceDestination } from "@/lib/cleaner/evidence-destination";
 import {
@@ -58,12 +63,25 @@ import {
 
 export type BulkAssignField = AssignField;
 
+/**
+ * One picked file until it reaches the pool (2026-12-21). A file that fails
+ * keeps its tile with the reason and a Remove button, instead of a spinner
+ * that lasted until the whole batch finished.
+ */
 interface PendingUpload {
   id: string;
   name: string;
   file: File;
   source: CaptureSource;
-  status: "uploading";
+  status: "uploading" | "failed" | "stopped" | "removing";
+  /** Plain-words category, e.g. "Server needs fixing — tell the office". */
+  label?: string;
+  /** The actual reason from the phone or the server. */
+  reason?: string;
+  /** Device recovery record (durable original) for Remove. */
+  captureId?: string;
+  /** In-memory original that could not be saved on the phone. */
+  volatileId?: string;
 }
 
 const proposalSchema = z.object({ captureId: z.string().min(1), key: z.string().min(1), version: z.number().int().nonnegative(), fieldId: z.string().min(1).nullable(), confidence: z.number().min(0).max(1), reason: z.string().max(2000) });
@@ -107,6 +125,8 @@ export function BulkPhotoAssign({
   const [hideAssigned, setHideAssigned] = React.useState(false);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [pending, setPending] = React.useState<PendingUpload[]>([]);
+  /** Running batches; Stop uploads aborts them all. */
+  const uploadControllers = React.useRef(new Set<AbortController>());
   // Failures of uploads outside job evidence are listed in the activity bar;
   // they belong to this panel and leave the list when it goes away.
   const failureGroup = `bulk:${React.useId()}`;
@@ -129,6 +149,7 @@ export function BulkPhotoAssign({
   const uploadScopeKey = JSON.stringify(evidenceScope);
   const uploadScopeRef = React.useRef(uploadScopeKey); uploadScopeRef.current = uploadScopeKey;
   React.useEffect(() => { setPending([]); setBlockedRemoval(null); setSelected([]); setPreview(null); }, [uploadScopeKey]);
+  const uploading = pending.some(item => item.status === "uploading");
   React.useEffect(() => {
     ++requestRef.current.id; requestRef.current.controller?.abort();
     stopApplyingRef.current = true;
@@ -211,7 +232,7 @@ export function BulkPhotoAssign({
   }
 
   async function autoAssign() {
-    if (!evidenceScope || analysing || movingRef.current || pending.some(item => item.status === "uploading")) return;
+    if (!evidenceScope || analysing || movingRef.current || uploading) return;
     const scope = evidenceScope, startedScope = scopeKey;
     const id = ++requestRef.current.id;
     const controller = new AbortController(); requestRef.current.controller?.abort(); requestRef.current.controller = controller;
@@ -319,25 +340,69 @@ export function BulkPhotoAssign({
     } finally { movingRef.current = false; setMoving(false); setApplying(false); }
   }
 
+  /** Adds finished media to the pool at once, against the latest pool. */
+  const addFinished = React.useCallback((media: CapturedMedia[]) => {
+    if (!media.length) return;
+    const next = addToPool({ pool: poolRef.current, uploads: uploadsRef.current }, media).pool;
+    poolRef.current = next;
+    setPool(next);
+  }, [setPool]);
+
   const runUpload = React.useCallback(
-    async (items: PendingUpload[]) => {
-      if (evidenceScope === null) { setUploadNote("Reload the current form before capturing evidence."); return; }
-      if (evidenceScope) {
-        const result = await prepareAndUploadFiles(items.map(item => item.file), { folder, stamp, source: items[0]?.source ?? "gallery",
-          evidence: { ...evidenceScope, fieldId: "bulkPool", destination: { type: "bulkPool" } } });
-        if (uploadScopeRef.current !== JSON.stringify(evidenceScope)) return;
-        setPool(addToPool({ pool: poolRef.current, uploads: uploadsRef.current }, result.results).pool);
-        setPending([]);
-        // The originals are saved on the phone and listed once in the activity
-        // bar with a single Retry all.
-        if (result.failedCount) setUploadNote(`${result.failedCount} ${result.failedCount === 1 ? "photo" : "photos"} did not upload. Use Retry all in the upload bar.`);
+    async (items: PendingUpload[], signal: AbortSignal) => {
+      if (evidenceScope === null) {
+        setPending(prev => prev.filter(p => !items.some(item => item.id === p.id)));
+        setUploadNote("Reload the current form before capturing evidence.");
         return;
       }
-      const { results, failed } = await prepareAndUploadFiles(items.map(item => item.file), { folder, stamp, source: items[0]?.source ?? "gallery" });
-      if (results.length) setPool(addToPool({ pool: poolRef.current, uploads: uploadsRef.current }, results).pool);
-      setPending((prev) => prev.filter((p) => !items.some(item => item.id === p.id)));
+      const startedScope = JSON.stringify(evidenceScope);
+      const updateItem = (id: string, patch: Partial<PendingUpload>) => setPending(prev => prev.map(p => (p.id === id ? { ...p, ...patch } : p)));
+      if (evidenceScope) {
+        const result = await prepareAndUploadFiles(items.map(item => item.file), { folder, stamp, source: items[0]?.source ?? "gallery",
+          evidence: { ...evidenceScope, fieldId: "bulkPool", destination: { type: "bulkPool" } }, signal,
+          // Each file reports as soon as it settles: finished photos join the
+          // pool at once and a failed one shows why on its own tile.
+          onFileSettled: event => {
+            if (uploadScopeRef.current !== startedScope) return;
+            const item = items[event.index];
+            if (!item) return;
+            if (event.status === "uploaded") {
+              addFinished([event.media]);
+              setPending(prev => prev.filter(p => p.id !== item.id));
+            } else if (event.status === "not_started") {
+              updateItem(item.id, { status: "stopped", label: "Stopped", reason: "Not uploaded. The original is kept on this phone.", captureId: event.captureId });
+            } else {
+              // A file cut off by Stop uploads is stopped, whatever error the abort produced.
+              const stopped = event.failure.kind === "cancelled" || signal.aborted;
+              updateItem(item.id, {
+                status: stopped ? "stopped" : "failed",
+                label: stopped ? "Stopped" : failureKindLabel(event.failure.kind),
+                reason: stopped ? "Not uploaded. The original is kept on this phone." : event.failure.reason,
+                captureId: event.failure.captureId,
+                volatileId: event.failure.volatileId,
+              });
+            }
+          } });
+        if (uploadScopeRef.current !== startedScope) return;
+        addFinished(result.results);
+        // Anything left spinning (stopped before it was saved) is not uploading.
+        setPending(prev => prev.map(p => (items.some(item => item.id === p.id) && p.status === "uploading"
+          ? { ...p, status: "stopped", label: "Stopped", reason: "Not uploaded." } : p)));
+        // Originals stay on the phone; the upload bar keeps a single Retry all.
+        if (result.failedCount && !signal.aborted) setUploadNote(`${result.failedCount} ${result.failedCount === 1 ? "photo" : "photos"} did not upload. The reason is on each photo below. Use Retry all in the upload bar, or Remove.`);
+        return;
+      }
+      const { results, failed } = await prepareAndUploadFiles(items.map(item => item.file), { folder, stamp, source: items[0]?.source ?? "gallery", signal });
+      addFinished(results);
+      setPending(prev => prev.flatMap(p => {
+        const index = items.findIndex(item => item.id === p.id);
+        if (index < 0) return [p];
+        const failure = failed.find(f => f.file === items[index].file);
+        if (failure) return [{ ...p, status: "failed" as const, label: failureKindLabel(failure.kind), reason: failure.reason }];
+        return signal.aborted && !results.some(media => media.name === p.name) ? [{ ...p, status: "stopped" as const, label: "Stopped", reason: "Not uploaded." }] : [];
+      }));
       if (failed.length) {
-        setUploadNote(`${failed.length} ${failed.length === 1 ? "photo" : "photos"} did not upload. Use Retry all in the upload bar.`);
+        setUploadNote(`${failed.length} ${failed.length === 1 ? "photo" : "photos"} did not upload. The reason is on each photo below. Use Retry all in the upload bar.`);
         reportFailedUploads(failed.map((failure, index) => ({
           id: `${failureGroup}:${Date.now().toString(36)}:${index}:${failure.name}`,
           group: failureGroup, name: failure.name, where: "Bulk photos",
@@ -346,7 +411,8 @@ export function BulkPhotoAssign({
           retry: async () => {
             const again = await prepareAndUploadFiles([failure.file], { folder, stamp, source: items[0]?.source ?? "gallery" });
             if (again.results.length) {
-              setPool(addToPool({ pool: poolRef.current, uploads: uploadsRef.current }, again.results).pool);
+              addFinished(again.results);
+              setPending(prev => prev.filter(p => p.file !== failure.file));
               return { ok: true as const };
             }
             const next = again.failed[0];
@@ -355,8 +421,40 @@ export function BulkPhotoAssign({
         })));
       }
     },
-    [folder, stamp, setPool, evidenceScope, failureGroup]
+    [folder, stamp, addFinished, evidenceScope, failureGroup]
   );
+
+  function stopUploads() {
+    uploadControllers.current.forEach(controller => controller.abort());
+    setUploadNote("Stopping. Photos already uploaded stay; the rest keep their originals on this phone.");
+  }
+
+  /** Remove failed or stopped tiles; a saved original stays on the phone until cleared. */
+  async function removePending(ids: string[]) {
+    const targets = pending.filter(item => ids.includes(item.id) && (item.status === "failed" || item.status === "stopped"));
+    if (!targets.length) return;
+    if (targets.some(item => item.volatileId) && !window.confirm("Some of these photos were not saved on this phone. Remove them anyway? They will be lost unless they are still in your gallery.")) return;
+    const startedScope = uploadScopeRef.current;
+    setPending(prev => prev.map(p => (targets.some(t => t.id === p.id) ? { ...p, status: "removing" } : p)));
+    const problems: string[] = [];
+    for (const item of targets) {
+      try {
+        if (item.volatileId) releaseVolatileEvidence(item.volatileId);
+        if (item.captureId && evidenceScope) {
+          const record = await getEvidence(item.captureId);
+          // Only a capture that never attached is cancelled; an attached one is in the pool already.
+          if (record && !["attached", "detached"].includes(record.status)) await cancelPendingEvidence(record, evidenceScope);
+        }
+        if (uploadScopeRef.current !== startedScope) return;
+        setPending(prev => prev.filter(p => p.id !== item.id));
+      } catch (error) {
+        if (uploadScopeRef.current !== startedScope) return;
+        problems.push(`${item.name}: ${error instanceof Error ? error.message : "Removal was not confirmed."}`);
+        setPending(prev => prev.map(p => (p.id === item.id ? { ...p, status: item.status } : p)));
+      }
+    }
+    setUploadNote(problems.length ? `Not removed. ${problems.join(" ")} The original is kept.` : null);
+  }
 
   function queueFiles(files: FileList | null, source: CaptureSource) {
     if (!files || files.length === 0 || movingRef.current) return;
@@ -369,7 +467,9 @@ export function BulkPhotoAssign({
       status: "uploading",
     }));
     setPending((prev) => [...prev, ...items]);
-    void runUpload(items);
+    const controller = new AbortController();
+    uploadControllers.current.add(controller);
+    void runUpload(items, controller.signal).finally(() => uploadControllers.current.delete(controller));
   }
 
 
@@ -429,7 +529,7 @@ export function BulkPhotoAssign({
 
   const selectedAssignedCount = selected.filter((k) => assignedBy[k]).length;
   async function removePhotos(keys: string[], discardReference = false) {
-    if (!evidenceScope || movingRef.current || analysing || pending.some(item => item.status === "uploading") || !keys.length) return;
+    if (!evidenceScope || movingRef.current || analysing || uploading || !keys.length) return;
     keys = Array.from(new Set(keys)).filter(key => visible.some(item => item.media.key === key));
     if (!keys.length) return;
     if (!window.confirm(discardReference
@@ -527,20 +627,12 @@ export function BulkPhotoAssign({
             />
           </div>
           {pending.length > 0 ? (
-            <div className="flex flex-wrap gap-2 pt-1">
-              {pending.map((p) => (
-                <div
-                  key={p.id}
-                  className={cn(
-                    "flex h-16 w-28 flex-col items-center justify-center gap-1 rounded-[var(--e-radius-sm)] border px-2 text-center text-[0.625rem]",
-                    "border-[hsl(var(--e-border))] text-[hsl(var(--e-muted-foreground))]"
-                  )}
-                >
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span className="line-clamp-1 w-full">{p.name}</span>
-                </div>
-              ))}
-            </div>
+            <PendingTiles
+              items={pending}
+              uploading={uploading}
+              onStop={stopUploads}
+              onRemove={ids => void removePending(ids)}
+            />
           ) : null}
           {uploadNote ? (
             <p role="alert" className="text-[0.75rem] text-[hsl(var(--e-danger))]">{uploadNote}</p>
@@ -551,7 +643,7 @@ export function BulkPhotoAssign({
           <summary className="cursor-pointer text-sm font-medium">Optional · Suggest photo sections</summary>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0"><p className="font-semibold">Auto assign photos</p><p className="text-xs text-[hsl(var(--e-muted-foreground))]">Analyse {pool.filter(media => media.kind === "image").length} unassigned photos in batches of up to {batchSize}. Existing suggestions are kept. Review before filing.</p></div>
-            <EButton className="min-h-11" disabled={!evidenceScope || !prepareAutoAssign || analysing || moving || !pool.some(media => media.kind === "image") || pending.some(item => item.status === "uploading")} onClick={() => void autoAssign()}>{analysing ? <><Loader2 className="h-4 w-4 animate-spin" />Analysing…</> : "Auto assign"}</EButton>
+            <EButton className="min-h-11" disabled={!evidenceScope || !prepareAutoAssign || analysing || moving || !pool.some(media => media.kind === "image") || uploading} onClick={() => void autoAssign()}>{analysing ? <><Loader2 className="h-4 w-4 animate-spin" />Analysing…</> : "Auto assign"}</EButton>
           </div>
           <p className="text-xs text-[hsl(var(--e-muted-foreground))]">Uses this property&apos;s reference photos and previous labelled submissions when available.</p>
           {analysing ? <EButton variant="outline" className="min-h-11" onClick={cancelAnalysis}>Cancel analysis</EButton> : null}
@@ -729,7 +821,7 @@ export function BulkPhotoAssign({
           {evidenceScope ? (
             <EButton type="button" variant="ghost" size="sm"
               className="min-h-11 text-[hsl(var(--e-danger))]"
-              disabled={moving || analysing || pending.some(item => item.status === "uploading") || !selected.length}
+              disabled={moving || analysing || uploading || !selected.length}
               onClick={() => void removePhotos(selected)}
             >
               <Trash2 aria-hidden="true" className="h-4 w-4" /> Remove selected
@@ -878,5 +970,81 @@ function PickerButton({
       {icon}
       {label}
     </label>
+  );
+}
+
+/**
+ * Files on their way to the pool (2026-12-21): a spinner while uploading, then
+ * either gone (it joined the pool) or a tile that says why it did not upload,
+ * with Remove. Stop uploads stops the rest; photos already uploaded stay.
+ */
+function PendingTiles({
+  items,
+  uploading,
+  onStop,
+  onRemove,
+}: {
+  items: PendingUpload[];
+  uploading: boolean;
+  onStop: () => void;
+  onRemove: (ids: string[]) => void;
+}) {
+  const inFlight = items.filter(item => item.status === "uploading").length;
+  const problems = items.filter(item => item.status === "failed" || item.status === "stopped");
+  return (
+    <div className="space-y-2 pt-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <p role="status" className="min-w-0 flex-1 text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
+          {inFlight ? `Uploading ${inFlight} ${inFlight === 1 ? "photo" : "photos"}. Finished photos appear below as they arrive.` : null}
+          {inFlight && problems.length ? " " : null}
+          {problems.length ? `${problems.length} did not upload.` : null}
+        </p>
+        {uploading ? (
+          <EButton variant="outline" size="sm" className="min-h-11" onClick={onStop}>
+            <Square aria-hidden="true" className="h-4 w-4" /> Stop uploads
+          </EButton>
+        ) : null}
+        {problems.length > 1 ? (
+          <EButton variant="outline" size="sm" className="min-h-11" onClick={() => onRemove(problems.map(item => item.id))}>
+            <Trash2 aria-hidden="true" className="h-4 w-4" /> Remove all not uploaded
+          </EButton>
+        ) : null}
+      </div>
+      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" aria-label="Photos being uploaded">
+        {items.map(item => (
+          <PendingTile key={item.id} item={item} onRemove={() => onRemove([item.id])} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PendingTile({ item, onRemove }: { item: PendingUpload; onRemove: () => void }) {
+  const problem = item.status === "failed" || item.status === "stopped";
+  return (
+    <li
+      className={cn(
+        "flex min-w-0 flex-col gap-1 rounded-[var(--e-radius-sm)] border p-2 text-[0.75rem]",
+        item.status === "failed" ? "border-[hsl(var(--e-danger))]" : "border-[hsl(var(--e-border))]"
+      )}
+    >
+      <span className="flex min-w-0 items-center gap-1.5">
+        {item.status === "uploading" || item.status === "removing" ? (
+          <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" />
+        ) : (
+          <AlertTriangle aria-hidden="true" className={cn("h-4 w-4 shrink-0", item.status === "failed" ? "text-[hsl(var(--e-danger))]" : "text-[hsl(var(--e-muted-foreground))]")} />
+        )}
+        <span className="min-w-0 truncate font-[550]" title={item.name}>{item.name}</span>
+      </span>
+      <span className="text-[hsl(var(--e-muted-foreground))]">
+        {item.status === "uploading" ? "Uploading…" : item.status === "removing" ? "Removing…" : item.label}
+      </span>
+      {problem && item.reason ? <span className="[overflow-wrap:anywhere]">{item.reason}</span> : null}
+      {problem ? (
+        <EButton variant="outline" size="sm" className="mt-auto min-h-11" onClick={onRemove} aria-label={`Remove ${item.name}`}>
+          <Trash2 aria-hidden="true" className="h-4 w-4" /> Remove
+        </EButton>
+      ) : null}
+    </li>
   );
 }

@@ -1,3 +1,4 @@
+import type { DiskReading } from "./disk-space-rules";
 /**
  * Shapes of the System health screen (admin Diagnostics). Plain module: the
  * server reader, the route, the pure model and the client screen share it.
@@ -139,7 +140,16 @@ export type HealthFacts = {
   ai: AiFacts;
   ical: IcalFacts;
   payments: PaymentFacts;
-  server: { uptimeSeconds: number; rssMB: number; totalMemMB: number };
+  server: ServerFacts;
+};
+
+/** Web process, server disk and database size. null = could not be read. */
+export type ServerFacts = {
+  uptimeSeconds: number;
+  rssMB: number;
+  totalMemMB: number;
+  disk: DiskReading[] | null;
+  databaseMB: number | null;
 };
 
 export type HealthRow = { label: string; value: string };

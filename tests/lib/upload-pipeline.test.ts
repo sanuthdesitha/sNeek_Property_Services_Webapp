@@ -693,11 +693,14 @@ describe("job evidence: bounded lanes and automatic retry", () => {
   it("reports a refused attachment once, with its kind, and keeps the original", async () => {
     stubLocks();
     installFakeXhr(() => "ok");
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ error: "The form changed. Keep the evidence for review." }), { status: 409 }));
+    const fetcher = vi.fn(async (_url: string) => new Response(JSON.stringify({ error: "The form changed. Keep the evidence for review." }), { status: 409 }));
     vi.stubGlobal("fetch", fetcher);
     const photo = fakeFile("refused.jpg");
     const result = await prepareAndUploadFiles([photo], { ...OPTS, evidence: scope });
-    expect(fetcher).toHaveBeenCalledOnce();
+    // One attachment attempt; the second call is the office's failure log (2026-12-21).
+    const LOG = "/api/admin/system/uploads/log-failure";
+    expect(fetcher.mock.calls.filter(([url]) => url !== LOG)).toHaveLength(1);
+    expect(fetcher.mock.calls.filter(([url]) => url === LOG)).toHaveLength(1);
     expect(result.failed[0]).toMatchObject({ name: "refused.jpg", kind: "needs_review", file: photo });
     const row = Array.from(evidenceStore.rows.values())[0];
     expect(row.blob).toBe(photo);
