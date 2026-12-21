@@ -48,4 +48,15 @@ describe("operations-manager ownership of the merged page", () => {
     expect(canUseOpsPath(financeOnly, "/v2/admin/finance?tab=payroll")).toBe(false);
     expect(canUseOpsPath(financeOnly, "/api/admin/invoices/bulk", "POST")).toBe(false);
   });
+
+  it("puts laundry invoices under finance: read to view, manage to send one back", () => {
+    expect(opsRequestFeature("/v2/admin/finance?tab=laundry-invoices")).toBe("finance");
+    expect(opsRequestFeature("/api/admin/laundry-invoices")).toBe("finance");
+    expect(opsRequestFeature("/api/admin/laundry-invoices/i1")).toBe("finance");
+    const financeRead = { ...allOpsLevels("off"), finance: "read" as const };
+    expect(canUseOpsPath(financeRead, "/v2/admin/finance?tab=laundry-invoices")).toBe(true);
+    expect(canUseOpsPath(financeRead, "/api/admin/laundry-invoices/i1", "PATCH")).toBe(false);
+    const payrollOnly = { ...allOpsLevels("off"), payroll: "manage" as const };
+    expect(canUseOpsPath(payrollOnly, "/api/admin/laundry-invoices")).toBe(false);
+  });
 });

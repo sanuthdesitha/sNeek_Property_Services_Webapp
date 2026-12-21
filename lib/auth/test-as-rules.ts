@@ -142,7 +142,7 @@ export const TEST_AS_RULES: readonly TestAsRule[] = [
   },
   {
     key: "decisions",
-    label: "Raise QA issues, reset someone's PIN, answer the office, re-confirm a changed job briefing, ask the office about a property that looks unused or about photos that cannot be taken, say they can't attend or are running late, confirm a property reminder, confirm the cleaning focus or add its proof",
+    label: "Raise QA issues, reset someone's PIN, answer the office, re-confirm a changed job briefing, ask the office about a property that looks unused or about photos that cannot be taken, say they can't attend or are running late, confirm a property reminder, confirm the cleaning focus or add its proof, or send a laundry invoice",
     viewOnly: REFUSED,
     full: REFUSED,
     how: "These are the reviewer's or partner's own acts; the routes refuse while testing.",
@@ -155,6 +155,8 @@ export const TEST_AS_RULES: readonly TestAsRule[] = [
       route("qa/visit-order"),
       route("laundry/office-requests/[requestId]/reply"),
       route("laundry/quantity-exceptions"),
+      // A laundry invoice is the laundry team's own claim for payment.
+      route("laundry/invoices"),
       // A cleaner's confirmation that they read a changed briefing is evidence
       // of their own reading; an administrator testing as them cannot give it.
       route("cleaner/jobs/[id]/briefing-ack"),

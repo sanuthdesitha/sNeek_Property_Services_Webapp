@@ -24,6 +24,17 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.21-laundry-invoices",
+    date: "2026-12-21",
+    author: "Laundry invoices sent from the laundry portal",
+    items: [
+      {
+        change: "Invoices and payments has a Laundry invoices tab: check each invoice the laundry team sent, approve it, send it back with a note, or record payment.",
+        covered: { tourKey: "admin.finance.send", version: 8, stepIds: ["laundryInvoices"] },
+      },
+    ],
+  },
+  {
     release: "2026.12.20-client-invoice-list-and-client-view",
     date: "2026-12-20",
     author: "Client invoices: office list and the client's own view",
