@@ -144,18 +144,39 @@ function MoneyOut({ cleaners, canOpenPayRuns }: { cleaners: CleanerMoneyToday; c
   );
 }
 
+/**
+ * "Laundry invoices to check" (2026-12-21). Null when the viewer may not see
+ * laundry invoices; "failed" when the count could not be read.
+ */
+export type LaundryTodayPart = { state: "ok"; count: number; amount: number } | { state: "failed" } | null;
+
+export function laundryTodayRow(part: LaundryTodayPart): Omit<MoneyTodayRow, "key"> | null {
+  if (!part || part.state !== "ok" || part.count === 0) return null;
+  return {
+    count: part.count,
+    title: part.count === 1 ? "Laundry invoice to check" : "Laundry invoices to check",
+    detail: "Sent by the laundry team from its portal. Check each against the returns we recorded.",
+    amount: part.amount,
+    action: "Check",
+    href: "/v2/admin/finance?tab=laundry-invoices&stage=SUBMITTED",
+  };
+}
+
 export function MoneyTodayView({
   today,
   canOpenPayRuns,
   notSent,
+  laundry = null,
 }: {
   today: MoneyToday;
   canOpenPayRuns: boolean;
   /** The streamed "have not sent an invoice" row, or null when the viewer may not see cleaner invoices. */
   notSent: React.ReactNode;
+  laundry?: LaundryTodayPart;
 }) {
   const rows = moneyTodayRows(today);
-  const failed = failedMoneyParts(today);
+  const laundryRow = laundryTodayRow(laundry);
+  const failed = [...failedMoneyParts(today), ...(laundry?.state === "failed" ? ["laundry invoices"] : [])];
   return (
     <div className="space-y-5">
       {failed.length > 0 ? (
@@ -174,8 +195,9 @@ export function MoneyTodayView({
             {rows.map((row) => (
               <QueueRow key={row.key} row={row} />
             ))}
+            {laundryRow ? <QueueRow row={laundryRow} /> : null}
             {notSent}
-            {rows.length === 0 ? (
+            {rows.length === 0 && !laundryRow ? (
               <li className="px-4 py-3.5 text-[0.875rem] text-[hsl(var(--e-text-secondary))]">
                 {failed.length > 0
                   ? "Nothing is waiting in the figures that could be read."

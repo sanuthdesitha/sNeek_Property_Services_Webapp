@@ -143,7 +143,7 @@ describe("permissions and missing targets", () => {
   it("skips steps for controls the person cannot use (an ops manager with Finance at View has no Send step)", () => {
     const viewOnly: TourViewer = { role: "OPS_MANAGER", canOpen: () => true, canManage: () => false };
     const result = stepsForViewer(resolveSteps(findTour("admin.finance.send")!), viewOnly);
-    expect(result.steps.map((step) => step.id)).toEqual(["list", "readyByClient", "lines", "preview", "status"]);
+    expect(result.steps.map((step) => step.id)).toEqual(["list", "readyByClient", "laundryInvoices", "lines", "preview", "status"]);
     // Update in Xero (2026-11-18), the push's accounts (2026-11-23) and Send anyway (2026-12-19) are invoice actions too: skipped at View.
     expect(result.permissionSkipped).toEqual(["send", "sendAnyway", "xeroUpdate", "xeroAccounts"]);
   });

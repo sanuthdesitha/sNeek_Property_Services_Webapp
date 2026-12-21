@@ -18,13 +18,14 @@ import { ESelect } from "@/components/v2/admin/estate-kit";
 
 import { FINANCE_TAB_LABEL, type FinanceTabKey } from "./finance-tab-labels";
 
-export type FinanceTabBadges = { clientToSend: number | null; cleanerToReview: number | null };
+export type FinanceTabBadges = { clientToSend: number | null; cleanerToReview: number | null; laundryToCheck?: number | null };
 
 const tabHref = (key: FinanceTabKey) => `/v2/admin/finance?tab=${key}`;
 
 function badgeText(key: FinanceTabKey, badges: FinanceTabBadges): string | null {
   if (key === "invoices" && badges.clientToSend) return `${badges.clientToSend} to send`;
   if (key === "cleaner-invoices" && badges.cleanerToReview) return `${badges.cleanerToReview} to review`;
+  if (key === "laundry-invoices" && badges.laundryToCheck) return `${badges.laundryToCheck} to check`;
   return null;
 }
 

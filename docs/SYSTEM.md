@@ -4610,7 +4610,23 @@ Extended profiles (`user_extended_profiles_v1`, `lib/accounts/user-details.ts`: 
 
 `updateJsonSetting` (`lib/settings-store/locked-json-setting.ts`) now does the read, the change and the write in one transaction that first takes `pg_advisory_xact_lock(hashtext('app-setting:<key>'))`, so saves to the same row queue up (wait up to 15 s for a connection, 20 s in the transaction). `upsertUserExtendedProfile` and `upsertAuthUserState` use it; their inputs, results, sanitising and the stored JSON are unchanged, and reads are not locked. Neither is called from inside another transaction, so the lock cannot wait on its own caller. The empty-store default is no longer one shared object that a first save could change in memory. No schema change.
 
+## Laundry invoices sent to the office (2026-12-21)
+
+The laundry team sends its invoice to the office from Laundry portal › Invoices; the office checks it in Invoices and payments › Laundry invoices (`?tab=laundry-invoices`, `stage=SUBMITTED|APPROVED|RETURNED|PAID|ALL`). Boards "Laundry invoices" and "Admin laundry invoices", approved 2026-12-21.
+
+- **Data:** `LaundryInvoice` (number `LN-0001` onward, sender and name, period as organisation-timezone calendar days `periodStartDay`/`periodEndDay`, stage SUBMITTED → APPROVED → PAID or RETURNED, total, bags and runs without a bag count, idempotent `requestKey`, who and when for approve, send back and payment, `approvedWithMismatch`, paid day and reference) and `LaundryInvoiceLine` (one run as it was when sent). Migration `20261221120000_laundry_invoices`.
+- **What is billed:** every run at a property the sender serves that is DROPPED, not voided, returned (`droppedAt`) within the period and on no live invoice, at the price recorded at drop-off (latest DROPPED note `totalPrice`, else `dropoffCostAud`; the same reading as the PDF). A run with no recorded price is listed as "no price recorded" and left out, never billed as $0. Bags come from the pickup note, else the drop-off note; a run with no count is counted as such, not as zero. Runs picked up in the period and not back yet are named and billed later. Rules in `lib/laundry/laundry-invoice-rules.ts` (pure); service in `lib/laundry/laundry-invoices.ts`.
+- **Sending:** `POST /api/laundry/invoices` — only someone acting as LAUNDRY, with the laundry Invoices module on, and never while an administrator is testing as them. The server works the runs out again under an advisory lock and refuses when the runs or the total differ from what was checked ("The runs changed since you checked"). A retry with the same request key returns the same invoice. A run is on at most one live invoice (`liveTaskId` is unique); sending an invoice back clears it so the runs can go on a corrected invoice. Period: real days, start ≤ end ≤ today, at most 92 days; the default starts the day after the sender's last invoice not sent back, else the first of the month.
+- **Office:** `GET /api/admin/laundry-invoices`, `GET|PATCH /api/admin/laundry-invoices/[id]` (finance pack for operations managers: read to view, manage to act). Each line is compared with the run as recorded now (removed, voided, no longer returned, bag count changed, price changed, price missing). Approve and Record payment are administrators only; approving with a difference needs an explicit confirmation and is recorded. Send back needs a note and is open to operations managers with finance manage. Each action names the stage it starts from and loses if the invoice has moved on. Approving does not pay.
+- **Today tab:** "Laundry invoices to check" with the stored total, when any are waiting; a failed count is named in the notice, never shown as none. The tab shows "N to check".
+- **Laundry portal:** the earlier PDF report by property is kept under a "PDF report by property" disclosure. Office viewers of the page see the PDF tool and a link to the office tab.
+- **Not in this stage:** no email, SMS or push is sent when an invoice is sent, sent back, approved or paid; no Xero push for laundry invoices.
+
 ## Change Log
+
+### 2026-12-21 — Laundry invoices sent to the office
+
+- The laundry team sends a stored invoice (LN-0001 onward) made from the runs we recorded as returned, at the price recorded at drop-off; the office checks each line against the records, approves (administrators), sends back with a note, or records payment. New tab Invoices and payments › Laundry invoices and a Today row. New tables `LaundryInvoice`, `LaundryInvoiceLine` (migration `20261221120000_laundry_invoices`). No notifications are sent.
 
 ### 2026-12-20 — Client invoices: office figures, ready to bill by client, the client's own view
 

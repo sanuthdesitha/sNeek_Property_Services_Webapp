@@ -7,6 +7,7 @@ describe("Invoices and payments tabs", () => {
       "Today",
       "Client invoices",
       "Cleaner invoices",
+      "Laundry invoices",
       "Pay runs",
       "Adjustments and time",
       "Reports",
