@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { BETA_NOT_SENT, isBetaSite } from "@/lib/site/beta";
 import { logger } from "@/lib/logger";
 import { getAppSettings } from "@/lib/settings";
 import { isMarketingSuppressed, isSuppressed } from "@/lib/email/suppression";
@@ -237,6 +238,11 @@ export async function sendEmailDetailed(
 ): Promise<EmailSendResult> {
   let dispatchStarted = false;
   let eventIds: Array<string | null> = [];
+  // Beta site: nothing is sent, whatever the copied settings say. Not sent, never success.
+  if (isBetaSite()) {
+    logger.info(emailLogSummary(payload), "Email not sent: beta site");
+    return { ok: false, error: BETA_NOT_SENT, acceptance: "NOT_ACCEPTED", retryable: false, skipped: true };
+  }
   try {
     const resend = getResendClient();
     if (!resend) {
