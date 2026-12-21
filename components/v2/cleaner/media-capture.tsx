@@ -567,6 +567,50 @@ function recordVideoUploadFailure(input: {
   }
 }
 
+/** At most this many photo failures are logged per batch; the rest share the reason. */
+const PHOTO_FAILURE_LOGS_PER_BATCH = 5;
+
+/**
+ * Best-effort log of a photo that finally failed (2026-12-21). Until now only
+ * videos were logged, so the office could not see why photos failed. The
+ * reason is the server's code when it sent one, else the classified kind.
+ */
+function recordPhotoUploadFailure(input: { file: File; failure: Pick<UploadFailure, "reason" | "kind" | "error">; jobId?: string }) {
+  const { file, failure, jobId } = input;
+  const serverCode = failure.error instanceof UploadHttpError ? failure.error.code : undefined;
+  const status = failure.error instanceof UploadHttpError ? failure.error.status : null;
+  try {
+    void fetch("/api/admin/system/uploads/log-failure", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        filename: (file.name || "photo").slice(0, 300),
+        size: file.size,
+        mime: (file.type || "image").slice(0, 200),
+        reason: (serverCode ?? `PHOTO_${failure.kind.toUpperCase()}`).slice(0, 200),
+        message: failure.reason.slice(0, 2_000),
+        ...(jobId ? { jobId } : {}),
+        context: {
+          kind: "photo",
+          lastStatus: status,
+          effectiveType: effectiveConnectionType(),
+          online: typeof navigator.onLine === "boolean" ? navigator.onLine : null,
+        },
+      }),
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => {});
+  } catch {
+    // Telemetry never affects the upload outcome.
+  }
+}
+
+/** One file's outcome in a durable (evidence) batch, as soon as it is known. */
+export type EvidenceFileSettled =
+  | { index: number; name: string; status: "uploaded"; media: CapturedMedia }
+  | { index: number; name: string; status: "failed"; failure: UploadFailure }
+  /** The batch was stopped before this file started; its original is kept on the phone. */
+  | { index: number; name: string; status: "not_started"; captureId: string };
+
 export interface UploadFailure {
   captureId?: string;
   volatileId?: string;
@@ -630,6 +674,8 @@ export async function prepareAndUploadFiles(
     telemetryJobId?: string;
     /** Fires as each file settles. */
     onProgress?: (done: number, total: number) => void;
+    /** Durable batches: each file's outcome (uploaded or failed with its reason) as soon as it is known. */
+    onFileSettled?: (event: EvidenceFileSettled) => void;
     /** Fires as bytes move, so a big video shows movement rather than a spinner. */
     onFileProgress?: (inFlight: UploadProgress[]) => void;
     /** Advisory checks never replace review of the original or block an upload. */
@@ -664,8 +710,10 @@ export async function prepareAndUploadFiles(
         releaseVolatileEvidence(records[index].id);
         return true;
       } catch (error) {
-        failed.push({ volatileId: records[index].id, name: files[index].name, file: files[index], kind: "not_saved", retryable: true, error,
-          reason: `Not saved on this device. Keep this page open and save the original: ${error instanceof Error ? error.message : "storage unavailable"}` });
+        const failure: UploadFailure = { volatileId: records[index].id, name: files[index].name, file: files[index], kind: "not_saved", retryable: true, error,
+          reason: `Not saved on this device. Keep this page open and save the original: ${error instanceof Error ? error.message : "storage unavailable"}` };
+        failed.push(failure);
+        opts.onFileSettled?.({ index, name: files[index].name, status: "failed", failure });
         return false;
       }
     };
@@ -686,6 +734,7 @@ export async function prepareAndUploadFiles(
     const evidence = opts.evidence;
     const slots: Array<CapturedMedia | null> = new Array(files.length).fill(null);
     let settled = 0;
+    let photoFailuresLogged = 0;
     const processOne = async (index: number) => {
       const file = files[index];
       const record = records[index];
@@ -718,6 +767,7 @@ export async function prepareAndUploadFiles(
           return uploaded.results[0];
         }, opts.signal);
         slots[index] = receipt;
+        opts.onFileSettled?.({ index, name: file.name, status: "uploaded", media: receipt });
         const latest = await getEvidence(record.id).catch(() => undefined);
         announceEvidenceAttached({
           scope: { draftIdentity: evidence.draftIdentity, jobId: evidence.jobId, templateId: evidence.templateId, formRevision: evidence.formRevision },
@@ -725,7 +775,14 @@ export async function prepareAndUploadFiles(
           receipt,
         });
       } catch (error) {
-        failed.push({ captureId: record.id, name: file.name, file, ...failureFrom(error, "The upload was not confirmed.") });
+        const failure: UploadFailure = { captureId: record.id, name: file.name, file, ...failureFrom(error, "The upload was not confirmed.") };
+        failed.push(failure);
+        opts.onFileSettled?.({ index, name: file.name, status: "failed", failure });
+        // Videos are logged with transfer detail by the inner upload; photos here.
+        if (failure.kind !== "cancelled" && !isVideoFile(file) && photoFailuresLogged < PHOTO_FAILURE_LOGS_PER_BATCH) {
+          photoFailuresLogged += 1;
+          recordPhotoUploadFailure({ file, failure, jobId: evidence.jobId });
+        }
       } finally {
         release();
         settled += 1;
@@ -744,7 +801,14 @@ export async function prepareAndUploadFiles(
     };
     await Promise.all([runEvidenceLane(lightIndexes, evidencePhotoConcurrency()), runEvidenceLane(heavyIndexes, EVIDENCE_VIDEO_CONCURRENCY)]);
     // A cancelled batch stops starting files, but every original being saved still finishes saving.
-    await Promise.all(durableReady);
+    const durable = await Promise.all(durableReady);
+    if (opts.signal?.aborted && opts.onFileSettled) {
+      const reported = new Set(failed.map(item => item.captureId ?? item.volatileId));
+      records.forEach((record, index) => {
+        if (slots[index] || !durable[index] || reported.has(record.id)) return;
+        opts.onFileSettled?.({ index, name: files[index].name, status: "not_started", captureId: record.id });
+      });
+    }
     results.push(...slots.filter((item): item is CapturedMedia => item !== null));
     return { results, failed, failedCount: failed.length };
   }

@@ -11,6 +11,7 @@ import { Loader2, RefreshCw } from "lucide-react";
 import { EBadge, EEmptyState, EButton, EStatCard, ECard, ECardBody } from "@/components/v2/ui/primitives";
 import { ETableShell } from "@/components/v2/admin/estate-kit";
 import { EConfirmDialog } from "@/components/v2/ui/confirm-dialog";
+import { StorageCheckPanel } from "./storage-check-panel";
 
 export type EmailRow = { email: string; reason: string | null; createdAt: string | null };
 export type UploadRow = { id: string; reason: string; occurredAt: string | null; user: string | null; job: string | null; detail?: string | null };
@@ -232,6 +233,15 @@ export function EmailTab({ rows }: { rows: EmailRow[] }) {
 }
 
 export function UploadsTab({ rows }: { rows: UploadRow[] }) {
+  return (
+    <div className="space-y-4">
+      <StorageCheckPanel />
+      <UploadFailureTable rows={rows} />
+    </div>
+  );
+}
+
+function UploadFailureTable({ rows }: { rows: UploadRow[] }) {
   if (!rows.length) {
     return <EEmptyState eyebrow="Uploads" title="No unresolved failures" description="Every upload has succeeded or been resolved." />;
   }
