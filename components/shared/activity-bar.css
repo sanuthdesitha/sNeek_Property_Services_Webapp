@@ -73,6 +73,7 @@
 .activity-bar-files li { display: flex; flex-direction: column; min-width: 0; }
 .activity-bar-file-name { font-weight: 550; overflow-wrap: anywhere; }
 .activity-bar-file-reason { color: hsl(var(--e-muted-foreground, var(--muted-foreground))); }
+.activity-bar-file-why { color: hsl(var(--e-muted-foreground, var(--muted-foreground))); overflow-wrap: anywhere; }
 .activity-bar-track { position: absolute; inset-inline: 0; bottom: 0; height: 3px; background: hsl(var(--e-muted, var(--muted))); }
 .activity-bar-fill {
   height: 100%; background: hsl(var(--e-gold, var(--primary)));

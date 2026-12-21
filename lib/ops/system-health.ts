@@ -23,6 +23,8 @@ import { isWebPushConfigured } from "@/lib/notifications/web-push";
 import { getServerMapsKey } from "@/lib/maps/server-key";
 import { MARKETING_OPT_OUT } from "@/lib/email/suppression";
 import { buildSystemHealthView } from "./system-health-model";
+import { readDiskSpace } from "./disk-space";
+import { describeStorageCredentials } from "@/lib/uploads/storage-check";
 import type {
   AiFacts,
   DatabaseFacts,
@@ -250,11 +252,11 @@ async function readStorage(): Promise<StorageFacts> {
     settle(() => db.uploadFailure.findFirst({ where: { resolvedAt: null }, orderBy: { occurredAt: "asc" }, select: { occurredAt: true } })),
   ]);
   const stored = (credentials?.value ?? null) as Record<string, unknown> | null;
-  const storedKeys = Boolean(stored && typeof stored.awsAccessKeyId === "string" && stored.awsAccessKeyId && typeof stored.awsSecretAccessKey === "string" && stored.awsSecretAccessKey);
-  const envKeys = Boolean(process.env.AWS_ACCESS_KEY_ID?.trim() && process.env.AWS_SECRET_ACCESS_KEY?.trim());
-  const bucket = Boolean((stored && typeof stored.s3BucketName === "string" && stored.s3BucketName) || process.env.S3_BUCKET_NAME?.trim());
+  // Keys that are saved but cannot be decrypted do not count (2026-12-21):
+  // uploads cannot use them, so the card must not report storage as set up.
+  const storage = describeStorageCredentials(stored);
   return {
-    keyPresent: (storedKeys || envKeys) && bucket,
+    keyPresent: storage.source !== "none" && Boolean(storage.bucket),
     lastUploadAt: lastUpload?.createdAt.toISOString() ?? null,
     unresolvedFailures: failures,
     oldestUnresolvedAt: oldest?.occurredAt.toISOString() ?? null,
@@ -331,6 +333,7 @@ export async function readHealthFacts(now = new Date()): Promise<HealthFacts> {
     readIcal(),
     readPayments(),
   ]);
+  const [disk, databaseMB] = await Promise.all([settle(() => readDiskSpace()), settle(readDatabaseMegabytes)]);
   const mem = process.memoryUsage();
   return {
     checkedAt: now.toISOString(),
@@ -349,8 +352,15 @@ export async function readHealthFacts(now = new Date()): Promise<HealthFacts> {
     ai,
     ical,
     payments,
-    server: { uptimeSeconds: Math.round(process.uptime()), rssMB: Math.round(mem.rss / 1024 / 1024), totalMemMB: Math.round(totalmem() / 1024 / 1024) },
+    server: { uptimeSeconds: Math.round(process.uptime()), rssMB: Math.round(mem.rss / 1024 / 1024), totalMemMB: Math.round(totalmem() / 1024 / 1024), disk, databaseMB },
   };
+}
+
+/** Size of this application's database on disk, in MB. */
+async function readDatabaseMegabytes(): Promise<number | null> {
+  const rows = await db.$queryRaw<Array<{ bytes: bigint | number | null }>>`SELECT pg_database_size(current_database()) AS bytes`;
+  const bytes = Number(rows[0]?.bytes ?? NaN);
+  return Number.isFinite(bytes) && bytes >= 0 ? Math.round(bytes / (1024 * 1024)) : null;
 }
 
 export async function readSystemHealth(now = new Date()): Promise<SystemHealthView> {

@@ -5,6 +5,7 @@ import { requireSession } from "@/lib/auth/session";
 import { resolveS3 } from "@/lib/s3";
 import { multipartKeyRefusal } from "@/lib/uploads/multipart-scope";
 import { MULTIPART_MAX_PART_BYTES } from "@/lib/uploads/video-limits";
+import { uploadRouteErrorResponse } from "@/lib/uploads/route-errors";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -60,8 +61,12 @@ export async function PUT(req: NextRequest) {
       bounded.destroy();
     }
   } catch (error: any) {
-    return NextResponse.json({ error: error.message ?? "Upload part failed" }, {
-      status: error.message === "UNAUTHORIZED" ? 401 : error instanceof z.ZodError || /declared size|Incomplete upload part/.test(error.message ?? "") ? 400 : error.statusCode === 403 ? 403 : 503,
-    });
+    if (error?.message === "UNAUTHORIZED") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (error instanceof z.ZodError || /declared size|Incomplete upload part/.test(error?.message ?? "")) {
+      return NextResponse.json({ error: error.message ?? "Upload part failed" }, { status: 400 });
+    }
+    // Refused keys, a missing bucket or a full disk say so and are not retried
+    // (2026-12-21); anything else is a passing outage (503).
+    return uploadRouteErrorResponse(error, "part");
   }
 }

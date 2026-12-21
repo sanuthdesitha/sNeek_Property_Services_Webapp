@@ -103,3 +103,11 @@ it("does not repeat the batch-end upload alert next to the failed-upload line", 
     vi.useRealTimers();
   }
 });
+
+it("lists the actual reason under each file, not only its category (2026-12-21)", () => {
+  render(<GlobalRequestProgress />);
+  act(() => reportFailedUploads([entry("a", { kind: "server_setup", retryable: true, message: "Photo storage refused the server's keys, so nothing can upload. Your file is kept on this phone. Tell the office." })]));
+  const region = screen.getByRole("region", { name: "Uploads that did not finish" });
+  expect(within(region).getByText("Server needs fixing — tell the office")).toBeInTheDocument();
+  expect(within(region).getByText(/refused the server's keys/)).toBeInTheDocument();
+});
