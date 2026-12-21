@@ -228,7 +228,7 @@ export const SETTINGS_DESTINATIONS = [
     key: "laundry",
     label: "Laundry & locations",
     description:
-      "Laundry visibility, collection rules and bag drop-off locations.",
+      "Laundry visibility, collection rules, bag drop-off locations, and linen kits, pieces and tracking method.",
     group: "operations",
     adminOnly: true,
   },
