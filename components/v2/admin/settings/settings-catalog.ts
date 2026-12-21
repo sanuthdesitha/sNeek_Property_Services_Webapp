@@ -429,6 +429,16 @@ export const SETTINGS_DESTINATIONS = [
     href: "/v2/admin/settings/pilots",
   },
   {
+    // Maintenance mode (build brief feature 3, 2026-12-20), behind its pilot:
+    // closes the system for everyone except administrators. Administrators only.
+    key: "system-maintenance",
+    label: "Maintenance mode",
+    description: "Close the whole system for everyone except administrators, with a message from the office; unsent work on phones waits and sends afterwards.",
+    group: "system",
+    adminOnly: true,
+    href: "/v2/admin/settings/maintenance",
+  },
+  {
     // System health (was Diagnostics, 2026-11-16): scheduled work, the
     // database, the queue and each outside service. Administrators only.
     key: "system-health",

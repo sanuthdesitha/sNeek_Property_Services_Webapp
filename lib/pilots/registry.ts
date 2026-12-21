@@ -27,6 +27,7 @@ export const PILOT_KEYS = [
   "issues-register",
   "cleaning-focus",
   "cupboard-view",
+  "system-maintenance",
 ] as const;
 
 export type PilotKey = (typeof PILOT_KEYS)[number];
@@ -124,6 +125,15 @@ export const PILOTS: readonly PilotDefinition[] = [
     description: "Saved cupboard types with levels (Settings › Operations › Cupboard types), each stocked item placed on a level, and a front-on drawing of the cupboard with on hand against maximum, low and out highlighted. Shown on the property's Stock tab, the cleaner's Supplies restock and the onboarding stock step.",
     affects: "Office staff who set up stock and cleaners recording a restock, for the people or properties chosen.",
     whenOff: "No cupboard drawing or placement controls, and onboarding activation places nothing; stock levels, restocks and counts work exactly as before. Cupboard types and placements already saved are kept.",
+    built: true,
+  },
+  {
+    // Build brief feature 3 (2026-12-20). Off after deploy.
+    key: "system-maintenance",
+    name: "Maintenance mode",
+    description: "Lets an administrator put the whole system into maintenance from Settings › System › Maintenance mode: only administrators can use it, everyone else sees the office's message, and unsent work on phones waits and sends afterwards.",
+    affects: "Everyone except administrators, only while an administrator has maintenance switched on.",
+    whenOff: "The Maintenance mode switch cannot be turned on, and maintenance that is on stops applying at once. The public website's own maintenance page is separate and unchanged.",
     built: true,
   },
 ];
