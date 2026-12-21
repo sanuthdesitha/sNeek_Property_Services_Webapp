@@ -206,12 +206,12 @@ describe.skipIf(!url)("onboarding workspace (explicit local DB)", () => {
     const survey = await legacySurvey("F", "DRAFT", {
       workspace: {
         rates: [{ jobType: "AIRBNB_TURNOVER", clientRate: 165, billingUnit: "PER_JOB", cleanerPayMode: "PER_CLEAN", cleanerPay: null }],
-        stock: { startFrom: "TWO_BED", rows: [{ sku: "DEF-TP", name: "Toilet Paper", unit: "roll", parLevel: 12, reorderAt: 6 }, { sku: "DEF-HANDSOAP", name: "Hand Soap", unit: "bottle", parLevel: null, reorderAt: 1 }, { sku: "DEF-COFFEECAPS", name: "Coffee", unit: "capsule", parLevel: 20, reorderAt: null }] },
+        stock: { startFrom: "TWO_BED", rows: [{ sku: "DEF-TP", name: "Toilet Paper", unit: "roll", parLevel: 12, reorderAt: 6 }, { sku: "DEF-HANDSOAP", name: "Hand Soap", unit: "bottle", parLevel: null, reorderAt: 1 }, { sku: "DEF-COFFEECAPS", name: "Coffee", unit: "box", parLevel: 2, reorderAt: null }] },
       },
     });
     const result = await activateOnboarding({ surveyId: survey.id, actorUserId: adminId, createInitialJobs: false, baseRevision: 0 });
     const rows = await m.client.propertyStock.findMany({ where: { propertyId: result.propertyId }, include: { item: true } });
-    expect(rows.map((row: any) => [row.item.sku, row.parLevel, row.reorderThreshold]).sort()).toEqual([["DEF-COFFEECAPS", 20, 10], ["DEF-TP", 12, 6]]);
+    expect(rows.map((row: any) => [row.item.sku, row.parLevel, row.reorderThreshold]).sort()).toEqual([["DEF-COFFEECAPS", 2, 1], ["DEF-TP", 12, 6]]);
     expect(result.warnings.join(" ")).toContain("no par level");
     expect(result.warnings.join(" ")).toContain("no reorder level");
   }, 60_000);

@@ -5,6 +5,17 @@ import type { ReadinessSummary } from "./readiness";
 import type { ClientLinkSection, OnboardingSectionKey } from "./sections";
 import type { OnboardingAnswerSource } from "./types";
 import type { SectionValuesMap } from "./values";
+import type { CupboardTypeShape } from "@/lib/inventory/cupboard";
+
+/**
+ * Cupboard view pilot (brief feature 1) for the stock step. `enabled` follows the
+ * pilot for the viewer; `types` are the active cupboard types plus the one already
+ * chosen, even if it was archived since.
+ */
+export type OnboardingCupboardView = {
+  enabled: boolean;
+  types: CupboardTypeShape[];
+};
 
 export type OnboardingStatus = "DRAFT" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
 export type OnboardingBoardTab = "open" | "progress" | "waiting" | "ready" | "activated" | "rejected";
@@ -78,6 +89,7 @@ export type OnboardingWorkspaceView = {
   rejectionReason: string | null;
   activation: ActivationOutcomeView | null;
   canDeleteDrafts: boolean;
+  cupboard: OnboardingCupboardView;
 };
 
 export type SaveConflictView = {

@@ -4,6 +4,8 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/auth/session";
 import { applyRestock } from "@/lib/inventory/stock";
+import { isPilotOn } from "@/lib/pilots/state";
+import { loadPropertyCupboard } from "@/lib/inventory/cupboard-service";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +59,12 @@ export async function GET(req: NextRequest) {
       parLevel: s.parLevel,
       reorderThreshold: s.reorderThreshold,
     }));
-    return NextResponse.json({ properties, items });
+    // Cupboard view (brief feature 1): the drawing of this property's cupboard,
+    // only while its pilot applies and the property has a cupboard type.
+    const cupboard = (await isPilotOn("cupboard-view", { userId: session.user.id, propertyId }))
+      ? (await loadPropertyCupboard(propertyId))?.view ?? null
+      : null;
+    return NextResponse.json({ properties, items, cupboard });
   } catch (err: any) {
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message }, { status });

@@ -12,6 +12,16 @@ export type DefaultInventoryItem = {
   defaultThreshold: number;
 };
 
+/**
+ * Pack units (owner decision 2026-12-20). Coffee capsules, tea bags and the
+ * three bin bag sizes are counted in unopened packs, not singles: nobody
+ * counts 40 loose tea bags in a cupboard. Pack sizes given by the owner, the
+ * same at every property: capsules 24 a box, tea bags 100 a box, bin bags 30
+ * a roll (small, medium) and 20 a roll (large). The par and reorder levels of
+ * these five are the old levels divided by the pack size and rounded up.
+ * Existing rows are converted once by migration 20261220120000_stock_pack_units;
+ * this list only decides what a new item or property starts with.
+ */
 export const DEFAULT_INVENTORY_ITEMS: DefaultInventoryItem[] = [
   { sku: "DEF-SHAMPOO", name: "Shampoo", category: "Bathroom", location: "BATHROOM", unit: "bottle", supplier: "Woolworths", defaultParLevel: 8, defaultThreshold: 3 },
   { sku: "DEF-BODYWASH", name: "Body Wash", category: "Bathroom", location: "BATHROOM", unit: "bottle", supplier: "Woolworths", defaultParLevel: 8, defaultThreshold: 3 },
@@ -20,10 +30,10 @@ export const DEFAULT_INVENTORY_ITEMS: DefaultInventoryItem[] = [
   { sku: "DEF-TP", name: "Toilet Paper", category: "Bathroom", location: "BATHROOM", unit: "roll", supplier: "Costco", defaultParLevel: 24, defaultThreshold: 8 },
   { sku: "DEF-PAPERTOWEL", name: "Paper Towels", category: "Kitchen", location: "KITCHEN", unit: "roll", supplier: "Costco", defaultParLevel: 8, defaultThreshold: 3 },
   { sku: "DEF-SCRUBPAD", name: "Kitchen Scrubbing Pads", category: "Kitchen", location: "KITCHEN", unit: "pack", supplier: "Bunnings", defaultParLevel: 6, defaultThreshold: 2 },
-  { sku: "DEF-COFFEECAPS", name: "Coffee Capsules", category: "Kitchen", location: "KITCHEN", unit: "capsule", supplier: "Woolworths", defaultParLevel: 30, defaultThreshold: 10 },
-  { sku: "DEF-TEABAG", name: "Tea Bags", category: "Kitchen", location: "KITCHEN", unit: "bag", supplier: "Woolworths", defaultParLevel: 40, defaultThreshold: 15 },
-  { sku: "DEF-BINBAG-S", name: "Bin Bags (Small)", category: "Cleaning", location: "CLEANERS_CUPBOARD", unit: "bag", supplier: "Bunnings", defaultParLevel: 40, defaultThreshold: 15 },
-  { sku: "DEF-BINBAG-L", name: "Bin Bags (Large)", category: "Cleaning", location: "CLEANERS_CUPBOARD", unit: "bag", supplier: "Bunnings", defaultParLevel: 25, defaultThreshold: 8 },
+  { sku: "DEF-COFFEECAPS", name: "Coffee Capsules", category: "Kitchen", location: "KITCHEN", unit: "box", supplier: "Woolworths", defaultParLevel: 2, defaultThreshold: 1 },
+  { sku: "DEF-TEABAG", name: "Tea Bags", category: "Kitchen", location: "KITCHEN", unit: "box", supplier: "Woolworths", defaultParLevel: 1, defaultThreshold: 1 },
+  { sku: "DEF-BINBAG-S", name: "Bin Bags (Small)", category: "Cleaning", location: "CLEANERS_CUPBOARD", unit: "roll", supplier: "Bunnings", defaultParLevel: 2, defaultThreshold: 1 },
+  { sku: "DEF-BINBAG-L", name: "Bin Bags (Large)", category: "Cleaning", location: "CLEANERS_CUPBOARD", unit: "roll", supplier: "Bunnings", defaultParLevel: 2, defaultThreshold: 1 },
   { sku: "DEF-SPRAYWIPE", name: "Spray n Wipe", category: "Cleaning", location: "CLEANERS_CUPBOARD", unit: "bottle", supplier: "Bunnings", defaultParLevel: 4, defaultThreshold: 1 },
   { sku: "DEF-GLASSSPRAY", name: "Glass Spray", category: "Cleaning", location: "CLEANERS_CUPBOARD", unit: "bottle", supplier: "Bunnings", defaultParLevel: 4, defaultThreshold: 1 },
   { sku: "DEF-MOLDSPRAY", name: "Mold Spray", category: "Cleaning", location: "CLEANERS_CUPBOARD", unit: "bottle", supplier: "Bunnings", defaultParLevel: 3, defaultThreshold: 1 },
@@ -38,7 +48,7 @@ export const DEFAULT_INVENTORY_ITEMS: DefaultInventoryItem[] = [
   { sku: "DEF-LAUNDRYPOWDER", name: "Laundry Detergent (Powder)", category: "Laundry", location: "CLEANERS_CUPBOARD", unit: "box", supplier: "Woolworths", defaultParLevel: 4, defaultThreshold: 1 },
   { sku: "DEF-LAUNDRYLIQUID", name: "Laundry Liquid", category: "Laundry", location: "CLEANERS_CUPBOARD", unit: "bottle", supplier: "Woolworths", defaultParLevel: 4, defaultThreshold: 1 },
   // Cleaning / amenities / general
-  { sku: "DEF-BINBAG-M", name: "Bin Bags (Medium)", category: "Cleaning", location: "CLEANERS_CUPBOARD", unit: "bag", supplier: "Bunnings", defaultParLevel: 30, defaultThreshold: 10 },
+  { sku: "DEF-BINBAG-M", name: "Bin Bags (Medium)", category: "Cleaning", location: "CLEANERS_CUPBOARD", unit: "roll", supplier: "Bunnings", defaultParLevel: 1, defaultThreshold: 1 },
   { sku: "DEF-FRAGRANCESPRAY", name: "Fragrance Spray", category: "Amenities", location: "CLEANERS_CUPBOARD", unit: "bottle", supplier: "Woolworths", defaultParLevel: 4, defaultThreshold: 1 },
   { sku: "DEF-BATTERIES-AA", name: "Batteries (AA)", category: "General", location: "CLEANERS_CUPBOARD", unit: "pack", supplier: "Woolworths", defaultParLevel: 6, defaultThreshold: 2 },
 ];
