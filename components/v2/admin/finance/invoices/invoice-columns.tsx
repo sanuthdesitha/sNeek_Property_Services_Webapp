@@ -21,6 +21,12 @@ export const STATUS_PILL: Record<InvoiceStatus, EPillTone> = {
   VOID: "neutral",
 };
 
+/** "6 jobs" under the period; nothing when the count was not read or no line bills a job. */
+export function jobCountLabel(count: number | null | undefined): string | null {
+  if (count == null || count <= 0) return null;
+  return `${count} job${count === 1 ? "" : "s"}`;
+}
+
 /** "1–15 Oct" within a month, "28 Sep – 4 Oct" across months. */
 export function formatPeriod(start: string | null, end: string | null): string {
   if (!start || !end) return "—";
@@ -136,7 +142,14 @@ export function invoiceColumns(input: {
       key: "period",
       header: "Period",
       sortKey: "period",
-      cell: (row) => <span className="whitespace-nowrap">{formatPeriod(row.periodStart, row.periodEnd)}</span>,
+      cell: (row) => (
+        <>
+          <span className="whitespace-nowrap">{formatPeriod(row.periodStart, row.periodEnd)}</span>
+          {jobCountLabel(row.jobCount) ? (
+            <span className="block text-[0.6875rem] text-[hsl(var(--e-muted-foreground))]">{jobCountLabel(row.jobCount)}</span>
+          ) : null}
+        </>
+      ),
     },
     {
       // The due day is created + payment terms, so it sorts by created date.

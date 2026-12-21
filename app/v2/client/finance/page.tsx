@@ -1,6 +1,7 @@
 import { requireClientPortalPage } from "@/lib/auth/client-portal";
 import { getClientPortalContext } from "@/lib/client/portal";
 import { getClientFinanceOverview } from "@/lib/billing/client-portal-finance";
+import { getClientInvoiceBreakdown } from "@/lib/billing/client-invoice-breakdown";
 import { buildClientMoneyRow, summarizeToPay, type ClientMoneyRow, type ClientMoneyToPay } from "@/lib/billing/client-portal-money";
 import { formatInTimeZone } from "date-fns-tz";
 import { EEmptyState, EPageHeader } from "@/components/v2/ui/primitives";
@@ -81,6 +82,15 @@ export default async function V2ClientFinancePage({ searchParams }: { searchPara
   const payTarget = portalCtx.actor === "CLIENT"
     ? [toPay.primary, ...rows].find((row): row is ClientMoneyRow => Boolean(row?.payable)) ?? null
     : null;
+  // What the invoice to pay first is made of. A failed read hides the parts; the
+  // totals above still come from the overview.
+  const breakdown = portal.clientId && toPay.primary
+    ? await getClientInvoiceBreakdown(portal.clientId, toPay.primary.id).catch(() => null)
+    : null;
+  // An invoice with an amount owing is always issued; only the account holder downloads its PDF.
+  const canDownload = portalCtx.actor === "CLIENT" && Boolean(toPay.primary);
+  // Messages is a per-person permission for a VA; the account holder always has it.
+  const askHref = portalCtx.permissions?.messages === true ? "/v2/client/messages" : null;
   const pendingCount = finance.summary?.pendingChargeCount ?? 0;
   const pendingTotal = finance.summary?.pendingChargeTotal ?? 0;
   const creditsFor = Object.fromEntries((finance.invoices ?? []).map((invoice) => [invoice.id, invoice.creditsInvoice?.invoiceNumber]));
@@ -99,7 +109,7 @@ export default async function V2ClientFinancePage({ searchParams }: { searchPara
         </p>
       ) : null}
 
-      <ToPayCard toPay={toPay} />
+      <ToPayCard toPay={toPay} breakdown={breakdown} canDownload={canDownload} askHref={askHref} />
 
       <SegmentLinks
         label="Money sections"
