@@ -7333,6 +7333,7 @@ model LaundryInvoiceLine {
 
   @@index([invoiceId])
   @@index([taskId])
+}
 
 /// Linen tracking (brief feature 4, 2026-12-20). Kits, pieces and prices are
 /// rows the office edits in Settings; nothing about them is fixed in code.
