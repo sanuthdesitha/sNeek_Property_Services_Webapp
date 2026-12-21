@@ -147,6 +147,8 @@ export type StockValues = {
   consumablesProvided: boolean;
   startFrom: StockStartingList | null;
   rows: OnboardingStockRow[];
+  /** Cupboard view pilot: the cupboard type picked for this property. */
+  cupboardTypeId: string | null;
 };
 
 export type ScopeValues = {
@@ -273,6 +275,7 @@ export function sectionValues(state: SurveyEditState): SectionValuesMap {
       consumablesProvided: sc.consumablesProvided === true,
       startFrom: state.workspace.stock.startFrom,
       rows: state.workspace.stock.rows,
+      cupboardTypeId: state.workspace.stock.cupboardTypeId,
     },
     scope: {
       selectedJobTypes: Array.isArray(state.meta.selectedJobTypes) ? state.meta.selectedJobTypes : [],
@@ -539,14 +542,15 @@ export function applySectionPatch<K extends OnboardingSectionKey>(state: SurveyE
       const stockPatch = patch as Partial<StockValues>;
       next = { ...state };
       if (stockPatch.consumablesProvided !== undefined) next.meta = setScenario(next.meta, "consumablesProvided", stockPatch.consumablesProvided ? true : null);
-      if (stockPatch.startFrom !== undefined || stockPatch.rows !== undefined) {
+      if (stockPatch.startFrom !== undefined || stockPatch.rows !== undefined || stockPatch.cupboardTypeId !== undefined) {
         next = {
           ...next,
           workspace: {
             ...next.workspace,
             stock: {
               startFrom: stockPatch.startFrom !== undefined ? stockPatch.startFrom : next.workspace.stock.startFrom,
-              rows: stockPatch.rows ?? next.workspace.stock.rows,
+              rows: stockPatch.rows ? stockPatch.rows.map(normaliseStockRow) : next.workspace.stock.rows,
+              cupboardTypeId: stockPatch.cupboardTypeId !== undefined ? stockPatch.cupboardTypeId : next.workspace.stock.cupboardTypeId,
             },
           },
         };
@@ -597,4 +601,15 @@ export function setSkipped(state: SurveyEditState, section: OnboardingSectionKey
   if (skipped) current.add(section);
   else current.delete(section);
   return { ...state, workspace: { ...state.workspace, skipped: Array.from(current) } };
+}
+
+/** Schema-optional cupboard fields become explicit nulls so the stored row is complete. */
+function normaliseStockRow(row: OnboardingStockRow): OnboardingStockRow {
+  const levelId = row.cupboardLevelId ?? null;
+  return {
+    ...row,
+    onHand: row.onHand ?? null,
+    cupboardLevelId: levelId,
+    cupboardOrder: levelId ? row.cupboardOrder ?? null : null,
+  };
 }

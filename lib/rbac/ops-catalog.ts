@@ -375,6 +375,8 @@ const ADMIN_SECTIONS: Record<string, OpsFeature | "owner"> = {
   "stock-runs": "inventory",
   "shopping-runs": "inventory",
   suppliers: "inventory",
+  // Cupboard types (brief feature 1, 2026-12-20): set up with Inventory & stock.
+  "cupboard-types": "inventory",
   maintenance: "maintenance",
   "lost-found": "lost-found",
   properties: "properties",
@@ -476,6 +478,8 @@ const SETTINGS_TABS: Record<string, OpsFeature | "owner"> = {
   // Pilot features (2026-11-28): operations managers view with Settings; only administrators change.
   "pilot-features": "settings",
   pilots: "settings",
+  // Cupboard types (brief feature 1, 2026-12-20): with Inventory & stock.
+  cupboards: "inventory",
   // Property reminder rules (2026-11-28): operations managers view with Settings; only administrators switch.
   "reminder-rules": "settings",
   // Review flag thresholds (2026-11-28): operations managers view with Quality settings; only administrators change.
