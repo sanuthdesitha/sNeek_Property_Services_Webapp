@@ -28,6 +28,7 @@ export const PILOT_KEYS = [
   "cleaning-focus",
   "cupboard-view",
   "system-maintenance",
+  "linen-tracking",
 ] as const;
 
 export type PilotKey = (typeof PILOT_KEYS)[number];
@@ -134,6 +135,14 @@ export const PILOTS: readonly PilotDefinition[] = [
     description: "Lets an administrator put the whole system into maintenance from Settings › System › Maintenance mode: only administrators can use it, everyone else sees the office's message, and unsent work on phones waits and sends afterwards.",
     affects: "Everyone except administrators, only while an administrator has maintenance switched on.",
     whenOff: "The Maintenance mode switch cannot be turned on, and maintenance that is on stops applying at once. The public website's own maintenance page is separate and unchanged.",
+    built: true,
+  },
+  {
+    key: "linen-tracking",
+    name: "Linen tracking",
+    description: "Linen is tracked per bed by one of two methods, set per property or client: kits (one bag is one bed's set; the cleaner reports only a short kit) or piece counts (the cleaner and the laundry both count, and a difference is flagged that day). Each bed has a target number of sets with a low warning, the office writes off stained, torn or lost pieces with a photo, and the Laundry page shows losses and cost per property.",
+    affects: "The office (property Laundry tab, Laundry page Linen tab, settings); cleaners and the laundry team at the properties it is switched on for.",
+    whenOff: "The laundry step, pickup screen, property page and Laundry page are as before. Kits, beds, counts, reports and write-offs already saved are kept and return when it is switched on again; new ones are refused.",
     built: true,
   },
 ];
