@@ -112,6 +112,8 @@ export type ClientInvoiceListRow = {
    * or when it could not be read.
    */
   missingRateJobs: number | null;
+  /** Distinct jobs billed by this invoice's lines; null when not read. */
+  jobCount?: number | null;
   client: { id: string; name: string; email: string | null };
   kind: ClientInvoiceKindValue;
   /** The client's reference / PO number. */

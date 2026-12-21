@@ -65,7 +65,7 @@ describe("client Money states", () => {
       buildClientMoneyRow(invoice({ id: "paid", status: "PAID" }), TERMS, TODAY),
     ];
     expect(summarizeToPay(rows)).toMatchObject({ total: 1970, outstandingCount: 2, primary: { id: "late" } });
-    expect(summarizeToPay([rows[2]])).toEqual({ total: 0, primary: null, outstandingCount: 0 });
+    expect(summarizeToPay([rows[2]])).toEqual({ total: 0, primary: null, outstandingCount: 0, overdueCount: 0, overdueTotal: 0 });
   });
 
   it("prints calendar days without shifting them", () => {

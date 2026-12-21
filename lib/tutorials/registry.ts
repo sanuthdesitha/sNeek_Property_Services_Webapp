@@ -233,10 +233,11 @@ export const TOURS: readonly TourDefinition[] = [
     roles: ADMIN_OFFICE,
     route: "/v2/admin/finance?tab=invoices",
     title: "Send an invoice",
-    version: 6,
+    version: 7,
     practice: { banner: "Practice · nothing is emailed or sent to Xero", exitHref: "/v2/admin/finance?tab=invoices" },
     steps: [
       { id: "list", target: "admin.finance.invoices.list", since: 1, requiresHref: "/v2/admin/finance?tab=invoices", title: "Drafts to check", body: "Draft invoices are ready to check. Each lists the cleans it covers." },
+      { id: "readyByClient", target: "admin.finance.invoices.ready", since: 7, requiresHref: "/v2/admin/finance?tab=invoices", title: "Ready to bill, by client", body: "Open this to see each client's finished jobs not yet invoiced. Make invoice starts a draft. A started job is billed once finished." },
       { id: "lines", target: "admin.finance.invoice.lines", since: 4, practice: true, route: "/v2/admin/finance/invoices/practice", title: "Where lines come from", body: "Line items come from completed jobs, the client's rates and approved extras on the job's line. To change one, fix the job, not the total." },
       { id: "preview", target: "admin.finance.invoice.preview", since: 1, practice: true, route: "/v2/admin/finance/invoices/practice", title: "What the client sees", body: "This is the email the client gets, with the PDF attached." },
       { id: "send", target: "admin.finance.invoice.send", since: 2, practice: true, route: "/v2/admin/finance/invoices/practice", requiresManageHref: "/v2/admin/finance?tab=invoices", title: "Send to the client", body: "Send to client: emailed and sent to Xero; in practice nothing goes. Change recipients in the Send box sets who gets this client's invoices." },

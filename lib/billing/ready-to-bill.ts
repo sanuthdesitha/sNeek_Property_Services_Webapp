@@ -33,6 +33,9 @@ export type ReadyToBillClient = {
   total: number;
   /** Jobs with no client rate (left out of `total`). */
   unratedJobs: number;
+  /** Earliest and latest scheduled day of these jobs ("2026-12-01", the stored calendar day); null when not read. */
+  firstDay?: string | null;
+  lastDay?: string | null;
 };
 
 export type ReadyToBillSummary = {
@@ -54,6 +57,7 @@ export type ReadyJobFacts = {
   fixedPrice: number | null;
   clientId: string;
   clientName: string;
+  scheduledDate?: Date | null;
 };
 
 export type RateFacts = {
@@ -65,8 +69,13 @@ export type RateFacts = {
 export function summariseReadyToBill(jobs: readonly ReadyJobFacts[], rates: RateFacts): ReadyToBillSummary {
   const byClient = new Map<string, ReadyToBillClient & { cents: number }>();
   for (const job of jobs) {
-    const entry = byClient.get(job.clientId) ?? { clientId: job.clientId, clientName: job.clientName, jobs: 0, total: 0, unratedJobs: 0, cents: 0 };
+    const entry = byClient.get(job.clientId) ?? { clientId: job.clientId, clientName: job.clientName, jobs: 0, total: 0, unratedJobs: 0, firstDay: null, lastDay: null, cents: 0 };
     entry.jobs += 1;
+    const day = job.scheduledDate ? job.scheduledDate.toISOString().slice(0, 10) : null;
+    if (day) {
+      if (!entry.firstDay || day < entry.firstDay) entry.firstDay = day;
+      if (!entry.lastDay || day > entry.lastDay) entry.lastDay = day;
+    }
     const charge = computeClientCharge(
       { jobType: job.jobType, propertyId: job.propertyId, fixedPrice: job.fixedPrice },
       { propertyRates: rates.propertyRates.filter((rate) => rate.clientId === job.clientId), priceBook: rates.priceBook },
@@ -98,13 +107,14 @@ export async function getReadyToBill(client: Pick<typeof db, "job" | "propertyCl
       jobType: true,
       propertyId: true,
       fixedPrice: true,
+      scheduledDate: true,
       property: { select: { clientId: true, client: { select: { name: true } } } },
     },
   });
   // A job on a property with no client cannot be invoiced by the generator.
   const facts: ReadyJobFacts[] = jobs.flatMap((job) =>
     job.property.clientId
-      ? [{ id: job.id, jobType: job.jobType, propertyId: job.propertyId, fixedPrice: job.fixedPrice, clientId: job.property.clientId, clientName: job.property.client?.name ?? "Client" }]
+      ? [{ id: job.id, jobType: job.jobType, propertyId: job.propertyId, fixedPrice: job.fixedPrice, clientId: job.property.clientId, clientName: job.property.client?.name ?? "Client", scheduledDate: job.scheduledDate }]
       : [],
   );
   const clientIds = Array.from(new Set(facts.map((job) => job.clientId)));

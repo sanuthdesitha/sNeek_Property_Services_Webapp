@@ -17,10 +17,10 @@ import { formatInTimeZone } from "date-fns-tz";
 import { db } from "@/lib/db";
 import { ACCOUNTABILITY_SOURCES } from "@/lib/admin/approvals/sources";
 import { getClientInvoiceStats } from "@/lib/billing/client-invoice-stats";
-import { loadListContext, overdueWhere } from "@/lib/billing/client-invoice-list";
+import { loadListContext } from "@/lib/billing/client-invoice-list";
+import { getOverdueOwing } from "@/lib/billing/overdue-owing";
 import { getExpectedInvoicesForPeriod } from "@/lib/cleaner/expected-invoice";
 import { unfinishedJobsBySubmission } from "@/lib/cleaner/invoice-unfinished";
-import { creditedAmountOf, REDUCING_CREDIT_NOTES_SELECT, summarizeReceivables } from "./receivables";
 import {
   notDueFrom,
   notSentFrom,
@@ -59,15 +59,7 @@ async function readPart<T>(name: string, allowed: boolean, read: () => Promise<T
 }
 
 async function readOverdue(now: Date): Promise<CountAndAmount> {
-  const context = await loadListContext(now);
-  const rows = await db.clientInvoice.findMany({
-    where: overdueWhere(context),
-    select: { totalAmount: true, paidAmount: true, creditNotes: REDUCING_CREDIT_NOTES_SELECT },
-  });
-  const summary = summarizeReceivables(
-    rows.map((row) => ({ totalAmount: row.totalAmount, paidAmount: row.paidAmount, creditedAmount: creditedAmountOf(row.creditNotes) })),
-  );
-  return { count: summary.outstandingCount, amount: summary.outstandingAud };
+  return getOverdueOwing(await loadListContext(now));
 }
 
 async function readClients(now: Date): Promise<ClientMoneyToday> {
