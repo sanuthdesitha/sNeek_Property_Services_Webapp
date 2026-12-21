@@ -9,6 +9,8 @@ import { isClientModuleEnabled } from "@/lib/portal-access";
 export async function getPortalInvoiceSummary(id: string, portal: "admin" | "client") {
   const session = await requireSession();
   let scope: Prisma.ClientInvoiceWhereInput = {};
+  // Whether the client portal may link each clean to its own page.
+  let showJobLinks = false;
   if (portal === "admin") {
     if (session.user.role !== Role.ADMIN && session.user.role !== Role.OPS_MANAGER) throw new Error("FORBIDDEN");
   } else {
@@ -19,6 +21,7 @@ export async function getPortalInvoiceSummary(id: string, portal: "admin" | "cli
     }
     const ctx = await requireClientPortal({ settings, permission: "invoicesView" });
     if (!isClientModuleEnabled(ctx.visibility, "finance")) throw new Error("FORBIDDEN");
+    showJobLinks = isClientModuleEnabled(ctx.visibility, "jobs");
     scope = {
       clientId: ctx.clientId,
       status: { notIn: [ClientInvoiceStatus.DRAFT, ClientInvoiceStatus.VOID] },
@@ -26,9 +29,11 @@ export async function getPortalInvoiceSummary(id: string, portal: "admin" | "cli
     };
   }
   if (!/^[a-zA-Z0-9_-]{1,200}$/.test(id)) return null;
-  return db.clientInvoice.findFirst({ where: { AND: [{ id }, scope] }, select: {
+  const invoice = await db.clientInvoice.findFirst({ where: { AND: [{ id }, scope] }, select: {
     id: true, invoiceNumber: true, status: true, totalAmount: true, createdAt: true,
     sentAt: true, periodStart: true, periodEnd: true,
     kind: true, creditsInvoice: { select: { invoiceNumber: true } },
+    clientId: true,
   } });
+  return invoice ? { ...invoice, showJobLinks } : null;
 }

@@ -80,6 +80,9 @@ export interface ClientMoneyToPay {
   /** The invoice to pay first: overdue, then earliest due, then oldest. */
   primary: ClientMoneyRow | null;
   outstandingCount: number;
+  /** Outstanding invoices past their due day, and what is still owed on them. */
+  overdueCount?: number;
+  overdueTotal?: number;
 }
 
 /** The existing portal rule: a SENT or APPROVED invoice (never a credit note) can be paid online. */
@@ -153,7 +156,15 @@ export function summarizeToPay(rows: readonly ClientMoneyRow[]): ClientMoneyToPa
     return a.createdAt.getTime() - b.createdAt.getTime();
   });
   const total = outstanding.reduce((sum, row) => sum + row.owing, 0);
-  return { total: Number(total.toFixed(2)), primary: ordered[0] ?? null, outstandingCount: outstanding.length };
+  const overdue = outstanding.filter((row) => row.state === "OVERDUE");
+  const overdueTotal = overdue.reduce((sum, row) => sum + row.owing, 0);
+  return {
+    total: Number(total.toFixed(2)),
+    primary: ordered[0] ?? null,
+    outstandingCount: outstanding.length,
+    overdueCount: overdue.length,
+    overdueTotal: Number(overdueTotal.toFixed(2)),
+  };
 }
 
 /** "14 Nov" from a yyyy-MM-dd calendar day, with no timezone shift. */
