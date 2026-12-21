@@ -3514,3 +3514,10 @@ Migration `20261203120000_video_compression` (additive). SYSTEM.md › A6 "Video
 - **Not checked:** a photo upload from the browser, so a write-off and a differing count saved from the screen (storage is not configured locally; both are covered with a stood-in store in `tests/db/linen-tracking.test.ts`); reading a bag QR code from a camera photo; real kits, prices and beds (none exist yet); production deployment.
 - **Tours:** the registered targets of the pages touched are unchanged and `tests/lib/tutorials-up-to-date.test.ts` passes. With the pilot Off nothing on those pages looks different, so no tour was bumped; the Laundry, property and wrap-up tours need a step when the pilot is released.
 - **Not changed:** `lib/scheduling-rules/**` and `lib/time/clock-rules.ts`.
+
+## 2026-12-21 — Brief features merged to main
+
+- **What:** the draft branches for stock pack units (#99), cupboard view (#104), beta site (#102), maintenance mode (#103) and linen tracking (#105) merged into main together, on the owner's instruction. Conflicts were in docs, `app/layout.tsx` (beta banner and maintenance strip both kept), `lib/pilots/registry.ts`, `lib/rbac/ops-catalog.ts`, `lib/auth/test-as-rules.ts` (laundry invoices and linen run both classified) and `prisma/schema.prisma` (a missing brace after `LaundryInvoiceLine` fixed).
+- **Checked:** TypeScript clean; full suite 1,331 files passed, 1 skipped (13,840 tests); DB tests for cupboard view, laundry invoices, linen tracking and system maintenance 31 passed; production build; `migrate deploy` on a fresh database and on the two existing local databases, repeated with nothing pending; `migrate diff` from the migrations to the schema empty.
+- **Not checked:** a fresh browser pass of each feature after the merge (each was checked on its own branch); production deployment. Every pilot is Off after deploy and must be switched on to be seen.
+- **Not changed:** `lib/scheduling-rules/**` and `lib/time/clock-rules.ts`.

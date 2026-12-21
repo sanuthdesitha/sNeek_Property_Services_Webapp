@@ -4690,6 +4690,10 @@ A second deployment of the same image on a recent copy of production data, for t
 
 ## Change Log
 
+### 2026-12-21 — Brief features merged to main (pilots Off)
+
+- The owner asked to merge every open brief branch: stock pack units, cupboard view, beta site, system maintenance mode (with its redesign) and linen tracking now sit in main beside laundry invoices. Each stays behind its pilot (Settings › System › Pilots), Off after deploy; the beta site does nothing until its host and address are configured. Five forward migrations (`stock_pack_units`, `cupboard_view`, `laundry_invoices`, `linen_tracking`, plus `checklist_suggestions` already in main) apply on deploy; three share a timestamp prefix, which Prisma applies by name, and none has been applied in production.
+
 ### 2026-12-20 — Cupboard view matched to the approved design
 
 - The owner approved the cupboard design canvas on 20 Dec 2026. Cleaner restock: tapping an item opens a count card (where, should hold, in the cupboard now, Save count) that sends the difference through the existing restock save and never a lower count. Property Stock: status band on the item detail, "Should hold", a Spot column and "Save places" under "Where each item sits", order counted from 1. Settings: list beside the form, level picture, "Stop offering". Onboarding: "Should hold" and "On hand now". Pack sizes are not written into the screen text. See "Cupboard view (brief feature 1, 2026-12-20)".
