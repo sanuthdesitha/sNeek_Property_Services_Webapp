@@ -8,7 +8,7 @@
  *   GET  /api/cleaner/inventory/restock?propertyId=…   → { items }
  *   POST /api/cleaner/inventory/restock  { propertyId, lines: [{ propertyStockId, addQty }] }
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Loader2, PackagePlus } from "lucide-react";
 import {
   EBadge,
@@ -19,8 +19,12 @@ import {
 } from "@/components/v2/ui/primitives";
 import { EField, EInput, ESelect } from "@/components/v2/cleaner/fields";
 import { toast } from "@/hooks/use-toast";
+import { CupboardDrawing, CupboardSummary } from "@/components/v2/shared/cupboard-drawing";
+import { RestockCountCard } from "@/components/v2/cleaner/restock-count-card";
+import type { CupboardTile, CupboardView } from "@/lib/inventory/cupboard";
 
 type Property = { id: string; name: string; suburb: string | null };
+type RestockLine = { propertyStockId: string; addQty: number };
 type Item = {
   propertyStockId: string;
   name: string;
@@ -35,6 +39,10 @@ export function RestockPanel() {
   const [properties, setProperties] = useState<Property[]>([]);
   const [propertyId, setPropertyId] = useState("");
   const [items, setItems] = useState<Item[]>([]);
+  // Cupboard view (brief feature 1): present only while its pilot applies and the property has a cupboard type.
+  const [cupboard, setCupboard] = useState<CupboardView | null>(null);
+  const [selected, setSelected] = useState<CupboardTile | null>(null);
+  const itemsRequest = useRef<AbortController | null>(null);
   const [adds, setAdds] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [loadingItems, setLoadingItems] = useState(false);
@@ -54,41 +62,70 @@ export function RestockPanel() {
   }, []);
 
   async function loadItems(id: string) {
+    // A later property choice wins: the earlier read is cancelled and ignored.
+    itemsRequest.current?.abort();
+    const controller = new AbortController();
+    itemsRequest.current = controller;
     setLoadingItems(true);
     setItems([]);
     setAdds({});
-    const res = await fetch(
-      `/api/cleaner/inventory/restock?propertyId=${encodeURIComponent(id)}`,
-      { cache: "no-store" }
-    );
-    const body = await res.json().catch(() => ({}));
-    setLoadingItems(false);
-    if (!res.ok) {
-      toast({ title: "Could not load inventory", description: body.error, variant: "destructive" });
-      return;
+    setCupboard(null);
+    setSelected(null);
+    try {
+      const res = await fetch(
+        `/api/cleaner/inventory/restock?propertyId=${encodeURIComponent(id)}`,
+        { cache: "no-store", signal: controller.signal }
+      );
+      const body = await res.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
+      setLoadingItems(false);
+      if (!res.ok) {
+        toast({ title: "Could not load inventory", description: body.error, variant: "destructive" });
+        return;
+      }
+      setItems(body.items ?? []);
+      setCupboard(body.cupboard ?? null);
+    } catch {
+      if (controller.signal.aborted) return;
+      setLoadingItems(false);
+      toast({ title: "Could not load inventory", description: "No connection.", variant: "destructive" });
     }
-    setItems(body.items ?? []);
+  }
+
+  useEffect(() => () => itemsRequest.current?.abort(), []);
+
+  /** Tapping an item in the cupboard opens its count card under the drawing; tapping it again closes it. */
+  function selectTile(tile: CupboardTile) {
+    setSelected((current) => (current?.propertyStockId === tile.propertyStockId ? null : tile));
   }
 
   function setAdd(id: string, value: string) {
     setAdds((prev) => ({ ...prev, [id]: value }));
   }
 
-  const lines = items
+  const lines: RestockLine[] = items
     .map((it) => ({ propertyStockId: it.propertyStockId, addQty: Number(adds[it.propertyStockId]) }))
     .filter((l) => Number.isFinite(l.addQty) && l.addQty > 0);
 
-  async function save() {
-    if (lines.length === 0) {
+  /** Saves the given lines (every entered line, or the one item of the count card). A failed save keeps what was typed. */
+  async function save(toSave: RestockLine[] = lines) {
+    if (toSave.length === 0) {
       toast({ title: "Enter how much you restocked for at least one item.", variant: "destructive" });
       return;
     }
     setSaving(true);
-    const res = await fetch("/api/cleaner/inventory/restock", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ propertyId, lines }),
-    });
+    let res: Response;
+    try {
+      res = await fetch("/api/cleaner/inventory/restock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ propertyId, lines: toSave }),
+      });
+    } catch {
+      setSaving(false);
+      toast({ title: "Restock failed", description: "No connection. Your numbers are still here.", variant: "destructive" });
+      return;
+    }
     const body = await res.json().catch(() => ({}));
     setSaving(false);
     if (!res.ok) {
@@ -152,6 +189,30 @@ export function RestockPanel() {
           </ECard>
         ) : (
           <>
+            {cupboard ? (
+              <ECard>
+                <ECardBody className="space-y-3 pt-5">
+                  <div>
+                    <EEyebrow>CUPBOARD</EEyebrow>
+                    <h2 className="mt-1 text-[1rem] font-[650] [overflow-wrap:anywhere]">{cupboard.type.name}</h2>
+                  </div>
+                  <CupboardSummary view={cupboard} />
+                  <CupboardDrawing view={cupboard} selectedId={selected?.propertyStockId ?? null} onSelect={selectTile} />
+                  <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">Tap an item to open its count below.</p>
+                </ECardBody>
+              </ECard>
+            ) : null}
+            {cupboard && selected ? (
+              <RestockCountCard
+                key={selected.propertyStockId}
+                tile={selected}
+                view={cupboard}
+                added={adds[selected.propertyStockId] ?? ""}
+                saving={saving}
+                onAdded={(value) => setAdd(selected.propertyStockId, value)}
+                onSave={(addQty) => void save([{ propertyStockId: selected.propertyStockId, addQty }])}
+              />
+            ) : null}
             <div className="space-y-2">
               {items.map((it) => {
                 const low = it.onHand <= it.reorderThreshold;
@@ -178,11 +239,13 @@ export function RestockPanel() {
                           + Added
                         </span>
                         <EInput
+                          id={`restock-add-${it.propertyStockId}`}
                           type="number"
                           min={0}
                           step="1"
                           inputMode="numeric"
                           value={adds[it.propertyStockId] ?? ""}
+                          disabled={saving}
                           onChange={(e) => setAdd(it.propertyStockId, e.target.value)}
                           className="w-20 text-center"
                           placeholder="0"

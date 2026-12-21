@@ -8,6 +8,7 @@ import { getPhase3IntegrationsSettings } from "@/lib/phase3/integrations";
 import { resolveAppUrl } from "@/lib/app-url";
 import { clientPaymentReturnUrls } from "@/lib/billing/invoice-payment-link";
 import { invoiceAmountOwing, readCreditedAmount } from "@/lib/finance/receivables";
+import { isBetaSite } from "@/lib/site/beta";
 
 function getStripeSecretKey() {
   return process.env.STRIPE_SECRET_KEY?.trim() || process.env.STRIPE_API_KEY?.trim() || "";
@@ -92,6 +93,11 @@ export async function POST(
     form.set("invoice_creation[enabled]", "true");
     if (settings.stripe.statementDescriptor) {
       form.set("payment_intent_data[statement_descriptor]", settings.stripe.statementDescriptor);
+    }
+
+    // Beta site: no real payment link is created.
+    if (isBetaSite()) {
+      return NextResponse.json({ error: "Payment links are switched off on the beta site.", code: "BETA_SITE" }, { status: 503 });
     }
 
     const response = await fetch("https://api.stripe.com/v1/checkout/sessions", {

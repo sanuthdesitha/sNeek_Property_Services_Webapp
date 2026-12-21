@@ -10,6 +10,7 @@ import {
 import { guardOutbound, recordOutboundOutcome, type SafeguardMeta } from "@/lib/notifications/safeguards/gate";
 import { notSentText, type SuppressionReason } from "@/lib/notifications/safeguards/config";
 import { checkPersonalSend } from "@/lib/notifications/personal/enforce";
+import { BETA_NOT_SENT, isBetaSite } from "@/lib/site/beta";
 
 /** "suppressed": not sent by the sending safeguards (never a delivery). */
 export type SmsSendStatus = "sent" | "disabled" | "not_configured" | "failed" | "suppressed";
@@ -227,6 +228,11 @@ export async function sendSmsDetailed(
   audience?: NotificationAudience,
   safeguard?: SafeguardMeta
 ): Promise<SmsSendResult> {
+  // Beta site: nothing is sent, whatever the copied settings say.
+  if (isBetaSite()) {
+    logger.info({ audience }, "SMS not sent: beta site");
+    return { ok: false, status: "disabled", provider: "none", error: BETA_NOT_SENT };
+  }
   const { provider } = await getSmsProviderState();
 
   if (provider === "none") {

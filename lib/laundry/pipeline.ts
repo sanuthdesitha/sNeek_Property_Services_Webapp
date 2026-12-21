@@ -223,13 +223,15 @@ export function detectExceptions(
 
 // ── Tabs ───────────────────────────────────────────────────────────────────
 
-export const LAUNDRY_TABS = ["pipeline", "property", "live", "costs", "suppliers", "statistics"] as const;
+/** "linen" is offered only while the linen-tracking pilot is on (the page decides). */
+export const LAUNDRY_TABS = ["pipeline", "property", "live", "linen", "costs", "suppliers", "statistics"] as const;
 export type LaundryTab = (typeof LAUNDRY_TABS)[number];
 
 export const LAUNDRY_TAB_LABELS: Record<LaundryTab, string> = {
   pipeline: "Pipeline",
   property: "By property",
   live: "Drivers live",
+  linen: "Linen",
   costs: "Costs and invoices",
   suppliers: "Suppliers",
   statistics: "Statistics",
@@ -255,6 +257,8 @@ export function resolveLaundryTab(value: string | null | undefined): { tab: Laun
       return { tab: "property", view: "board" };
     case "live":
       return { tab: "live", view: "board" };
+    case "linen":
+      return { tab: "linen", view: "board" };
     case "costs":
     case "reports":
       return { tab: "costs", view: "board" };

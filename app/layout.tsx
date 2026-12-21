@@ -14,6 +14,11 @@ import { authOptions } from "@/lib/auth/auth-options";
 import { getThemeForUser } from "@/lib/theme/server";
 import { getImpersonationBanner, getTestAsEnded, ImpersonationSlot, TestAsEndedSlot } from "@/components/admin/impersonation-slot";
 import { opsNavigationSeed } from "@/lib/rbac/ops-navigation-seed";
+import { isBetaSite } from "@/lib/site/beta";
+import { BetaBanner } from "@/components/shared/beta-banner";
+import { maintenanceBanner } from "@/lib/maintenance/system-maintenance";
+import { getAppSettings } from "@/lib/settings";
+import { MaintenanceStrip } from "@/components/shared/maintenance-strip";
 
 // Fonts are served from files in app/fonts (latin subset, variable weight, SIL
 // Open Font License) instead of next/font/google, so a production build never
@@ -69,8 +74,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "sNeek Property Services",
-    template: "%s | sNeek Property Services",
+    default: isBetaSite() ? "Beta · sNeek Property Services" : "sNeek Property Services",
+    template: isBetaSite() ? "Beta · %s | sNeek Property Services" : "%s | sNeek Property Services",
   },
   description: "Professional cleaning, Airbnb turnovers, property reports, laundry coordination, and practical property support across Sydney.",
   manifest: "/manifest.json",
@@ -108,6 +113,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const testAsEnded = impersonation ? null : await getTestAsEnded();
   // The rail's first answer, so it never starts with only "My profile".
   const opsSeed = await opsNavigationSeed({ userId: session?.user?.id, impersonating: Boolean(impersonation), retainedContext: Boolean(accountContext) });
+  // Maintenance mode (brief feature 3): administrators see a strip while it is on.
+  const maintenance = session?.user?.role === "ADMIN" ? await maintenanceBanner() : null;
+  const maintenanceTimezone = maintenance?.enforcing ? (await getAppSettings().catch(() => null))?.timezone ?? "Australia/Sydney" : null;
   const viewScope = createHash("sha256").update(JSON.stringify([
     session?.user?.id ?? "public", accountContext,
     cookies().get("sneek.active-role")?.value ?? "",
@@ -145,8 +153,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             unless an impersonation ticket is active; when it does render it
             adds .has-impersonation-bar to <html> so sticky portal headers are
             pushed below it instead of hiding underneath. */}
+        {isBetaSite() ? <BetaBanner /> : null}
         {impersonation ? <ImpersonationSlot banner={impersonation} /> : null}
         {testAsEnded ? <TestAsEndedSlot ended={testAsEnded} /> : null}
+        {maintenance?.enforcing && maintenanceTimezone ? (
+          <MaintenanceStrip startedAt={maintenance.startedAt} startedByName={maintenance.startedByName} expectedBackAt={maintenance.expectedBackAt} timezone={maintenanceTimezone} />
+        ) : null}
         <AccountScopeProvider contextId={accountContext}><ViewMemoryProvider><Providers accountContext={accountContext} opsSeed={opsSeed}>{children}</Providers></ViewMemoryProvider></AccountScopeProvider>
       </body>
     </html>

@@ -283,6 +283,7 @@ const normalMiddleware = withAuth(portalMiddleware, {
           pathname === "/reset-password" ||
           pathname === "/recover-2fa" ||
           pathname === "/unauthorized" ||
+          pathname === "/system-maintenance" ||
           pathname === "/" ||
           pathname.startsWith("/rate/") ||
           pathname.startsWith("/q/") ||

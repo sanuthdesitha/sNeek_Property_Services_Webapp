@@ -17,6 +17,8 @@
     "backup:create": "tsx scripts/backup/create-backup.ts --json-export --upload-offsite --retention-days=3",
     "backup:create:full": "tsx scripts/backup/create-backup.ts --include-uploads --json-export --upload-offsite --retention-days=3",
     "backup:restore": "tsx scripts/backup/restore-backup.ts --confirm",
+    "beta:refresh": "node scripts/beta/refresh-beta.cjs",
+    "beta:check": "node scripts/beta/beta-site.cjs",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:push": "prisma db push",
