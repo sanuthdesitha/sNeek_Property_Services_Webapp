@@ -21,3 +21,6 @@ yarn-error.log*
 .next-audit
 .next-audit.__build
 .next-*
+
+# agent skills (not part of the app image)
+.claude

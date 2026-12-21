@@ -59,7 +59,8 @@ prisma/migrations/*.sql.bak
 
 # local backups and scratch output
 /backups/
-/.claude/
+/.claude/*
+!/.claude/skills/
 /.codex/
 /.next-build/
 /.next-check/
