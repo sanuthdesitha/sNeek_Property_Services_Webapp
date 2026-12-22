@@ -27,7 +27,10 @@ export async function pickUpQaAssignment(input: QaPickupInput) {
     const own = rows.find(row => row.assignedToId === input.userId || row.pickedUpById === input.userId);
     if (!own && !input.mayClaimUnowned) throw new QaJobAccessError("QA_NOT_ASSIGNED", QA_NOT_ASSIGNED_MESSAGE);
     const existing = own ?? rows[0];
-    if (existing?.status === QaAssignmentStatus.IN_PROGRESS && existing.pickedUpById === input.userId) return { assignment: existing, unchanged: true };
+    // A visit already open (check-in or timer) without a reason still takes one:
+    // it is what unlocks inspecting before the cleaner submits.
+    const addsReason = Boolean(input.earlyStartReason) && !existing?.earlyStartReason;
+    if (existing?.status === QaAssignmentStatus.IN_PROGRESS && existing.pickedUpById === input.userId && !addsReason) return { assignment: existing, unchanged: true };
     const assignment = existing
       ? await tx.qaAssignment.update({ where: { id: existing.id }, data: {
         status: QaAssignmentStatus.IN_PROGRESS, pickedUpById: input.userId, pickedUpAt: existing.pickedUpAt ?? new Date(),

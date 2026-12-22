@@ -14,6 +14,7 @@
 import { JobStatus, type Prisma } from "@prisma/client";
 import { applyJobRotationCompletion } from "@/lib/accountability/rotation";
 import { keepAppliedCountsWithoutChoice } from "@/lib/inventory/stock-count-reset";
+import { qaResultMayMoveJob } from "@/lib/qa/early-inspection";
 import { db } from "@/lib/db";
 
 export type QaReviewKind = "QA" | "ADMIN" | "AUTO";
@@ -53,7 +54,7 @@ export function pickAuthoritativeReview<T extends { kind: string; createdAt: Dat
 
 /**
  * Re-derive Job.status + completedAt from the authoritative review. Never touches
- * INVOICED jobs (locked). When the authoritative review passed → COMPLETED and a
+ * INVOICED jobs (locked) or a clean the cleaner has not submitted yet. When the authoritative review passed → COMPLETED and a
  * stable completedAt (keeps the existing stamp so payroll/invoice periods don't
  * shift on a later edit). When it failed → back to QA_REVIEW with no completion.
  * Returns the resolved outcome (or null when the job has no reviews yet).
@@ -70,7 +71,9 @@ export async function recomputeJobQaOutcome(jobId: string): Promise<{
     select: { id: true, propertyId: true, status: true, completedAt: true },
   });
   if (!job) return null;
-  if (job.status === JobStatus.INVOICED) return null;
+  // INVOICED is locked. A clean that is still open (inspected early) or cancelled
+  // is not finished by a score: the cleaner's submission applies the result.
+  if (!qaResultMayMoveJob(job.status)) return null;
 
   const review = await getAuthoritativeQaReview(jobId, tx);
   if (!review) return null;

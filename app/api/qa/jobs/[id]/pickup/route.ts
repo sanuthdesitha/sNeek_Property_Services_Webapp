@@ -1,19 +1,21 @@
 import { mobilePendingMarker } from "@/lib/notifications/mobile-outbox-marker";
 import { NextResponse } from "next/server";
-import { NotificationChannel, NotificationStatus, QaAssignmentStatus, Role } from "@prisma/client";
+import { JobStatus, NotificationChannel, NotificationStatus, QaAssignmentStatus, Role } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/auth/session";
 import { decideInspectionStart } from "@/lib/qa/inspection-gate";
 import { sendWebPushToUser } from "@/lib/notifications/web-push";
 import { logger } from "@/lib/logger";
 import { pickUpQaAssignment } from "@/lib/qa/pickup";
-import { QaJobAccessError, isQaOffice, qaJobAccessErrorBody, requireQaJobAccess } from "@/lib/qa/job-access";
+import { QA_ASSIGNED_ELSEWHERE_MESSAGE, QaJobAccessError, isQaOffice, qaJobAccessErrorBody, requireQaJobAccess } from "@/lib/qa/job-access";
 import { assertNotSelfInspection } from "@/lib/qa/self-review";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
 
 const QA_ROLES = [Role.QA_INSPECTOR, Role.OPS_MANAGER, Role.ADMIN] as const;
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {
+  // The pickup transaction refuses with FORBIDDEN when another inspector holds the visit.
+  let assignedElsewhere = false;
   try {
     const session = await requireRole([...QA_ROLES]);
     const body = await req.json().catch(() => ({}));
@@ -41,6 +43,9 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     });
     if (!job) {
       return NextResponse.json({ error: "Job not found." }, { status: 404 });
+    }
+    if (job.status === JobStatus.CANCELLED) {
+      return NextResponse.json({ error: "This job was cancelled, so there is nothing to inspect.", code: "JOB_LOCKED" }, { status: 409 });
     }
 
     const decision = decideInspectionStart(
@@ -72,7 +77,11 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       return NextResponse.json({ error: guardErr.message }, { status: 409 });
     }
 
-    const { assignment, unchanged } = await pickUpQaAssignment({ jobId: params.id, userId: session.user.id, earlyStartReason: decision.earlyStartReason, mayClaimUnowned });
+    const { assignment, unchanged } = await pickUpQaAssignment({ jobId: params.id, userId: session.user.id, earlyStartReason: decision.earlyStartReason, mayClaimUnowned })
+      .catch((error: unknown) => {
+        assignedElsewhere = error instanceof Error && error.message === "FORBIDDEN";
+        throw error;
+      });
     if (unchanged) return NextResponse.json(assignment);
 
     // Push the cleaner to finish their form. Best-effort: a failed nudge must
@@ -127,6 +136,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     return NextResponse.json(assignment);
   } catch (err: any) {
     if (err instanceof QaJobAccessError) return NextResponse.json(qaJobAccessErrorBody(err), { status: 403 });
+    if (assignedElsewhere) return NextResponse.json({ error: QA_ASSIGNED_ELSEWHERE_MESSAGE, code: "QA_ASSIGNED_ELSEWHERE" }, { status: 403 });
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;
     return NextResponse.json({ error: err.message }, { status });
   }
