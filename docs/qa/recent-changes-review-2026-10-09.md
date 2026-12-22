@@ -3530,3 +3530,14 @@ Migration `20261203120000_video_compression` (additive). SYSTEM.md › A6 "Video
 - **Behaviour change found by the suite:** `/api/uploads/resume-multipart` answered `AccessDenied` from storage with a retryable 503; it is now 500 `STORAGE_KEYS_REFUSED` (keys refused do not recover by retrying). The test was split into an outage case (still 503) and a refused-keys case.
 - **Tests:** `tests/lib/upload-server-failure.test.ts` (22), `tests/lib/storage-check.test.ts` (6), `tests/components/bulk-photo-upload-status.test.tsx` (4), additions to `tests/lib/multipart-client.test.ts`, `tests/components/activity-bar-failed-uploads.test.tsx`, `tests/lib/upload-pipeline.test.ts` and `tests/api/resume-multipart.test.ts`.
 - **Not changed:** `lib/scheduling-rules/**` and `lib/time/clock-rules.ts`; no schema change.
+
+## 2026-12-22 — QA can inspect and submit before the cleaner submits
+
+- **Owner request:** inspectors must be able to start even when the cleaner has not submitted; the system blocked it.
+- **Cause:** an early start with a reason existed, but the inspection page stayed on its monitor panel until the submission, and `POST /api/qa/jobs/[id]` answered 409 for any open clean.
+- **Changed:** Start inspection now (with the existing 10-character reason and three one-tap reasons), full grading and submit while the clean is open, the job left open for the cleaner, and the result applied once inside the cleaner's submit transaction. Score recompute and QA reset leave an unsubmitted job's status alone; a job reset retires an unapplied early result. The "Finished well under time" brief item waits for a submission.
+- **Unchanged:** assigned-only access, the self-inspection rule, invoiced and cancelled locks, pay and rework creation; `lib/scheduling-rules/**` and `lib/time/clock-rules.ts`; no schema change.
+- **Tests:** `tests/lib/qa-early-inspection.test.ts` (19), `tests/db/qa-early-inspection.test.ts` (9, PostgreSQL), `tests/components/qa-early-start-dialog.test.tsx` (3), three cases on the real cleaner submit route in `tests/api/cleaner-submit-form-contract.test.ts`, one in `tests/lib/qa-brief-rules.test.ts`. Existing fixtures gained the fields the new queries read; two tour tests moved to version 3.
+- **Tours:** `qa.inspection` and `qa.today` at version 3.
+- **Verified:** TypeScript clean; full suite 1,336 files passed, 1 skipped (13,904 tests); production build. Chromium at 390 (light) and 1280 (dark): start with a reason, remote review, grade, sign and submit; the job stayed IN_PROGRESS with the result saved; one h1, one main, no overflow. A blocked start kept the reason. With the job marked submitted mid-inspection, the page kept the step and typed notes.
+- **Not checked:** the cleaner's form submitted from the browser after an early inspection (covered by the route and database tests); production deployment.

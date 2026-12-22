@@ -84,7 +84,7 @@ describe("QA inspector page tours", () => {
       await screen.findByRole("dialog", { name: `Tour step ${step + 1} of 5` });
     }
     fireEvent.click(within(screen.getByRole("dialog", { name: "Tour step 5 of 5" })).getByRole("button", { name: "Done" }));
-    await waitFor(() => expect(writes.at(-1)?.body).toMatchObject({ tourKey: "qa.today", status: "DONE", version: 2000 }));
+    await waitFor(() => expect(writes.at(-1)?.body).toMatchObject({ tourKey: "qa.today", status: "DONE", version: 3000 }));
   }, 15000);
 
   it("does not offer it again once done", async () => {

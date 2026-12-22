@@ -13,7 +13,7 @@ import { RELEASE_NOTES } from "@/lib/tutorials/releases";
 
 const NEW_TOURS = [
   { key: "qa.today", role: "QA_INSPECTOR", portal: "qa", route: "/v2/qa", sample: "/v2/qa", steps: 5 },
-  { key: "qa.inspection", role: "QA_INSPECTOR", portal: "qa", route: "/v2/qa/jobs/[id]", sample: "/v2/qa/jobs/job-1", steps: 7 },
+  { key: "qa.inspection", role: "QA_INSPECTOR", portal: "qa", route: "/v2/qa/jobs/[id]", sample: "/v2/qa/jobs/job-1", steps: 8 },
   { key: "qa.reviews", role: "QA_INSPECTOR", portal: "qa", route: "/v2/qa/reviews", sample: "/v2/qa/reviews", steps: 3 },
   { key: "maintenance.today", role: "MAINTENANCE", portal: "maintenance", route: "/v2/maintenance", sample: "/v2/maintenance", steps: 4 },
   { key: "maintenance.tickets", role: "MAINTENANCE", portal: "maintenance", route: "/v2/maintenance/tickets", sample: "/v2/maintenance/tickets", steps: 4 },
@@ -47,7 +47,7 @@ describe.each(NEW_TOURS)("$key", (expected) => {
   });
 
   it("keeps every step to 25 words or fewer, with a short title, and a valid version", () => {
-    // qa.today and qa.inspection are at version 2 (assigned-only QA, 2026-12-14).
+    // qa.today and qa.inspection are at version 3 (inspecting before the cleaner submits, 2026-12-22).
     expect(tour.version).toBeGreaterThanOrEqual(1);
     for (const step of tour.steps) {
       expect(countWords(step.body), step.id).toBeLessThanOrEqual(25);

@@ -129,6 +129,7 @@ beforeEach(() => {
       timeLogAdjustmentRequest: { create: mocks.clockApproval }, notification: { createMany: mocks.officeNotice },
       user: { findMany: mocks.office, findUnique: async () => ({ isActive: true, role: Role.CLEANER, extraRoles: [] }) },
       jobAssignment: { findFirst: mocks.assignment },
+      qAReview: { findFirst: async () => null },
       formTemplate: { findUnique: mocks.template, findMany: mocks.templates, findFirst: mocks.anchor, create: mocks.provision },
       timeLog: { findFirst: mocks.timeLog, findMany: async () => [], update: mocks.update, updateMany: mocks.closeClock },
       cleanerPayAdjustment: { create: mocks.pay, findFirst: mocks.payExisting },
