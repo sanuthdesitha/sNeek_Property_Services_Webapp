@@ -24,6 +24,21 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.22-inspect-before-submission",
+    date: "2026-12-22",
+    author: "QA inspections before the cleaner submits",
+    items: [
+      {
+        change: "The inspection page has Start inspection now while the clean is still open. With a reason, an inspector can grade and submit; the result is applied when the cleaner submits.",
+        covered: { tourKey: "qa.inspection", version: 3, stepIds: ["early"] },
+      },
+      {
+        change: "Start anyway on Today now opens the full inspection, with common reasons to tap.",
+        covered: { tourKey: "qa.today", version: 3, stepIds: ["start"] },
+      },
+    ],
+  },
+  {
     release: "2026.12.21-laundry-invoices",
     date: "2026-12-21",
     author: "Laundry invoices sent from the laundry portal",

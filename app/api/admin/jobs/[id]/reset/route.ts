@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { JobStatus, LaundryStatus, QaAssignmentStatus, Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { retireEarlyInspection } from "@/lib/qa/early-inspection";
 import { verifySensitiveAction, type SensitiveActionCredentials, isSensitiveRefusal } from "@/lib/security/admin-verification";
 import { deliverNotificationToRecipients } from "@/lib/notifications/delivery";
 import { loadNotificationWording } from "@/lib/notifications/wording/render";
@@ -226,8 +227,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
             onSiteStartedAt: null,
             onSiteEndedAt: null,
             onSiteMinutes: null,
+            earlyStartReason: null,
           },
         });
+      } else {
+        // The QA record is kept, but its early result was about this attempt.
+        await retireEarlyInspection(tx, params.id);
       }
 
       if (keys.has("timeLogs")) {

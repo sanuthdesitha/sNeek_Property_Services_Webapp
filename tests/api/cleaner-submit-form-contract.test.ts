@@ -6,6 +6,7 @@ import { JobStatus, JobType, Role } from "@prisma/client";
 vi.mock("@/lib/ai/property-model-training", () => ({ enqueuePropertyModelTraining: vi.fn().mockResolvedValue(false) }));
 
 const mocks = vi.hoisted(() => ({
+  earlyReview: vi.fn(), earlyReviewUpdate: vi.fn(), earlyAudit: vi.fn(),
   role: vi.fn(), assignment: vi.fn(), job: vi.fn(), template: vi.fn(), timeLog: vi.fn(), closeClock: vi.fn(),
   claim: vi.fn(), transaction: vi.fn(), create: vi.fn(), media: vi.fn(), update: vi.fn(),
   settings: vi.fn(), continuation: vi.fn(), tasks: vi.fn(),
@@ -43,7 +44,7 @@ vi.mock("@/lib/notifications/lifecycle", () => ({ sendLifecycleEmail: mocks.life
 vi.mock("@/lib/notifications/client-automation", () => ({ queueClientPostJobAutomations: mocks.automations }));
 vi.mock("@/lib/qa/auto-assignment", () => ({ tryEnsureQaAssignmentForCompletedJob: mocks.qa }));
 vi.mock("@/lib/qa/annotation-composite", () => ({ compositeAnnotated: mocks.unexpected }));
-vi.mock("@/lib/accountability/rotation", () => ({
+vi.mock("@/lib/accountability/rotation", () => ({ applyJobRotationCompletion: async () => undefined,
   deriveRotationalCompletion: () => ({ completedItemKeys: [], allRotationalItemKeys: [] }),
   applyRotationCompletion: mocks.unexpected,
 }));
@@ -131,6 +132,7 @@ beforeEach(() => {
       timeLogAdjustmentRequest: { create: mocks.clockApproval }, notification: { createMany: mocks.officeNotice },
       user: { findMany: mocks.office, findUnique: async () => ({ isActive: true, role: Role.CLEANER, extraRoles: [] }) },
       jobAssignment: { findFirst: mocks.assignment },
+      qAReview: { findFirst: mocks.earlyReview, update: mocks.earlyReviewUpdate }, auditLog: { create: mocks.earlyAudit },
       formTemplate: { findUnique: mocks.template, findMany: mocks.templates, findFirst: mocks.anchor, create: mocks.provision },
       timeLog: { findFirst: mocks.timeLog, findMany: async () => [], update: mocks.update, updateMany: mocks.closeClock },
       cleanerPayAdjustment: { create: mocks.pay, findFirst: mocks.payExisting },
@@ -600,6 +602,18 @@ it("rejects evidence from another job without submitting or modifying records", 
   expect(response.status).toBe(409); expect(await response.json()).toMatchObject({ code: "FOREIGN_DRAFT_REFERENCE" }); expectNoWrites();
 });
 
+it.each([
+  { passed: true, reworkRequested: false, status: JobStatus.COMPLETED },
+  { passed: false, reworkRequested: false, status: JobStatus.QA_REVIEW },
+  { passed: true, reworkRequested: true, status: JobStatus.QA_REVIEW },
+])("applies an inspection finished before this submission ($passed, rework $reworkRequested)", async ({ passed, reworkRequested, status }) => {
+  mocks.earlyReview.mockResolvedValue({ id: "early", score: 90, passed, flags: { earlyInspection: { jobStatus: "IN_PROGRESS", inspectedAt: "2026-12-22T00:00:00.000Z", reworkRequested } } });
+  const response = await submit({ note: "Done", uploads: { photo: ["proof.jpg"] } });
+  expect(response.status, JSON.stringify(await response.json())).toBe(200);
+  expect(mocks.update).toHaveBeenCalledWith({ where: { id: "job" }, data: { status, completedAt: status === JobStatus.COMPLETED ? expect.any(Date) : null } });
+  expect(mocks.earlyReviewUpdate).toHaveBeenCalledTimes(1);
+  expect(mocks.earlyAudit).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "QA_EARLY_RESULT_APPLIED", userId: "cleaner" }) });
+});
 it("submits a later form without stopping the clock again", async () => {
  job.status = JobStatus.PAUSED; job.formPendingAfterClockOut = true;
  const response = await submit({ note: "Done", uploads: { photo: ["proof.jpg"] } });

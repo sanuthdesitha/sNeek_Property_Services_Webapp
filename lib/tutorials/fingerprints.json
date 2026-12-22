@@ -104,12 +104,12 @@
     "fingerprint": "4580b1c85b4616a2"
   },
   "qa.today": {
-    "version": 2,
-    "fingerprint": "a75ad944df12543e"
+    "version": 3,
+    "fingerprint": "7da1e6eaaf1edb28"
   },
   "qa.inspection": {
-    "version": 2,
-    "fingerprint": "30050af993f21f9b"
+    "version": 3,
+    "fingerprint": "ee66e49483dd5b82"
   },
   "qa.reviews": {
     "version": 1,

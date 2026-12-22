@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { JobStatus, QaAssignmentStatus, Role } from "@prisma/client";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { qaResultMayMoveJob } from "@/lib/qa/early-inspection";
 import { z } from "zod";
 import { FINANCIAL_RECORD_LINE_WHERE } from "@/lib/invoicing/invoiced-job-rule";
 import {
@@ -178,10 +179,15 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       }
 
       // Back to QA_REVIEW so it re-surfaces in the QA queue; clear completion.
-      await tx.job.update({
-        where: { id: params.id },
-        data: { status: JobStatus.QA_REVIEW, completedAt: null },
-      });
+      // A clean inspected before the cleaner submitted is still open: leave its
+      // status alone, or the cleaner could no longer submit their form.
+      const currentStatus = relatedJobs.find((row) => row.id === params.id)?.status ?? job.status;
+      if (qaResultMayMoveJob(currentStatus)) {
+        await tx.job.update({
+          where: { id: params.id },
+          data: { status: JobStatus.QA_REVIEW, completedAt: null },
+        });
+      }
 
       await tx.auditLog.create({
         data: {
