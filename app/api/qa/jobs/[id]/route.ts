@@ -61,6 +61,7 @@ import { applyJobRotationCompletion } from "@/lib/accountability/rotation";
 import { keepAppliedCountsWithoutChoice } from "@/lib/inventory/stock-count-reset";
 import { resolveQaTemplate } from "@/lib/qa/template-resolution";
 import { requireQaSubmitAssignment } from "@/lib/qa/submit-access";
+import { decideInspectionSubmit, type EarlyInspectionMark } from "@/lib/qa/early-inspection";
 import type { Prisma } from "@prisma/client";
 import { loadPayRateBook } from "@/lib/accounts/pay-rate";
 import { exactTemplateCopy, templateCopyLabel } from "@/lib/qa/inspection-template";
@@ -745,21 +746,25 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     const job = await db.job.findUnique({
       where: { id: params.id },
-      select: { id: true, status: true, completedAt: true, propertyId: true, internalNotes: true, property: { select: { id: true, name: true, accessInfo: true } } },
+      select: { id: true, status: true, completedAt: true, propertyId: true, internalNotes: true, property: { select: { id: true, name: true, accessInfo: true } }, _count: { select: { formSubmissions: true } } },
     });
     if (!job) return NextResponse.json({ error: "QA job not found." }, { status: 404 });
 
-    // Only inspect a job that has actually been submitted (SUBMITTED / QA_REVIEW)
-    // or is being re-inspected (COMPLETED). Otherwise a QA submit could flip an
-    // un-started job straight to COMPLETED, or reopen a locked INVOICED job.
-    const QA_INSPECTABLE: JobStatus[] = [
-      JobStatus.SUBMITTED,
-      JobStatus.QA_REVIEW,
-      JobStatus.COMPLETED,
-    ];
-    if (!QA_INSPECTABLE.includes(job.status)) {
+    // A submitted job is inspected normally. An open clean can be inspected too
+    // when the inspector started early (with a reason): the review is saved but
+    // the job keeps its status until the cleaner submits. INVOICED and CANCELLED
+    // stay locked. See lib/qa/early-inspection.ts.
+    const submitDecision = decideInspectionSubmit({
+      status: job.status,
+      earlyStartReason: authorizedAssignment.earlyStartReason,
+      hasSubmission: job._count.formSubmissions > 0,
+    });
+    if (submitDecision.outcome === "LOCKED" || submitDecision.outcome === "REASON_REQUIRED") {
       return NextResponse.json(
-        { error: `This job is ${job.status.replace(/_/g, " ").toLowerCase()} and isn't ready for QA inspection.` },
+        {
+          error: submitDecision.message,
+          code: submitDecision.outcome === "LOCKED" ? "JOB_LOCKED" : "INSPECTION_REASON_REQUIRED",
+        },
         { status: 409 }
       );
     }
@@ -994,11 +999,25 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       // re-check behind it sees the first one's review.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${params.id}))`;
       const [lockedJob] = await tx.$queryRaw<Array<{ status: JobStatus; completedAt: Date | null }>>`SELECT status, "completedAt" FROM "Job" WHERE id = ${params.id} FOR UPDATE`;
-      if (!lockedJob || !QA_INSPECTABLE.includes(lockedJob.status)) throw new Error("This job is no longer available for QA. Reload before submitting.");
-      await requireQaSubmitAssignment({ jobId: params.id, userId: session.user.id,
+      if (!lockedJob) throw new Error("This job is no longer available for QA. Reload before submitting.");
+      const lockedAssignment = await requireQaSubmitAssignment({ jobId: params.id, userId: session.user.id,
         roles: session.user.heldRoles ?? [session.user.role as Role],
         assignmentId: body.assignmentId, amending: Boolean(body.reopenedReviewId),
       }, tx);
+      // Decided again on the locked row: the cleaner may have submitted (or the
+      // office cancelled) while this inspection was being sent.
+      const lockedDecision = decideInspectionSubmit({
+        status: lockedJob.status,
+        earlyStartReason: lockedAssignment.earlyStartReason,
+        hasSubmission: job._count.formSubmissions > 0,
+      });
+      if (lockedDecision.outcome === "LOCKED" || lockedDecision.outcome === "REASON_REQUIRED") {
+        throw new Error("This job is no longer available for QA. Reload before submitting.");
+      }
+      const inspectedEarly = lockedDecision.outcome === "EARLY";
+      const earlyInspection: EarlyInspectionMark | null = inspectedEarly
+        ? { jobStatus: lockedJob.status, inspectedAt: new Date().toISOString(), reworkRequested: willCreateRework }
+        : null;
       if (!amendReview) {
         const dupe = await tx.qAReview.findFirst({
           where: { jobId: params.id, kind: "QA" },
@@ -1021,7 +1040,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         // (overrides any earlier admin/auto quick score). See lib/qa/authority.
         kind: "QA",
         notes: body.notes || null,
-        flags: { categoryScores: result.categoryScores, data: dataWithTools } as any,
+        flags: { categoryScores: result.categoryScores, data: dataWithTools, ...(earlyInspection ? { earlyInspection } : {}) } as any,
         ...(accountabilityResult
           ? {
               rawScore: accountabilityResult.rawScore,
@@ -1137,7 +1156,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         }
       }
 
-      await tx.job.update({
+      // An early inspection leaves the job where it is: the cleaner still has to
+      // finish and submit, and settleEarlyInspection applies this result then.
+      if (!inspectedEarly) await tx.job.update({
         where: { id: params.id },
         data: {
           // effectivePassed is false when a rework is being spawned, so the
@@ -1147,7 +1168,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         },
       });
 
-      if (effectivePassed) await applyJobRotationCompletion(tx, { jobId: params.id, propertyId: job.propertyId });
+      if (inspectedEarly) { /* nothing is completed or reviewed yet */ }
+      else if (effectivePassed) await applyJobRotationCompletion(tx, { jobId: params.id, propertyId: job.propertyId });
       // A verdict, not a reset: counts already applied stay, recorded as kept without a choice.
       else await keepAppliedCountsWithoutChoice(tx, { jobId: params.id, fromStatus: lockedJob.status, toStatus: JobStatus.QA_REVIEW, path: "QA inspection (failed)", actorId: session.user.id });
 
@@ -1157,7 +1179,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
           action: "QA_FORM_SUBMIT",
           entity: "QaFormSubmission",
           entityId: submission.id,
-          after: { score: result.score, passed: result.passed, jobId: params.id } as any,
+          after: { score: result.score, passed: result.passed, jobId: params.id, ...(inspectedEarly ? { inspectedBeforeSubmission: true, jobStatus: lockedJob.status } : {}) } as any,
         },
       });
 
@@ -1595,12 +1617,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
 
 
-      await enqueueQaReportFollowup(tx, { jobId: params.id, submissionId: submission.id });
-      return { review, submission };
+      // The job report is built from the cleaner's form, so an early inspection
+      // waits for it: the cleaner's own submission queues the report.
+      if (!inspectedEarly) await enqueueQaReportFollowup(tx, { jobId: params.id, submissionId: submission.id });
+      return { review, submission, inspectedEarly };
     }, { timeout: 30000 });
     for (const effect of afterQaCommit) await effect().catch(console.error);
 
-    const reportFollowup = await processQaReportFollowups(new Date(), created.submission.id).catch(() => null);
+    const reportFollowup = created.inspectedEarly ? null : await processQaReportFollowups(new Date(), created.submission.id).catch(() => null);
 
     // ── ACCOUNTABILITY NOTIFICATIONS (Phase 8b). Fire-and-forget, post-commit:
     //    only when an accountability assessment was actually processed. Each helper
@@ -1679,7 +1703,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       reworkOffer,
       reworkBlockedReason,
       amended: Boolean(amendReview),
-      reportPending: !reportFollowup?.reportReadySubmissionIds.includes(created.submission.id),
+      reportPending: !created.inspectedEarly && !reportFollowup?.reportReadySubmissionIds.includes(created.submission.id),
     });
   } catch (err: any) {
     const status = err.message === "UNAUTHORIZED" ? 401 : err.message === "FORBIDDEN" ? 403 : 400;

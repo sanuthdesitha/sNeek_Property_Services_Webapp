@@ -37,8 +37,8 @@ export function qaQueueStage(job: QueueJob | null | undefined, assignment?: {
   if (readiness !== "READY") return {
     stage: "WAITING",
     explanation: readiness === "REWORK_PENDING"
-      ? "Waiting for the rework submission. Starting an inspection early requires a reason."
-      : "Waiting for the cleaner's submission. Starting an inspection early requires a reason.",
+      ? "The rework is not submitted yet. You can start now; it requires a reason."
+      : "The cleaner has not submitted yet. You can start now; it requires a reason.",
   };
   if (assignment?.scheduledFor && Number.isFinite(new Date(assignment.scheduledFor).getTime())) {
     return { stage: "PLANNED", explanation: "Evidence is ready; a visit time has been scheduled." };

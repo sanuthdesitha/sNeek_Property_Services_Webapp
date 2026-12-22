@@ -113,6 +113,7 @@ import {
 import { normalizeVerdictScale } from "@/lib/qa/verdict-scale";
 import { toneNoticeClass } from "@/components/v2/ui/tone-band";
 import { tourTarget } from "@/lib/tutorials/targets";
+import { EarlyStartDialog, requestQaPickup } from "@/components/v2/qa/today/early-start-dialog";
 
 /* ── helpers ──────────────────────────────────────────────────────────── */
 function dataUrlToBlob(dataUrl: string): Blob {
@@ -990,6 +991,9 @@ function QaMonitorPanel({
   brief,
   refreshing,
   onRefresh,
+  starting,
+  startError,
+  onStartNow,
 }: {
   readiness: "CLEANING" | "READY" | "REWORK_PENDING";
   progress: any;
@@ -998,6 +1002,9 @@ function QaMonitorPanel({
   brief: BriefItem[];
   refreshing: boolean;
   onRefresh: () => void;
+  starting: boolean;
+  startError: string | null;
+  onStartNow: () => void;
 }) {
   const property = progress?.property ?? job?.property ?? null;
   const directionsUrl = googleMapsDirectionsUrl({
@@ -1130,10 +1137,21 @@ function QaMonitorPanel({
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[hsl(var(--e-border))] pt-3">
           <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
-            Inspection unlocks when the cleaner submits — this page updates itself every 45 seconds.
+            This page updates itself every 45 seconds and opens the inspection when the cleaner submits.
           </p>
           <EButton variant="ghost" size="sm" onClick={onRefresh} disabled={refreshing}>
             {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Refresh
+          </EButton>
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-[0.8125rem] text-[hsl(var(--e-text-secondary))]">
+            You don&apos;t have to wait. Start now, say why, and the cleaner is reminded to finish their form.
+          </p>
+          {startError ? <EAlert tone="danger">{startError}</EAlert> : null}
+          <EButton variant="gold" size="lg" className="w-full" disabled={starting} onClick={onStartNow}>
+            {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardList className="h-4 w-4" />}
+            {starting ? "Starting…" : "Start inspection now"}
           </EButton>
         </div>
       </ECardBody>
@@ -1254,8 +1272,9 @@ export function QaInspectionWorkspace({
     setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), 4200);
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  /** `quiet` keeps the open inspection on screen: photos still uploading and the current step stay put. */
+  const load = useCallback(async (options?: { quiet?: boolean }) => {
+    if (!options?.quiet) setLoading(true);
     const res = await fetch(`/api/qa/jobs/${jobId}`, { cache: "no-store" });
     const body = await res.json().catch(() => ({}));
     setLoading(false);
@@ -1335,6 +1354,8 @@ export function QaInspectionWorkspace({
       keysBySection[sectionId] = keys;
       for (const e of entries ?? []) if (e?.key && e?.url) urls[e.key] = e.url;
     }
+    // Nothing saved on the server yet: keep the photos already in this draft.
+    if (Object.keys(keysBySection).length === 0) return;
     setTools((prev) => ({ ...prev, sectionPhotos: keysBySection }));
     setUrlByKey((prev) => ({ ...prev, ...urls }));
   }, [payload]);
@@ -1427,8 +1448,9 @@ export function QaInspectionWorkspace({
   /* ── MONITOR MODE (early assignment) ──────────────────────────────────
      An admin can hand out this inspection BEFORE the cleaner submits, so the
      workspace must not dead-end on "nothing to grade". While the job is not
-     READY we render a live monitor panel (EST finish, navigation, brief items
-     that are already knowable) and poll /progress; the moment readiness flips
+     READY and the inspector has not started early we render a live monitor panel
+     (EST finish, navigation, brief items that are already knowable, and "Start
+     inspection now") and poll /progress; the moment readiness flips
      to READY the normal check-in → brief → grade flow appears in place, with no
      page reload and no loss of the local draft. */
   const [progress, setProgress] = useState<any>(null);
@@ -1446,7 +1468,36 @@ export function QaInspectionWorkspace({
     if (!job) return "READY"; // don't flash the monitor before the job loads
     return job?.isRework ? "REWORK_PENDING" : "CLEANING";
   }, [progress?.readiness, job]);
-  const monitoring = readiness !== "READY";
+  /** The cleaner has not submitted (or re-submitted) yet. */
+  const awaitingCleaner = readiness !== "READY";
+  /** This inspection was started before the submission, with a reason on record. */
+  const startedEarly = Boolean(payload?.assignment?.earlyStartReason) || Boolean((payload as any)?.amendingReviewId);
+  /** Already submitted, still waiting for the cleaner: there is nothing left to start. */
+  const inspectedEarly = awaitingCleaner && !startedEarly && Boolean((payload as any)?.reopen);
+  // The live panel only stands in until the inspector starts: a started
+  // inspection is worked in full while the clean carries on.
+  const monitoring = awaitingCleaner && !startedEarly && !inspectedEarly;
+
+  const [startingNow, setStartingNow] = useState(false);
+  const [startNowError, setStartNowError] = useState<string | null>(null);
+  const [earlyStartMessage, setEarlyStartMessage] = useState<string | null>(null);
+  useEffect(() => {
+    setStartNowError(null);
+    setEarlyStartMessage(null);
+  }, [jobId]);
+  const startNow = useCallback(async () => {
+    setStartingNow(true);
+    setStartNowError(null);
+    const result = await requestQaPickup(jobId);
+    setStartingNow(false);
+    if (result.kind === "reason-required") setEarlyStartMessage(result.message);
+    else if (result.kind === "failed") setStartNowError(result.message);
+    // No reason needed: the cleaner submitted in the meantime.
+    else {
+      void loadProgress();
+      void load({ quiet: true });
+    }
+  }, [jobId, load]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadProgress = useCallback(async () => {
     setProgressLoading(true);
@@ -1469,25 +1520,26 @@ export function QaInspectionWorkspace({
     }
   }, [jobId]);
 
-  // Fetch once the job is known, then poll while the clean is still running.
+  // Fetch once the job is known, then poll while the clean is still running,
+  // including after an early start, so the cleaner's photos appear when sent.
   useEffect(() => {
     if (!job) return;
     void loadProgress();
   }, [job?.id, loadProgress]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!monitoring || progressRead === "refused") return;
+    if (!awaitingCleaner || progressRead === "refused") return;
     const interval = setInterval(() => void loadProgress(), 45_000);
     return () => clearInterval(interval);
-  }, [monitoring, loadProgress, progressRead]);
+  }, [awaitingCleaner, loadProgress, progressRead]);
 
   // Readiness flipped while we were watching — pull the full inspection payload
   // (template, submission, media) so the grading flow renders complete.
-  const wasMonitoringRef = useRef(false);
+  const wasAwaitingRef = useRef(false);
   useEffect(() => {
-    if (wasMonitoringRef.current && !monitoring) void load();
-    wasMonitoringRef.current = monitoring;
-  }, [monitoring, load]);
+    if (wasAwaitingRef.current && !awaitingCleaner) void load({ quiet: true });
+    wasAwaitingRef.current = awaitingCleaner;
+  }, [awaitingCleaner, load]);
 
   // The gate: an assignment exists and nothing has been stamped yet. Ad-hoc
   // reviews without an assignment (admin) are never gated.
@@ -2272,7 +2324,7 @@ export function QaInspectionWorkspace({
     if (body.reworkTransferId) extras.push("rework transfer pending");
     pushToast({
       title: body.amended ? "QA updated" : "QA submitted",
-      description: `Score ${Math.round(body.review?.score ?? 0)}%.${extras.length ? ` Created: ${extras.join(", ")}.` : ""}`,
+      description: `Score ${Math.round(body.review?.score ?? 0)}%.${extras.length ? ` Created: ${extras.join(", ")}.` : ""}${body.inspectedEarly ? " It is applied to the job when the cleaner submits." : ""}`,
       tone: "info",
     });
     if (body.reworkBlockedReason) {
@@ -2452,7 +2504,36 @@ export function QaInspectionWorkspace({
           brief={brief}
           refreshing={progressLoading}
           onRefresh={() => void loadProgress()}
+          starting={startingNow}
+          startError={startNowError}
+          onStartNow={() => void startNow()}
         />
+      ) : null}
+
+      <EarlyStartDialog
+        open={earlyStartMessage !== null}
+        jobId={jobId}
+        propertyName={job?.property?.name ?? "this inspection"}
+        message={earlyStartMessage ?? ""}
+        onCancel={() => setEarlyStartMessage(null)}
+        onStarted={() => {
+          setEarlyStartMessage(null);
+          void load({ quiet: true });
+        }}
+      />
+
+      {inspectedEarly ? (
+        <EAlert tone="info">
+          <span className="font-[550]">Inspection submitted before the cleaner finished.</span> The job is still open for
+          the cleaner. Your result is applied when they submit.
+        </EAlert>
+      ) : null}
+
+      {awaitingCleaner && startedEarly ? (
+        <EAlert tone="warning">
+          <span className="font-[550]">The cleaner has not submitted yet.</span> You can inspect and submit now. The job
+          stays open for the cleaner, and your result is applied when they submit. Their photos appear here once sent.
+        </EAlert>
       ) : null}
 
       {!monitoring && needsCheckIn ? (
