@@ -9,6 +9,8 @@ import { buildRuleBook, ORIGINAL_EFFECTIVE_FROM, type RuleBook, type RuleVersion
 import {
   canonicalRuleValues,
   EDITABLE_RULE_SPECS,
+  canonicalFormat1RuleValues,
+  validateFormat1RuleValues,
   ORIGINAL_CODE_VALUES,
   readSettingPath,
   SETTING_RULE_KEYS,
@@ -32,7 +34,8 @@ import {
  * advisory lock as every other write, from the LIVE stored settings (for rules
  * that were settings) and the original literals (for rules that were in code).
  */
-export const SCHEDULING_RULES_SCHEMA_VERSION = 1;
+/** Rules format. 2 added "jobs.autoClockOutAssignedMultiple" (2026-12-23); format-1 rows are still read. */
+export const SCHEDULING_RULES_SCHEMA_VERSION = 2;
 export const SCHEDULING_RULES_LOCK = "scheduling-rules";
 
 export class SchedulingRulesUnavailableError extends Error {
@@ -47,6 +50,24 @@ type Client = Prisma.TransactionClient | typeof db;
 
 export function checksumOf(values: SchedulingRuleValues): string {
   return createHash("sha256").update(JSON.stringify(canonicalRuleValues(values))).digest("hex");
+}
+
+/** The checksum a format-1 row was saved with: over its own keys only. */
+export function format1ChecksumOf(values: SchedulingRuleValues): string {
+  return createHash("sha256").update(JSON.stringify(canonicalFormat1RuleValues(values))).digest("hex");
+}
+
+/** Values and checksum of a stored row or backup entry, read by its own rules format. */
+export function readValuesOfFormat(format: number, values: unknown): { ok: true; values: SchedulingRuleValues; checksum: (values: SchedulingRuleValues) => string } | { ok: false; problems: string[] } {
+  if (format === SCHEDULING_RULES_SCHEMA_VERSION) {
+    const validated = validateRuleValues(values);
+    return validated.ok ? { ok: true, values: validated.values, checksum: checksumOf } : validated;
+  }
+  if (format === 1) {
+    const validated = validateFormat1RuleValues(values);
+    return validated.ok ? { ok: true, values: validated.values, checksum: format1ChecksumOf } : validated;
+  }
+  return { ok: false, problems: [`unknown rules format ${format}`] };
 }
 
 /** Version-1 values: live settings for setting rules, the original literals for code rules. */
@@ -83,13 +104,15 @@ type StoredRow = {
 const KINDS: RuleVersionKind[] = ["ORIGINAL", "EDIT", "RESTORE", "IMPORT"];
 
 export function decodeVersionRow(row: StoredRow): RuleVersionRecord {
-  if (row.schemaVersion !== SCHEDULING_RULES_SCHEMA_VERSION) {
+  if (row.schemaVersion !== SCHEDULING_RULES_SCHEMA_VERSION && row.schemaVersion !== 1) {
     throw new SchedulingRulesUnavailableError(`version ${row.version} was saved by a different rules format (${row.schemaVersion}).`);
   }
   if (!KINDS.includes(row.kind as RuleVersionKind)) throw new SchedulingRulesUnavailableError(`version ${row.version} has an unknown kind.`);
-  const validated = validateRuleValues(row.values);
+  // A format-1 row is checked against its own keys and checksum; the keys
+  // format 2 added take the values that keep its behaviour.
+  const validated = readValuesOfFormat(row.schemaVersion, row.values);
   if (!validated.ok) throw new SchedulingRulesUnavailableError(`version ${row.version} failed validation (${validated.problems[0]}).`);
-  if (checksumOf(validated.values) !== row.checksum) throw new SchedulingRulesUnavailableError(`version ${row.version} failed its checksum.`);
+  if (validated.checksum(validated.values) !== row.checksum) throw new SchedulingRulesUnavailableError(`version ${row.version} failed its checksum.`);
   return {
     version: row.version,
     kind: row.kind as RuleVersionKind,

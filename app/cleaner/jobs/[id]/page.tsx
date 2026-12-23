@@ -790,6 +790,8 @@ function formatDateTimeLabel(value: string | undefined) {
 
 function clockLimitSourceLabel(value: string | null | undefined) {
   switch (value) {
+    case "ASSIGNED_MULTIPLE":
+      return "a multiple of the job's assigned hours, set by the office";
     case "ESTIMATED_HOURS":
       return "the job's fixed / allocated pay hours";
     case "MAX_JOB_LENGTH":

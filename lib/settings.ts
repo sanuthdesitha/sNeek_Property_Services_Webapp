@@ -168,6 +168,13 @@ export interface AutoClockOutSettings {
    * outside-geofence run — see lib/gps/departure.ts). Default true.
    */
   geofenceExit: boolean;
+  /**
+   * Owner request 2026-12-23: stop a clock on a job with assigned hours only
+   * at this multiple of them (e.g. 4 = four times the assigned hours), not at
+   * the due or end time, midnight or the maximum job length. 0 = off: the
+   * rules above apply as before. Jobs with no assigned hours are unaffected.
+   */
+  assignedHoursMultiple: number;
 }
 
 export interface LaundryOperationsSettings {
@@ -860,6 +867,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     fallbackAtMidnight: true,
     maxJobLengthHours: 8,
     geofenceExit: true,
+    assignedHoursMultiple: 0,
   },
   laundryOperations: {
     pickupCutoffTime: "10:00",
@@ -1209,6 +1217,9 @@ function sanitizeAutoClockOut(
     ),
     geofenceExit:
       typeof row.geofenceExit === "boolean" ? row.geofenceExit : fallback.geofenceExit,
+    assignedHoursMultiple: Math.round(
+      clamp(Number(row.assignedHoursMultiple ?? fallback.assignedHoursMultiple ?? 0), 0, 10)
+    ),
   };
 }
 

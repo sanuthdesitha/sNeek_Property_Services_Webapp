@@ -72,6 +72,8 @@ export const EDITABLE_RULE_SPECS = {
   "jobs.autoClockOutFallbackAtMidnight": { type: "boolean", storage: { kind: "setting", path: ["autoClockOut", "fallbackAtMidnight"] } },
   "jobs.autoClockOutMaxJobLengthHours": { type: "integer", min: 1, max: 24, unit: "hours", storage: { kind: "setting", path: ["autoClockOut", "maxJobLengthHours"] } },
   "jobs.autoClockOutGeofenceExit": { type: "boolean", storage: { kind: "setting", path: ["autoClockOut", "geofenceExit"] } },
+  // Added in rules format 2 (2026-12-23). 0 = off, today's behaviour.
+  "jobs.autoClockOutAssignedMultiple": { type: "integer", min: 0, max: 10, unit: "× assigned hours", storage: { kind: "setting", path: ["autoClockOut", "assignedHoursMultiple"] } },
   "jobs.qaFailureThreshold": { type: "integer", min: 0, max: 100, unit: "score", storage: { kind: "setting", path: ["qaAutomation", "failureThreshold"] } },
   "jobs.qaOfferReworkOnFail": { type: "boolean", storage: { kind: "setting", path: ["qaAutomation", "autoCreateReworkJob"] } },
   "jobs.qaReworkDelayHours": { type: "integer", min: 1, max: 168, unit: "hours", storage: { kind: "setting", path: ["qaAutomation", "reworkDelayHours"] } },
@@ -143,6 +145,7 @@ export const SETTINGS_FIELD_DEFAULTS: Pick<SchedulingRuleValues, SettingRuleKey>
   "jobs.autoClockOutFallbackAtMidnight": true,
   "jobs.autoClockOutMaxJobLengthHours": 8,
   "jobs.autoClockOutGeofenceExit": true,
+  "jobs.autoClockOutAssignedMultiple": 0,
   "jobs.qaFailureThreshold": 80,
   "jobs.qaOfferReworkOnFail": true,
   "jobs.qaReworkDelayHours": 24,
@@ -175,6 +178,31 @@ export const schedulingRuleValuesSchema = z
   });
 
 export type RuleValidation = { ok: true; values: SchedulingRuleValues } | { ok: false; problems: string[] };
+
+/**
+ * Rules format 1 (2026-11-14 to 2026-12-23) had every key but these. A format-1
+ * version or backup is read with exactly its own keys and checksum, then each
+ * added key takes the value that keeps its behaviour: nothing stored is
+ * rewritten and nothing behaves differently until a new version is published.
+ */
+export const FORMAT_2_ADDED_VALUES = { "jobs.autoClockOutAssignedMultiple": 0 } as const satisfies Partial<SchedulingRuleValues>;
+export const FORMAT_1_RULE_KEYS = EDITABLE_RULE_KEYS.filter((key) => !(key in FORMAT_2_ADDED_VALUES));
+
+/** Validate format-1 values (strict: their own keys only) and upgrade them to the current format. */
+export function validateFormat1RuleValues(input: unknown): RuleValidation {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, problems: ["values: Expected an object."] };
+  const record = input as Record<string, unknown>;
+  const added = Object.keys(FORMAT_2_ADDED_VALUES).filter((key) => key in record);
+  if (added.length > 0) return { ok: false, problems: added.map((key) => `${key}: not part of rules format 1.`) };
+  return validateRuleValues({ ...record, ...FORMAT_2_ADDED_VALUES });
+}
+
+/** Stable JSON of format-1 values (its keys, registry order): what a format-1 checksum covers. */
+export function canonicalFormat1RuleValues(values: SchedulingRuleValues): Record<string, number | boolean | string> {
+  const out: Record<string, number | boolean | string> = {};
+  for (const key of FORMAT_1_RULE_KEYS) out[key] = values[key];
+  return out;
+}
 
 export function validateRuleValues(input: unknown): RuleValidation {
   const parsed = schedulingRuleValuesSchema.safeParse(input);
