@@ -3,6 +3,7 @@ import { fromZonedTime, toZonedTime } from "date-fns-tz";
 import type { AppSettings } from "@/lib/settings";
 
 export type ClockLimitSource =
+  | "ASSIGNED_MULTIPLE"
   | "ESTIMATED_HOURS"
   | "MAX_JOB_LENGTH"
   | "DUE_TIME"
@@ -42,6 +43,23 @@ export function resolveClockRuleForLog(params: {
   const completedDurationMinutes = Math.max(0, params.completedDurationMinutes ?? 0);
   const timezone = settings.timezone || "Australia/Sydney";
   const candidates: Array<{ at: Date; source: ClockLimitSource }> = [];
+
+  // Owner request 2026-12-23: with "Stop at a multiple of the assigned hours"
+  // set, a job with assigned hours stops only at that multiple of them (less
+  // earlier segments). Its due or end time, midnight, the estimate switch and
+  // the maximum job length do not apply to it. 0 = off: unchanged below.
+  const multiple = Number(settings.autoClockOut.assignedHoursMultiple ?? 0);
+  if (
+    Number.isFinite(multiple) &&
+    multiple > 0 &&
+    typeof job.estimatedHours === "number" &&
+    Number.isFinite(job.estimatedHours) &&
+    job.estimatedHours > 0
+  ) {
+    const totalAllowedMinutes = Math.max(0, Math.round(job.estimatedHours * multiple * 60) - completedDurationMinutes);
+    candidates.push({ at: addMinutes(startedAt, totalAllowedMinutes), source: "ASSIGNED_MULTIPLE" });
+    return pickCutoff(candidates, startedAt);
+  }
 
   // Estimate-based cutoff is opt-in (settings.autoClockOut.stopAtEstimatedDuration,
   // default false): by default the timer keeps running past the job's estimated
@@ -89,6 +107,11 @@ export function resolveClockRuleForLog(params: {
     });
   }
 
+  return pickCutoff(candidates, startedAt);
+}
+
+/** The earliest candidate, never before the segment started. */
+function pickCutoff(candidates: Array<{ at: Date; source: ClockLimitSource }>, startedAt: Date): ClockRuleResult {
   if (candidates.length === 0) {
     return {
       cutoffAt: null,
