@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { invoiceJobNote, partLineMarker, type InvoiceWorkState } from "@/lib/cleaner/invoice-started-jobs";
+import { invoiceJobNote, partLineMarker } from "@/lib/cleaner/invoice-started-jobs";
 import { cleanerJobLineText } from "@/lib/pay-adjustments/invoice-text";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -43,11 +43,18 @@ const schema = z.object({
   // Paused jobs the payee chose to add in the paused-jobs popup. A paused job
   // is never added without being named here.
   includedPausedJobIds: z.array(z.string().min(1)).max(500).optional(),
+  // The payee's own amount (base pay) for a paused job they added. Checked
+  // against the office's figure by getCleanerInvoiceData, which refuses a
+  // higher, zero or non-numeric amount with a message naming the job.
+  pausedJobAmounts: z
+    .record(z.string().min(1), z.number())
+    .refine((value) => Object.keys(value).length <= 500, "Too many paused job amounts.")
+    .optional(),
   confirmEmail: z.literal(true),
   requestId: z.string().uuid().optional(),
 });
 
-function jobNameWithNote(row: { jobName: string; workState?: InvoiceWorkState | null; alreadyPaidBase?: number | null }): string {
+function jobNameWithNote(row: Parameters<typeof invoiceJobNote>[0] & { jobName: string }): string {
   const note = invoiceJobNote(row);
   return note ? `${row.jobName} (${note})` : row.jobName;
 }
@@ -77,6 +84,7 @@ export async function POST(req: NextRequest) {
       excludedAdjustmentIds: body.excludedAdjustmentIds,
       includeStartedJobs: body.includeStartedJobs === true,
       includedPausedJobIds: body.includedPausedJobIds,
+      pausedJobAmounts: body.pausedJobAmounts,
     });
     const missingProfile = invoicePayeeMissingFields({
       name: data.cleanerName,
