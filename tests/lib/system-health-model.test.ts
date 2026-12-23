@@ -47,7 +47,7 @@ function facts(overrides: Partial<HealthFacts> = {}): HealthFacts {
     ai: { readable: true, okCalls24h: 41, failedCalls24h: 0, lastOkAt: "2026-11-15T22:12:00.000Z", lastOkProvider: "ollama", lastOkLatencyMs: 1800, lastFailureAt: null },
     ical: { readable: true, enabledFeeds: 14, failing: [], lastRunAt: "2026-11-16T03:00:00.000Z" },
     payments: { readable: true, activeGateways: [] },
-    server: { uptimeSeconds: 6 * 86_400 + 4 * 3600, rssMB: 412, totalMemMB: 2048 },
+    server: { uptimeSeconds: 6 * 86_400 + 4 * 3600, rssMB: 412, totalMemMB: 2048, disk: null, databaseMB: null },
     ...overrides,
   };
 }

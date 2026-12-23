@@ -21,7 +21,7 @@ let tx: any; let committed: boolean;
 beforeEach(() => {
  vi.resetAllMocks(); committed = false;
  m.session.mockResolvedValue({ user: { id: "qa", role: "QA_INSPECTOR" } }); m.assignment.mockResolvedValue({ id: "a" }); m.cleaners.mockResolvedValue([]); m.primary.mockResolvedValue({ userId: "cleaner" });
- m.template.mockResolvedValue({ id: "t", schema: {} }); m.job.mockResolvedValue({ id: "j", status: "SUBMITTED", propertyId: "p", property: {} }); m.latest.mockResolvedValue(null); m.laundry.mockResolvedValue(null); m.review.mockResolvedValue(null);
+ m.template.mockResolvedValue({ id: "t", schema: {} }); m.job.mockResolvedValue({ id: "j", _count: { formSubmissions: 1 }, status: "SUBMITTED", propertyId: "p", property: {} }); m.latest.mockResolvedValue(null); m.laundry.mockResolvedValue(null); m.review.mockResolvedValue(null);
  m.settings.mockResolvedValue({ accountability: { issueCategories: [] } }); m.score.mockReturnValue({ passed: false, score: 50, categoryScores: {} });
  m.createReview.mockResolvedValue({ id: "r" }); m.createSubmission.mockResolvedValue({ id: "s" }); m.assignmentUpdate.mockResolvedValue({ count: 1 });
  tx = { $executeRaw: m.lock, $queryRaw: vi.fn(async () => [{ status: "SUBMITTED", completedAt: null }]), jobAssignment: { findMany: m.cleaners, findFirst: m.primary }, qaAssignment: { findFirst: m.assignment, updateMany: m.assignmentUpdate }, qAReview: { findFirst: m.review, create: m.createReview }, qaFormSubmission: { create: m.createSubmission }, job: { update: m.jobUpdate }, auditLog: { create: m.audit, count: vi.fn(async () => 0) } };

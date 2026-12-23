@@ -1,10 +1,12 @@
 "use client";
 
 /**
- * The stat cards above the client-invoice table. Every figure is a stored
+ * The stat cards above the client-invoice table (board "Client invoices",
+ * approved 2026-12-20: waiting for payment and overdue are separate cards). Every figure is a stored
  * aggregate from GET /api/admin/invoices?view=stats; each caption says what it
  * counts. A failed read says so rather than showing zeros.
  */
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { EButton, ECard, EEyebrow } from "@/components/v2/ui/primitives";
 import { CollapsibleFigures } from "@/components/v2/ui/collapsible-figures";
@@ -93,11 +95,11 @@ export function InvoiceStats({
       </p>
     );
   }
-  const { readyToBill, drafts, outstanding, paidThisMonth, invoicedThisMonth } = state.stats;
+  const { readyToBill, drafts, outstanding, paidThisMonth, invoicedThisMonth, startedNotFinishedJobs } = state.stats;
   // On a phone the figures fold behind one row (owner decision 2026-11-13); unchanged from 640px.
   return (
-    <CollapsibleFigures storageKey="money:client-invoices" count={invoicedThisMonth ? 5 : 4} label="Client invoice figures">
-      <section aria-label="Client invoice figures" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+    <CollapsibleFigures storageKey="money:client-invoices" count={invoicedThisMonth ? 6 : 5} label="Client invoice figures">
+      <section aria-label="Client invoice figures" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           label="Ready to bill"
           value={money(readyToBill.total)}
@@ -129,14 +131,19 @@ export function InvoiceStats({
           }
         />
         <StatCard
-          label="Outstanding"
+          label="Waiting for payment"
           value={money(outstanding.owing)}
-          aside={outstanding.overdue > 0 ? <EPill tone="bad">{outstanding.overdue} overdue</EPill> : null}
           caption={
             outstanding.oldest
-              ? `Oldest issued ${daysAgo(outstanding.oldest.createdAt)} days ago · ${outstanding.oldest.clientName}`
+              ? `${plural(outstanding.count, "invoice")} sent and not paid in full · oldest issued ${daysAgo(outstanding.oldest.createdAt)} days ago, ${outstanding.oldest.clientName}`
               : "Nothing sent is waiting on payment"
           }
+        />
+        <StatCard
+          label="Overdue"
+          value={typeof outstanding.overdueOwing === "number" ? money(outstanding.overdueOwing) : outstanding.overdue}
+          aside={outstanding.overdue > 0 ? <EPill tone="bad">{plural(outstanding.overdue, "invoice")}</EPill> : null}
+          caption={outstanding.overdue > 0 ? "Past the due day on the invoice. Part of the waiting figure" : "No sent invoice is past its due day"}
         />
         {invoicedThisMonth ? (
           <StatCard
@@ -151,6 +158,13 @@ export function InvoiceStats({
           caption={`${paidThisMonth.count} invoice${paidThisMonth.count === 1 ? "" : "s"} paid in full since ${fmtDay(paidThisMonth.monthStart)}, as recorded here`}
         />
       </section>
+      {startedNotFinishedJobs > 0 ? (
+        <p className="mt-2 text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">
+          {plural(startedNotFinishedJobs, "started job")} {startedNotFinishedJobs === 1 ? "is" : "are"} not finished. A job is billed once it is finished, so{" "}
+          {startedNotFinishedJobs === 1 ? "it is" : "they are"} not in Ready to bill.{" "}
+          <Link href="/v2/admin/jobs" className="font-[600] text-[hsl(var(--e-primary))] underline-offset-2 hover:underline">Open Jobs</Link>
+        </p>
+      ) : null}
     </CollapsibleFigures>
   );
 }

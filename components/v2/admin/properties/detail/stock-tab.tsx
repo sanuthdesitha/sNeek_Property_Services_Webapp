@@ -14,6 +14,7 @@ import { EBadge, EButton, ECard, ECardBody, ECardHeader, ECardTitle, EEmptyState
 import { EInput } from "@/components/v2/admin/estate-kit";
 import { PropertyInventoryAdd, type AddItemDefaults, type InventoryCatalogItem } from "../property-inventory-add";
 import type { PropertyRecord, StockRecord } from "./property-record";
+import { PropertyCupboardCard } from "../property-cupboard-card";
 
 type LevelDraft = { onHand: string; parLevel: string; reorderThreshold: string };
 type StockRow = StockRecord & { pending?: boolean };
@@ -85,6 +86,20 @@ export function StockTab({ property, onSaved }: { property: PropertyRecord; onSa
 
   return (
     <div className="space-y-4">
+      {/* Cupboard view (brief feature 1): renders nothing unless its pilot applies. */}
+      <PropertyCupboardCard
+        key={property.id}
+        propertyId={property.id}
+        onCountsSaved={(itemId) => {
+          // The table below must show the corrected counts, not an older draft that "Save levels" would write back.
+          setDrafts((current) => {
+            const next = { ...current };
+            delete next[itemId];
+            return next;
+          });
+          onSaved();
+        }}
+      />
       <PropertyInventoryAdd existingItemIds={new Set(rows.map((row) => row.itemId))} onAddItem={stage} />
       <ECard>
         <ECardHeader className="flex-row items-center justify-between pb-2">

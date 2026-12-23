@@ -14,6 +14,7 @@
  * (a single controlled FormRenderer instance) so its field ids, state and
  * validation are untouched.
  */
+import { RunLinen } from "@/components/v2/linen/run-linen";
 import { tourTarget } from "@/lib/tutorials/targets";
 import { mergeStockUsage, resolveStockTableUsage, type StockTableStock } from "@/lib/forms/stock-table";
 import * as React from "react";
@@ -205,6 +206,8 @@ export function StageWrapup({ api }: { api: WorkspaceApi }) {
 
       {/* Laundry — turnover only */}
       {laundryEnabled ? <LaundryHandoff api={api} /> : null}
+      {/* Linen tracking (pilot): bags per bed, short kits and piece counts. Nothing while the pilot is off. */}
+      {laundryEnabled ? <RunLinen key={api.jobId} query={{ jobId: api.jobId }} side="CLEANER" disabled={api.locked} /> : null}
 
       {/* Restock summary — the usage itself is recorded in the Clean form. */}
       {property?.inventoryEnabled === true ? (

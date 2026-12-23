@@ -9,7 +9,7 @@ import { onboardingRouteError } from "@/lib/onboarding/workspace/route-errors";
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const session = await requireRole([Role.ADMIN, Role.OPS_MANAGER]);
-    const view = await loadWorkspaceView(params.id, session.user.role);
+    const view = await loadWorkspaceView(params.id, session.user.role, session.user.id);
     if (!view) return NextResponse.json({ error: "This onboarding no longer exists." }, { status: 404 });
     return NextResponse.json(view);
   } catch (error) {

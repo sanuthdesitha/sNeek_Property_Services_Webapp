@@ -10,6 +10,13 @@ import * as React from "react";
 import { EButton } from "@/components/v2/ui/primitives";
 import { EModal, ETextarea } from "@/components/v2/admin/estate-kit";
 
+/** One tap fills the reason; the inspector can still edit it. */
+export const EARLY_START_REASONS = [
+  "Cleaner has finished but not sent the form",
+  "Guest is arriving soon",
+  "Checking while the clean is running",
+] as const;
+
 export type PickupResult =
   | { kind: "started" }
   | { kind: "reason-required"; message: string }
@@ -78,6 +85,22 @@ export function EarlyStartDialog({
         <label htmlFor="qa-early-start-reason" className="block text-[0.8125rem] font-[550]">
           Why are you inspecting now?
         </label>
+        <div role="group" aria-label="Common reasons" className="flex flex-wrap gap-2">
+          {EARLY_START_REASONS.map((preset) => (
+            <EButton
+              key={preset}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-auto min-h-11 whitespace-normal text-left"
+              aria-pressed={reason === preset}
+              disabled={saving}
+              onClick={() => setReason(preset)}
+            >
+              {preset}
+            </EButton>
+          ))}
+        </div>
         <ETextarea
           id="qa-early-start-reason"
           value={reason}

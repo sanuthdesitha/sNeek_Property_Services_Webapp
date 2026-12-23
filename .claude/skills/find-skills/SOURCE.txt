@@ -1,0 +1,2 @@
+find-skills skill, copied from https://github.com/vercel-labs/skills (skills/find-skills) at commit fbf1a44, v1.12.1 (MIT, see LICENSE).
+To update: clone that repository and copy skills/find-skills over this folder.

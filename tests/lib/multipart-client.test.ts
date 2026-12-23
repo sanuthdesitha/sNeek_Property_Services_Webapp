@@ -6,6 +6,7 @@ import {
   resetDirectRefusalMemory, DIRECT_REFUSAL_MEMORY_MS,
 } from "@/lib/uploads/multipart-client";
 import { FakeXhr } from "../helpers/fake-xhr";
+import { UploadHttpError, classifyUploadError } from "@/lib/uploads/upload-errors";
 
 // These cases drive the fetch fallback; XHR transfers are covered in
 // the "XHR part transfers" block below with a scripted XMLHttpRequest.
@@ -353,6 +354,20 @@ it("stops immediately on a permanent proxy denial and keeps durable recovery met
   await expect(uploadMultipart(new Blob(["video"]), "clip.mp4", "video/mp4", undefined, undefined, "jobs", async () => {})).rejects.toThrow("Part 1 upload failed (401)");
   expect(fetcher).toHaveBeenCalledTimes(3);
   expect(fetcher).not.toHaveBeenCalledWith("/api/uploads/abort-multipart", expect.anything());
+});
+
+it("does not retry a part the server cannot store until the office fixes it, and keeps its reason (2026-12-21)", async () => {
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.endsWith("presign-multipart")) return Response.json({ key: "jobs/user/clip.mp4", uploadId: "upload", partUrls: ["https://storage.test/part"] });
+    if (url === "https://storage.test/part") throw new TypeError("CORS blocked");
+    return Response.json({ error: "The server is out of disk space, so uploads cannot be saved.", code: "SERVER_DISK_FULL" }, { status: 507 });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const failure = await uploadMultipart(new Blob(["video"]), "clip.mp4", "video/mp4", undefined, undefined, "jobs", async () => {}).catch(error => error);
+  expect(failure).toBeInstanceOf(UploadHttpError);
+  expect(failure).toMatchObject({ status: 507, code: "SERVER_DISK_FULL", message: "The server is out of disk space, so uploads cannot be saved." });
+  expect(classifyUploadError(failure)).toEqual({ kind: "server_setup", transient: false, retryable: true });
+  expect(fetcher).toHaveBeenCalledTimes(3);
 });
 
 describe("XHR part transfers", () => {

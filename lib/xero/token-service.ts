@@ -28,6 +28,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
+import { refuseOnBetaSite } from "@/lib/site/beta";
 import { logger } from "@/lib/logger";
 import { decryptSecret, encryptSecret } from "@/lib/security/encryption";
 import { getXeroCredentials, type XeroAppCredentials } from "./credentials";
@@ -115,7 +116,11 @@ async function defaultNotify(input: XeroReconnectNoticeInput): Promise<void> {
 function resolveDeps(partial: Partial<XeroTokenDeps>): XeroTokenDeps {
   return {
     db: partial.db ?? db,
-    fetch: partial.fetch ?? ((input, init) => fetch(input, init)),
+    // Beta site: a token refresh would rotate production's Xero sign-in, so no call leaves.
+    fetch: partial.fetch ?? ((input, init) => {
+      refuseOnBetaSite("Xero");
+      return fetch(input, init);
+    }),
     now: partial.now ?? (() => new Date()),
     sleep: partial.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     credentials: partial.credentials ?? getXeroCredentials,

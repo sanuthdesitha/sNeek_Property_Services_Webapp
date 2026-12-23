@@ -371,10 +371,13 @@ const ADMIN_SECTIONS: Record<string, OpsFeature | "owner"> = {
   "qa-templates": "quality",
   accountability: "quality",
   laundry: "laundry",
+  linen: "laundry",
   inventory: "inventory",
   "stock-runs": "inventory",
   "shopping-runs": "inventory",
   suppliers: "inventory",
+  // Cupboard types (brief feature 1, 2026-12-20): set up with Inventory & stock.
+  "cupboard-types": "inventory",
   maintenance: "maintenance",
   "lost-found": "lost-found",
   properties: "properties",
@@ -414,6 +417,8 @@ const ADMIN_SECTIONS: Record<string, OpsFeature | "owner"> = {
   "payment-gateways": "finance",
   payroll: "payroll",
   "cleaner-invoices": "payroll",
+  // Laundry invoices the laundry team sends the office (2026-12-21).
+  "laundry-invoices": "finance",
   "pay-adjustments": "payroll",
   "time-adjustments": "payroll",
   pricebook: "pricing",
@@ -438,6 +443,8 @@ const ADMIN_SECTIONS: Record<string, OpsFeature | "owner"> = {
   tutorials: "settings",
   // Settings › System › Pilot features API (2026-11-28): view with Settings; changes are ADMIN-only in the route.
   "pilot-features": "settings",
+  // Settings › System › Maintenance mode API (brief feature 3, 2026-12-20): administrators only.
+  "system-maintenance": "owner",
   integrations: "integrations",
   ai: "ai",
   diagnostics: "system",
@@ -474,6 +481,10 @@ const SETTINGS_TABS: Record<string, OpsFeature | "owner"> = {
   // Pilot features (2026-11-28): operations managers view with Settings; only administrators change.
   "pilot-features": "settings",
   pilots: "settings",
+  // Cupboard types (brief feature 1, 2026-12-20): with Inventory & stock.
+  cupboards: "inventory",
+  // Maintenance mode (brief feature 3, 2026-12-20): administrators only.
+  maintenance: "owner",
   // Property reminder rules (2026-11-28): operations managers view with Settings; only administrators switch.
   "reminder-rules": "settings",
   // Review flag thresholds (2026-11-28): operations managers view with Quality settings; only administrators change.
@@ -677,7 +688,7 @@ export function opsRequestFeature(input: string): OpsRequestFeature {
     [/^\/(?:api\/)?(?:integrations|xero)(?:\/|$)/, "integrations"],
     [/^\/api\/(?:scan-tasks|nfc)(?:\/|$)/, "inventory"],
     [/^\/(?:api\/)?jobs(?:\/|$)/, "jobs"],
-    [/^\/(?:api\/)?(?:laundry|linen-bags)(?:\/|$)/, "laundry"],
+    [/^\/(?:api\/)?(?:laundry|linen|linen-bags)(?:\/|$)/, "laundry"],
     [
       /^\/(?:api\/)?(?:inventory|urgent-stock|shopping|stock)(?:\/|$)/,
       "inventory",

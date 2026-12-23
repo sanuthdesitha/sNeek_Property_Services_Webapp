@@ -39,6 +39,8 @@ interface ApproveInput {
    * instead of the whole default set. Absent: the default set, as before.
    */
   stockList?: OnboardingStockActivationRow[];
+  /** Cupboard view pilot (brief feature 1): the cupboard type chosen in the stock step. */
+  stockCupboardTypeId?: string | null;
 }
 
 export interface ApproveResult {
@@ -501,7 +503,7 @@ export async function approveSurvey(input: ApproveInput): Promise<ApproveResult>
   // was empty. Seeding is idempotent, so a re-approval is a no-op.
   if (inventoryEnabled && input.stockList && input.stockList.length > 0) {
     try {
-      const outcome = await applyOnboardingStockList(result.propertyId, input.stockList);
+      const outcome = await applyOnboardingStockList(result.propertyId, input.stockList, { cupboardTypeId: input.stockCupboardTypeId ?? null });
       coverageWarnings.push(...outcome.warnings);
     } catch (err) {
       logger.error({ err, surveyId: survey.id, propertyId: result.propertyId }, "Onboarding stock list could not be created");

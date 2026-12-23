@@ -18,6 +18,7 @@ import { EButton, ECard } from "@/components/v2/ui/primitives";
 import { MediaGallery } from "@/components/shared/media-gallery";
 import { useLaundryActionModal, type ActionTask } from "@/components/v2/laundry/laundry-action-modal";
 import { PropertyAccessDetails } from "@/components/v2/laundry/next-stop-execution";
+import { RunLinen } from "@/components/v2/linen/run-linen";
 import { StopPickupForm } from "./stop-pickup-form";
 import { PartnerRunEntries, type PartnerEntryTask } from "./partner-run-entries";
 import { useStopDraft } from "./use-stop-draft";
@@ -113,6 +114,8 @@ export function StopScreen({ task, kind, viewerId, stopLabel, cleaner, expected,
         <p role="status" className="rounded-[10px] bg-[hsl(var(--e-surface-raised,var(--e-muted)))] px-3 py-2 text-[0.75rem] text-[hsl(var(--e-text-secondary))]">Saved on this phone, not sent yet.</p>
       ) : null}
       <CleanerCard cleaner={cleaner} />
+      {/* Linen tracking (pilot): scan this run's bags, or count the pieces. Nothing while the pilot is off. */}
+      <RunLinen key={`${task.id}:${kind}`} query={{ taskId: task.id }} side={kind === "PICKUP" ? "LAUNDRY_PICKUP" : "LAUNDRY_DROP"} />
       <ECard className="p-3">
         <div className="flex items-center justify-between gap-2">
           <b className="text-[0.875rem] font-[600]">Property access</b>

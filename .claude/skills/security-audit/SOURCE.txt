@@ -1,0 +1,2 @@
+Cloudflare security-audit skill, copied from https://github.com/cloudflare/security-audit-skill at commit ff8913c (MIT, see LICENSE).
+To update: clone that repository and copy skills/security-audit over this folder with links resolved (cp -rL).

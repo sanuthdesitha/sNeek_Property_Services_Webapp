@@ -3,6 +3,7 @@ import { requireRole } from "@/lib/auth/session";
 import { LaundryWorkspace } from "@/components/v2/admin/laundry/laundry-workspace";
 import { getAppSettings } from "@/lib/settings";
 import { can } from "@/lib/rbac/can";
+import { loadPilotState } from "@/lib/pilots/state";
 
 export const metadata = { title: "Laundry · Estate admin" };
 export const dynamic = "force-dynamic";
@@ -21,5 +22,7 @@ export default async function AdminLaundryPage() {
     canVoid: canVoidCapability && !impersonating,
     voidBlockedReason: !canVoidCapability ? "Voiding is for administrators." : impersonating ? "Voiding needs your own PIN, so it is not offered while testing as someone." : null,
   };
-  return <LaundryWorkspace canReviewBags={session.user.role === Role.ADMIN} timeZone={settings?.timezone || "Australia/Sydney"} runTools={runTools} />;
+  // Linen tab (pilot "linen-tracking"): offered while the pilot is on for anyone; an unreadable state counts as off.
+  const linenOn = ((await loadPilotState()).pilots["linen-tracking"]?.mode ?? "OFF") !== "OFF";
+  return <LaundryWorkspace canReviewBags={session.user.role === Role.ADMIN} timeZone={settings?.timezone || "Australia/Sydney"} runTools={runTools} linenOn={linenOn} />;
 }

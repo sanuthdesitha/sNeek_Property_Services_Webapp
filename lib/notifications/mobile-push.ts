@@ -6,6 +6,7 @@ import { audienceForRole, isChannelAllowed } from "./audience-controls";
 import { isNotificationVisibleToRole, resolveNotificationHrefForRole } from "@/lib/notifications/feed";
 import { guardOutbound, recordOutboundOutcome } from "@/lib/notifications/safeguards/gate";
 import { checkPersonalSend } from "@/lib/notifications/personal/enforce";
+import { isBetaSite, refuseOnBetaSite } from "@/lib/site/beta";
 
 const EXPO_PUSH_API_URL =
   process.env.EXPO_PUSH_API_URL?.trim() || "https://exp.host/--/api/v2/push/send";
@@ -77,6 +78,7 @@ export async function unregisterUserPushDevice(prisma: PrismaClient, userId: str
 }
 
 async function sendExpoPushMessages(messages: Array<Record<string, unknown>>) {
+  refuseOnBetaSite("Mobile push");
   const response = await fetch(EXPO_PUSH_API_URL, {
     method: "POST",
     headers: {
@@ -126,6 +128,8 @@ export async function deliverMobilePushNotification(
   prisma: PrismaClient, notification: PushNotificationLike, category: NotificationCategory,
 ): Promise<MobilePushOutcome> {
   if (!notification.userId) return "SKIPPED";
+  // Beta site: no push leaves the system.
+  if (isBetaSite()) return "SKIPPED";
   let providerCalled = false;
   try {
     const user = await prisma.user.findUnique({

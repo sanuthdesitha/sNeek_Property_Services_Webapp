@@ -16,6 +16,7 @@
  * Polling runs only on Pipeline and Drivers live.
  */
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { formatInTimeZone } from "date-fns-tz";
 import { ChevronLeft, ChevronRight, PackageCheck, Shirt, Truck } from "lucide-react";
@@ -37,6 +38,11 @@ import { useLaundryPipeline, type PipelineData, type PipelineQuery } from "./use
 import { useLaundryFeed } from "./use-laundry-feed";
 import type { HistoryFilters } from "./laundry-history";
 
+const LinenOverviewPanel = dynamic(() => import("./linen-overview").then((module) => module.LinenOverviewPanel), {
+  ssr: false,
+  loading: () => <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">Loading linen…</p>,
+});
+
 function daySummary(day: string, data: PipelineData | null): string {
   const label = formatInTimeZone(sydneyDayStart(day), SYDNEY_TZ, "EEE d MMM");
   if (!data || data.date !== day) return label;
@@ -55,8 +61,11 @@ function writeUrl(patch: Record<string, string | null>) {
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
 }
 
-export function LaundryWorkspace({ canReviewBags = false, timeZone = "Australia/Sydney", runTools = NO_RUN_TOOLS }: { canReviewBags?: boolean; timeZone?: string; runTools?: RunTools }) {
-  const [tab, setTabState] = useRestorableState<LaundryTab>("laundry-workspace:tab", "pipeline");
+export function LaundryWorkspace({ canReviewBags = false, timeZone = "Australia/Sydney", runTools = NO_RUN_TOOLS, linenOn = false }: { canReviewBags?: boolean; timeZone?: string; runTools?: RunTools; /** The linen-tracking pilot is on: offer the Linen tab. */ linenOn?: boolean }) {
+  const [storedTab, setTabState] = useRestorableState<LaundryTab>("laundry-workspace:tab", "pipeline");
+  // A remembered or linked Linen tab falls back to the Pipeline while the pilot is off.
+  const tab: LaundryTab = storedTab === "linen" && !linenOn ? "pipeline" : storedTab;
+  const tabs = LAUNDRY_TABS.filter((key) => key !== "linen" || linenOn);
   const [view, setView] = useRestorableState<PipelineView>("laundry-workspace:view", "board");
   const [exceptionsFirst, setExceptionsFirst] = useRestorableState("laundry-workspace:exceptions-first", true);
   const [reportTask, setReportTask] = useRestorableState<{ id: string; name: string } | null>("admin-laundry:report-task", null);
@@ -141,7 +150,7 @@ export function LaundryWorkspace({ canReviewBags = false, timeZone = "Australia/
 
       <div className="-mx-1 overflow-x-auto px-1">
         <div role="tablist" aria-label="Laundry sections" className="inline-flex min-w-full gap-1 border-b border-[hsl(var(--e-border))]">
-          {LAUNDRY_TABS.map((key) => (
+          {tabs.map((key) => (
             <button
               key={key}
               type="button"
@@ -193,6 +202,7 @@ export function LaundryWorkspace({ canReviewBags = false, timeZone = "Australia/
         ) : null}
         {tab === "property" ? <LaundryInvestigation initialTasks={feed.tasks.filter((task) => !task.voidedAt)} canReviewBags={canReviewBags} /> : null}
         {tab === "live" ? <LaundryLive timeZone={timeZone} /> : null}
+        {tab === "linen" ? <LinenOverviewPanel timeZone={timeZone} /> : null}
         {tab === "costs" ? <LaundryReports key={reportTask?.id ?? "all"} task={reportTask} onClearTask={() => setReportTask(null)} /> : null}
         {tab === "suppliers" ? <LaundrySuppliers /> : null}
         {tab === "statistics" ? (

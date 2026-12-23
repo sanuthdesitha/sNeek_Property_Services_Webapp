@@ -36,6 +36,9 @@ import { MoneyTodayView } from "@/components/v2/admin/finance/today/money-today"
 import { NotSentRow } from "@/components/v2/admin/finance/today/not-sent-row";
 import { ReadyToPayPanel } from "@/components/v2/admin/finance/ready-to-pay-panel";
 import { getMoneyToday, listCleanerInvoicesToPay, readPayChanges } from "@/lib/finance/money-today";
+import type { LaundryTodayPart } from "@/components/v2/admin/finance/today/money-today";
+import { LaundryInvoicesOffice } from "@/components/v2/admin/finance/laundry/laundry-invoices-office";
+import { countLaundryInvoicesToCheck, OFFICE_LAUNDRY_FILTERS, type OfficeLaundryFilter } from "@/lib/laundry/laundry-invoices";
 
 export const metadata = { title: "Invoices and payments · Estate admin" };
 export const dynamic = "force-dynamic";
@@ -48,7 +51,8 @@ export const dynamic = "force-dynamic";
  * `adjustments`, `time`, `overview` (now called Reports) and
  * `cleaner-invoices`. With no `tab` the page opens on Today (2026-12-20); an
  * old link that carries only the client list's own filters still opens the
- * client list.
+ * client list. `laundry-invoices` (2026-12-21) lists the invoices the laundry
+ * team sends; `stage` picks its filter.
  */
 const TAB_ORDER = FINANCE_TAB_ORDER;
 
@@ -193,6 +197,17 @@ export default async function AdminFinancePage({ searchParams }: { searchParams?
   const [badges, xero] = await Promise.all([getMoneyAttentionCounts(), readXero()]);
   const canBill = allowed.includes("invoices");
   const canSeeCleanerInvoices = allowed.includes("cleaner-invoices");
+  const canSeeLaundryInvoices = allowed.includes("laundry-invoices");
+  // Read apart from the rest: a failure shows as unknown, never as none to check.
+  const laundryToCheck: LaundryTodayPart = canSeeLaundryInvoices
+    ? await countLaundryInvoicesToCheck()
+        .then((value) => ({ state: "ok" as const, ...value }))
+        .catch(() => ({ state: "failed" as const }))
+    : null;
+  const rawStage = typeof searchParams?.stage === "string" ? searchParams.stage : "SUBMITTED";
+  const laundryFilter: OfficeLaundryFilter = (OFFICE_LAUNDRY_FILTERS as readonly string[]).includes(rawStage)
+    ? (rawStage as OfficeLaundryFilter)
+    : "SUBMITTED";
   // Today reads only the parts this viewer's packs allow.
   const today = tab === "today" ? await getMoneyToday({ clients: canBill, cleaners: canSeeCleanerInvoices }) : null;
 
@@ -200,7 +215,7 @@ export default async function AdminFinancePage({ searchParams }: { searchParams?
     <div className="space-y-5">
       <EPageHeader
         title="Invoices and payments"
-        description="Money in and money out on one page: what needs you today, client invoices, cleaner invoices, pay runs and pay changes."
+        description="Money in and money out on one page: what needs you today, client, cleaner and laundry invoices, pay runs and pay changes."
         actions={<MoneyHeaderActions xero={xero} canBill={canBill} newInvoiceDockedOnPhone={tab === "invoices"} />}
       />
       <FinanceTabNavV2
@@ -209,6 +224,7 @@ export default async function AdminFinancePage({ searchParams }: { searchParams?
         badges={{
           clientToSend: canBill ? badges.clientInvoicesToSend : null,
           cleanerToReview: canSeeCleanerInvoices ? badges.cleanerInvoices : null,
+          laundryToCheck: laundryToCheck?.state === "ok" ? laundryToCheck.count : null,
         }}
       />
       <div className="min-w-0">
@@ -223,6 +239,7 @@ export default async function AdminFinancePage({ searchParams }: { searchParams?
             today={today}
             canOpenPayRuns={allowed.includes("payroll")}
             notSent={canSeeCleanerInvoices ? <NotSentRow /> : null}
+            laundry={laundryToCheck}
           />
         ) : null}
         {tab === "invoices" ? <EstateInvoices /> : null}
@@ -235,6 +252,9 @@ export default async function AdminFinancePage({ searchParams }: { searchParams?
             </p>
             <CleanerInvoicesTabs role={session.user.role} />
           </div>
+        ) : null}
+        {tab === "laundry-invoices" ? (
+          <LaundryInvoicesOffice filter={laundryFilter} isAdmin={session.user.role === Role.ADMIN} />
         ) : null}
         {tab === "payroll" ? <PayRunsTab canOpenCleanerInvoices={canSeeCleanerInvoices} /> : null}
         {tab === "adjustments" ? <AdjustmentsTab view={requested.adjustments} initialSearch={typeof searchParams?.q === "string" ? searchParams.q.slice(0, 80) : undefined} /> : null}

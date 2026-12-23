@@ -60,6 +60,12 @@ describe("buildQaBrief", () => {
     expect(ids(items)).toContain("form-pending");
   });
 
+  it("does not call a clean short while the cleaner is still working", () => {
+    const running = ctx({ submission: null });
+    running.job = { ...running.job, expectedHours: 3, actualHours: 0.1 };
+    expect(ids(buildQaBrief(running))).not.toContain("time-under");
+  });
+
   it("flags a missing submission", () => {
     expect(ids(buildQaBrief(ctx({ submission: null })))).toContain("no-submission");
   });

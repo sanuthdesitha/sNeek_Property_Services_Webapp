@@ -53,6 +53,8 @@ export const TOUR_TARGETS = {
 
   // Admin · Send an invoice (list, then the real editor with a practice invoice)
   "admin.finance.invoices.list": { page: "/v2/admin/finance", label: "Invoice list (Invoices tab)", portal: "admin" },
+  "admin.finance.invoices.ready": { page: "/v2/admin/finance", label: "Ready to bill, by client (Invoices tab)", portal: "admin" },
+  "admin.finance.laundry.list": { page: "/v2/admin/finance", label: "Laundry invoices list (Laundry invoices tab)", portal: "admin" },
   "admin.finance.invoice.lines": { page: "/v2/admin/finance/invoices/practice", label: "Invoice lines", portal: "admin" },
   "admin.finance.invoice.preview": { page: "/v2/admin/finance/invoices/practice", label: "Send card (who gets it)", portal: "admin" },
   "admin.finance.invoice.send": { page: "/v2/admin/finance/invoices/practice", label: "Send button", portal: "admin" },

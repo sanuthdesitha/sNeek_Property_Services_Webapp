@@ -45,10 +45,16 @@ it("handles completion racing with the parts lookup", async () => {
  expect(await (await send()).json()).toMatchObject({ completed: true });
  expect(mocks.create).not.toHaveBeenCalled();
 });
-it("does not recreate an upload on storage outages or denied access, and answers retryable 503", async () => {
- mocks.list.mockRejectedValue({ code: "AccessDenied", message: "Storage unavailable" });
+it("does not recreate an upload on a storage outage, and answers retryable 503", async () => {
+ mocks.list.mockRejectedValue({ code: "ServiceUnavailable", message: "Storage unavailable" });
  const response = await send();
  expect(response.status).toBe(503); expect(response.headers.get("retry-after")).toBe("3"); expect(mocks.create).not.toHaveBeenCalled();
+});
+it("does not recreate an upload when storage refuses the keys, and says the office must fix it (2026-12-21)", async () => {
+ mocks.list.mockRejectedValue({ code: "AccessDenied", message: "Access Denied" });
+ const response = await send();
+ expect(response.status).toBe(500); expect(response.headers.get("retry-after")).toBeNull(); expect(mocks.create).not.toHaveBeenCalled();
+ expect(await response.json()).toMatchObject({ code: "STORAGE_KEYS_REFUSED" });
 });
 it("does not trust an object with different bytes or part lengths (a refusal, not an outage)", async () => {
  mocks.head.mockResolvedValueOnce({ ContentLength: 1 });

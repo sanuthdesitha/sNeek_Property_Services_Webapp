@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { getPortalInvoiceSummary } from "@/lib/billing/portal-invoice-summary";
+import { getClientInvoiceBreakdown } from "@/lib/billing/client-invoice-breakdown";
+import { InvoiceBreakdownList, InvoiceCleanList } from "@/components/v2/client/money/invoice-breakdown";
 
 const date = (value: Date | null) => value
   ? new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", dateStyle: "medium" }).format(value)
@@ -19,6 +21,11 @@ export async function InvoiceSummaryPage({ id, portal }: { id: string; portal: "
   }
   if (!invoice) notFound();
   const allowClientDownload = portal === "client" && (await requireSession()).user.role === "CLIENT" && ["APPROVED", "SENT", "PART_PAID", "PARTIALLY_PAID", "PAID"].includes(invoice.status);
+  // The client's own view shows what the invoice is made of and the cleans it bills.
+  // A failed read leaves the summary as it was.
+  const breakdown = portal === "client" && invoice.clientId
+    ? await getClientInvoiceBreakdown(invoice.clientId, invoice.id).catch(() => null)
+    : null;
   const period = invoice.periodStart || invoice.periodEnd
     ? `${date(invoice.periodStart)} - ${date(invoice.periodEnd)}`
     : "Not specified";
@@ -42,5 +49,18 @@ export async function InvoiceSummaryPage({ id, portal }: { id: string; portal: "
       <div><dt className="text-sm text-[hsl(var(--e-muted-foreground))]">Created</dt><dd className="mt-1 text-sm">{date(invoice.createdAt)}</dd></div>
       <div><dt className="text-sm text-[hsl(var(--e-muted-foreground))]">Sent</dt><dd className="mt-1 text-sm">{invoice.sentAt ? date(invoice.sentAt) : "Not sent"}</dd></div>
     </dl>
+    {breakdown ? (
+      <section aria-labelledby="invoice-parts" className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] p-4 sm:p-6">
+        <h2 id="invoice-parts" className="text-sm font-semibold">What this {invoice.kind === "CREDIT_NOTE" ? "credit note" : "invoice"} is made of</h2>
+        <div className="mt-2"><InvoiceBreakdownList breakdown={breakdown} label="Invoice parts" /></div>
+      </section>
+    ) : null}
+    {breakdown && breakdown.cleanList.length > 0 ? (
+      <section aria-labelledby="invoice-cleans" className="rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))] p-4 sm:p-6">
+        <h2 id="invoice-cleans" className="text-sm font-semibold">Cleans on this invoice</h2>
+        {invoice.showJobLinks ? <p className="mt-1 text-sm text-[hsl(var(--e-muted-foreground))]">Open a clean to see its report and photos.</p> : null}
+        <div className="mt-2"><InvoiceCleanList cleans={breakdown.cleanList} linkToJobs={invoice.showJobLinks === true} /></div>
+      </section>
+    ) : null}
   </div>;
 }
