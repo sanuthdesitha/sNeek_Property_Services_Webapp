@@ -138,10 +138,14 @@ export function buildClockReview(params: {
   now?: Date;
 }) {
   const now = params.now ?? new Date();
+  // Owner-approved 2026-12-23: earlier segments count against the estimate,
+  // maximum job length and assigned-hours multiple here exactly as in the
+  // auto clock-out sweep, so submit caps a resumed job at the same point.
   const rule = resolveClockRuleForLog({
     job: params.job,
     startedAt: params.startedAt,
     settings: params.settings,
+    completedDurationMinutes: params.completedDurationMinutes,
   });
   const runningDurationMinutes = minutesBetween(params.startedAt, now);
   const cappedRunningDurationMinutes =
