@@ -26,6 +26,9 @@ export const PILOT_KEYS = [
   "qa-fix-reminders",
   "issues-register",
   "cleaning-focus",
+  "cupboard-view",
+  "system-maintenance",
+  "linen-tracking",
 ] as const;
 
 export type PilotKey = (typeof PILOT_KEYS)[number];
@@ -114,6 +117,32 @@ export const PILOTS: readonly PilotDefinition[] = [
     description: "Every week or fortnight the office sets a focus area for chosen properties and job types (Airbnb turnovers by default): work that is not on the general cleaning list, to keep properties in very good condition (Settings › Cleaning focus). Extra time, if needed, is arranged with the office. Cleaners see it on Today beside their matching jobs and add a proof photo (or say why it is not possible) in Wrap up before submitting.",
     affects: "Cleaners with jobs in a focus period; the office (proof on the job page and per period).",
     whenOff: "No card, popup or proof area, and submitting never waits for focus proof. Focus periods stay in Settings and can still be planned; proof already added stays on the job.",
+    built: true,
+  },
+  {
+    // Build brief feature 1 (2026-12-20). Off after deploy.
+    key: "cupboard-view",
+    name: "Cupboard view",
+    description: "Saved cupboard types with levels (Settings › Operations › Cupboard types), each stocked item placed on a level, and a front-on drawing of the cupboard with on hand against maximum, low and out highlighted. Shown on the property's Stock tab, the cleaner's Supplies restock and the onboarding stock step.",
+    affects: "Office staff who set up stock and cleaners recording a restock, for the people or properties chosen.",
+    whenOff: "No cupboard drawing or placement controls, and onboarding activation places nothing; stock levels, restocks and counts work exactly as before. Cupboard types and placements already saved are kept.",
+    built: true,
+  },
+  {
+    // Build brief feature 3 (2026-12-20). Off after deploy.
+    key: "system-maintenance",
+    name: "Maintenance mode",
+    description: "Lets an administrator put the whole system into maintenance from Settings › System › Maintenance mode: only administrators can use it, everyone else sees the office's message, and unsent work on phones waits and sends afterwards.",
+    affects: "Everyone except administrators, only while an administrator has maintenance switched on.",
+    whenOff: "The Maintenance mode switch cannot be turned on, and maintenance that is on stops applying at once. The public website's own maintenance page is separate and unchanged.",
+    built: true,
+  },
+  {
+    key: "linen-tracking",
+    name: "Linen tracking",
+    description: "Linen is tracked per bed by one of two methods, set per property or client: kits (one bag is one bed's set; the cleaner reports only a short kit) or piece counts (the cleaner and the laundry both count, and a difference is flagged that day). Each bed has a target number of sets with a low warning, the office writes off stained, torn or lost pieces with a photo, and the Laundry page shows losses and cost per property.",
+    affects: "The office (property Laundry tab, Laundry page Linen tab, settings); cleaners and the laundry team at the properties it is switched on for.",
+    whenOff: "The laundry step, pickup screen, property page and Laundry page are as before. Kits, beds, counts, reports and write-offs already saved are kept and return when it is switched on again; new ones are refused.",
     built: true,
   },
 ];

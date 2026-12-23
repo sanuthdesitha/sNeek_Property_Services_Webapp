@@ -307,7 +307,15 @@ const ROW_SELECT = {
   creditNotes: { select: { id: true, invoiceNumber: true, status: true, totalAmount: true }, orderBy: { createdAt: "asc" } },
   paymentTermsDays: true,
   client: { select: { id: true, name: true, email: true, paymentTermsDays: true } },
+  // Only the lines that bill a job, to count the jobs on the invoice.
+  lines: { where: { jobId: { not: null } }, select: { jobId: true } },
 } satisfies Prisma.ClientInvoiceSelect;
+
+/** Distinct jobs billed by the invoice's lines; null when the lines were not read. */
+export function invoiceJobCount(lines: ReadonlyArray<{ jobId: string | null }> | null | undefined): number | null {
+  if (!Array.isArray(lines)) return null;
+  return new Set(lines.flatMap((line) => (line.jobId ? [line.jobId] : []))).size;
+}
 
 type SelectedInvoice = Prisma.ClientInvoiceGetPayload<{ select: typeof ROW_SELECT }>;
 
@@ -365,6 +373,7 @@ function toRow(invoice: SelectedInvoice, context: TermsContext, missingRateJobs:
     xeroPushFailure: invoice.xeroInvoiceId || invoice.xeroExportedAt ? null : xeroExportFailureOf(invoice.metadata),
     xeroSync: xeroSyncView(invoice.metadata),
     missingRateJobs: invoice.status === "DRAFT" ? missingRateJobs : null,
+    jobCount: invoiceJobCount(invoice.lines),
     client: { id: invoice.client.id, name: invoice.client.name, email: invoice.client.email ?? null },
     kind: creditNote ? "CREDIT_NOTE" : "INVOICE",
     clientReference: invoice.clientReference ?? null,

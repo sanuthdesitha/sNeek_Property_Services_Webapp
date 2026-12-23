@@ -1,6 +1,6 @@
 import { uploadRequest } from "./request";
 import { PartTransferError, sendPart, type PartTransferResponse } from "./part-transport";
-import { UploadHttpError, parseRetryAfter } from "./upload-errors";
+import { SERVER_SETUP_CODES, UploadHttpError, parseRetryAfter } from "./upload-errors";
 import { chooseMultipartPartSize } from "./video-limits";
 
 export interface MultipartUploadInit {
@@ -159,7 +159,26 @@ function isTransientStorageRejection(response: PartTransferResponse): boolean {
   return response.status === 400 && /RequestTimeout|IncompleteBody/.test(response.body);
 }
 
+/** The application's own answer to a proxied part ({ error, code }), when it sent one. */
+type PartRefusal = { message?: string; code?: string };
+
+function readPartRefusal(response: PartTransferResponse): PartRefusal {
+  if (!response.body) return {};
+  try {
+    const parsed = JSON.parse(response.body) as { error?: unknown; code?: unknown };
+    return {
+      message: typeof parsed.error === "string" && parsed.error.trim() ? parsed.error : undefined,
+      code: typeof parsed.code === "string" ? parsed.code : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 function isRetryableStatus(response: PartTransferResponse): boolean {
+  // Disk full or storage keys refused: another attempt cannot help (2026-12-21).
+  const { code } = readPartRefusal(response);
+  if (code && SERVER_SETUP_CODES.has(code)) return false;
   return response.status >= 500 || response.status === 408 || response.status === 429 || isTransientStorageRejection(response);
 }
 
@@ -487,7 +506,9 @@ export async function uploadMultipart(
     if (lastError !== undefined && !res) throw lastError;
     if (!res || res.status < 200 || res.status >= 300) {
       const message = `Part ${index + 1} upload failed (${res?.status ?? "network error"}). Please retry.`;
-      throw res ? new UploadHttpError(res.status, message) : new Error(message);
+      if (!res) throw new Error(message);
+      const refusal = readPartRefusal(res);
+      throw new UploadHttpError(res.status, refusal.message ?? message, { code: refusal.code });
     }
     const etag = res.etag?.replaceAll('"', "") ?? "";
     if (!etag) {

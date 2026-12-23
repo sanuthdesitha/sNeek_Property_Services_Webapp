@@ -60,11 +60,18 @@ export type OnboardingStockRow = {
   unit: string;
   parLevel: number | null;
   reorderAt: number | null;
+  /** Cupboard view pilot (brief feature 1): starting count; empty = start at the par level. */
+  onHand: number | null;
+  /** A level of the chosen cupboard type; empty = not placed. */
+  cupboardLevelId: string | null;
+  cupboardOrder: number | null;
 };
 
 export type OnboardingStock = {
   startFrom: StockStartingList | null;
   rows: OnboardingStockRow[];
+  /** Cupboard view pilot (brief feature 1): the cupboard type the property will use. */
+  cupboardTypeId: string | null;
 };
 
 export type OnboardingRoomPhoto = {
@@ -155,7 +162,7 @@ export function emptyWorkspace(): OnboardingWorkspaceData {
     access: [],
     letInOnSite: false,
     schedule: { ...EMPTY_SCHEDULE, daysOfWeek: [] },
-    stock: { startFrom: null, rows: [] },
+    stock: { startFrom: null, rows: [], cupboardTypeId: null },
     roomPhotos: [],
     rates: [],
     houseRules: { ...EMPTY_HOUSE_RULES },
@@ -218,7 +225,17 @@ function readStockRow(value: unknown): OnboardingStockRow | null {
   const record = asRecord(value);
   const sku = asText(record.sku);
   if (!sku) return null;
-  return { sku, name: asText(record.name), unit: asText(record.unit), parLevel: asNullableNumber(record.parLevel), reorderAt: asNullableNumber(record.reorderAt) };
+  const order = asNullableNumber(record.cupboardOrder);
+  return {
+    sku,
+    name: asText(record.name),
+    unit: asText(record.unit),
+    parLevel: asNullableNumber(record.parLevel),
+    reorderAt: asNullableNumber(record.reorderAt),
+    onHand: asNullableNumber(record.onHand),
+    cupboardLevelId: asText(record.cupboardLevelId) || null,
+    cupboardOrder: order !== null && Number.isInteger(order) && order >= 0 ? order : null,
+  };
 }
 
 function readRoomPhoto(value: unknown, index: number): OnboardingRoomPhoto {
@@ -274,6 +291,7 @@ export function readWorkspace(raw: unknown, legacyBedConfig?: string | null): On
     stock: {
       startFrom: STARTING_LISTS.includes(stock.startFrom as StockStartingList) ? (stock.startFrom as StockStartingList) : null,
       rows: Array.isArray(stock.rows) ? stock.rows.map(readStockRow).filter((row): row is OnboardingStockRow => row !== null) : [],
+      cupboardTypeId: asText(stock.cupboardTypeId) || null,
     },
     roomPhotos: Array.isArray(record.roomPhotos) ? record.roomPhotos.map(readRoomPhoto) : [],
     rates: Array.isArray(record.rates) ? record.rates.map(readRate).filter((rate): rate is OnboardingRate => rate !== null) : [],

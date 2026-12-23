@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { getPhase3IntegrationsSettings } from "@/lib/phase3/integrations";
+import { isBetaSite } from "@/lib/site/beta";
 
 const schema = z.object({
   quoteId: z.string().trim().min(1),
@@ -58,6 +59,11 @@ export async function POST(req: NextRequest) {
     if (settings.stripe.successUrl) {
       form.set("after_completion[type]", "redirect");
       form.set("after_completion[redirect][url]", settings.stripe.successUrl);
+    }
+
+    // Beta site: no real payment link is created.
+    if (isBetaSite()) {
+      return NextResponse.json({ error: "Payment links are switched off on the beta site.", code: "BETA_SITE" }, { status: 503 });
     }
 
     const response = await fetch("https://api.stripe.com/v1/payment_links", {

@@ -56,6 +56,7 @@ import { dispatchUnfinishedJobPushReminders } from "@/lib/ops/unfinished-reminde
 import { dispatchLaundryDriverNudges } from "@/lib/laundry/reminders";
 import { runMissedClockInSweep } from "@/lib/ops/missed-clock-in-sweep";
 import { createWorkerGuard } from "@/lib/ops/worker-guard";
+import { isBetaSite } from "@/lib/site/beta";
 
 const TZ = "Australia/Sydney";
 
@@ -187,6 +188,11 @@ function safeHandler<T>(
 }
 
 async function main() {
+  // A beta site runs no automation, whatever else is set (brief feature 2).
+  if (isBetaSite()) {
+    console.warn("[boss] Beta site (SNEEK_SITE_MODE=beta): the automation worker does not run here.");
+    process.exit(0);
+  }
   // EMERGENCY (May 2026): Workers are OPT-IN by default. The default
   // behaviour on any new deploy is the worker process exits immediately.
   // Set SNEEK_WORKERS_ENABLED=true on the worker container to actually

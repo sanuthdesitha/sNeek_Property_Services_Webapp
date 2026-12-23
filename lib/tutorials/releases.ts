@@ -24,6 +24,43 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.22-inspect-before-submission",
+    date: "2026-12-22",
+    author: "QA inspections before the cleaner submits",
+    items: [
+      {
+        change: "The inspection page has Start inspection now while the clean is still open. With a reason, an inspector can grade and submit; the result is applied when the cleaner submits.",
+        covered: { tourKey: "qa.inspection", version: 3, stepIds: ["early"] },
+      },
+      {
+        change: "Start anyway on Today now opens the full inspection, with common reasons to tap.",
+        covered: { tourKey: "qa.today", version: 3, stepIds: ["start"] },
+      },
+    ],
+  },
+  {
+    release: "2026.12.21-laundry-invoices",
+    date: "2026-12-21",
+    author: "Laundry invoices sent from the laundry portal",
+    items: [
+      {
+        change: "Invoices and payments has a Laundry invoices tab: check each invoice the laundry team sent, approve it, send it back with a note, or record payment.",
+        covered: { tourKey: "admin.finance.send", version: 8, stepIds: ["laundryInvoices"] },
+      },
+    ],
+  },
+  {
+    release: "2026.12.20-client-invoice-list-and-client-view",
+    date: "2026-12-20",
+    author: "Client invoices: office list and the client's own view",
+    items: [
+      {
+        change: "Client invoices shows waiting for payment and overdue as separate figures, the jobs on each invoice, and Ready to bill by client with Make invoice.",
+        covered: { tourKey: "admin.finance.send", version: 7, stepIds: ["readyByClient"] },
+      },
+    ],
+  },
+  {
     release: "2026.12.20-invoices-and-payments-today",
     date: "2026-12-20",
     author: "Invoices and payments opens on Today",

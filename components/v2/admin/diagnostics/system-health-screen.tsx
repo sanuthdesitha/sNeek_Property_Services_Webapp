@@ -27,6 +27,7 @@ import type { HealthArea, SystemHealthView, TaskRow } from "@/lib/ops/system-hea
 import { HEALTH_LEGEND, HealthShape, HealthStatus, healthTone } from "./health-shapes";
 import { EmailTab, ServerTab, UploadsTab, type EmailRow, type UploadRow } from "./diagnostics-hub";
 import type { HealthTab } from "./health-tabs";
+import { describeDiskReading, formatMegabytes } from "@/lib/ops/disk-space-rules";
 
 const OLDER_AFTER_MS = 10 * 60_000;
 const PREVIEW_TASKS = 9;
@@ -416,7 +417,23 @@ function ServerCard({ view }: { view: SystemHealthView }) {
       <dl className="mt-2 space-y-1 text-[0.8125rem]">
         <div className="flex justify-between gap-3"><dt>Web server running for</dt><dd className="font-semibold">{Math.floor(hours / 24)} d {hours % 24} h</dd></div>
         <div className="flex justify-between gap-3"><dt>Memory</dt><dd className="font-semibold">{view.server.rssMB} MB of {view.server.totalMemMB} MB</dd></div>
+        {view.server.disk === null ? (
+          <div className="flex justify-between gap-3"><dt>Disk</dt><dd className="font-semibold">Could not be measured</dd></div>
+        ) : view.server.disk.map((reading) => (
+          <div key={reading.label} className="flex justify-between gap-3">
+            <dt>{reading.label}</dt>
+            <dd className={cn("text-right font-semibold", reading.level === "critical" || reading.level === "low" ? "text-[hsl(var(--e-danger))]" : undefined)}>
+              {describeDiskReading(reading)}{reading.level === "critical" ? " · nearly full" : reading.level === "low" ? " · running low" : ""}
+            </dd>
+          </div>
+        ))}
+        <div className="flex justify-between gap-3"><dt>Database size</dt><dd className="font-semibold">{view.server.databaseMB === null ? "Could not be measured" : formatMegabytes(view.server.databaseMB)}</dd></div>
       </dl>
+      {(view.server.disk ?? []).some((reading) => reading.level === "critical" || reading.level === "low") ? (
+        <p role="alert" className="mt-2 text-[0.8125rem]">
+          Uploads and saves fail when the disk fills. On the server, remove old deploy images and build cache (Docker: <code>docker image prune -a</code> and <code>docker builder prune</code>), then check again.
+        </p>
+      ) : null}
       <p className={cn("mt-2 text-[0.75rem]", MUTED)}>
         CPU, &quot;CPU taken by host&quot; and per-job run times are live on the <Link href="/v2/admin/diagnostics?tab=server" className="underline underline-offset-2">Server tab</Link>. Above 10% taken by host means a busy server neighbour; no setting in the app fixes it.
       </p>

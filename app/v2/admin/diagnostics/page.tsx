@@ -55,7 +55,8 @@ export default async function DiagnosticsPage({ searchParams }: { searchParams?:
     occurredAt: failure.occurredAt ? failure.occurredAt.toISOString() : null,
     user: failure.user ? failure.user.name || failure.user.email : null,
     job: failure.job?.jobNumber ?? null,
-    detail: describeUploadContext(failure.context),
+    // The file and the actual reason, not only the short code (2026-12-21).
+    detail: [failure.filename, failure.message, describeUploadContext(failure.context)].filter(Boolean).join(" · ") || null,
   }));
 
   return <SystemHealthScreen initialView={view} tab={tab} email={email} uploads={uploads} />;

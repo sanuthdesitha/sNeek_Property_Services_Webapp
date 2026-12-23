@@ -228,7 +228,7 @@ export const SETTINGS_DESTINATIONS = [
     key: "laundry",
     label: "Laundry & locations",
     description:
-      "Laundry visibility, collection rules and bag drop-off locations.",
+      "Laundry visibility, collection rules, bag drop-off locations, and linen kits, pieces and tracking method.",
     group: "operations",
     adminOnly: true,
   },
@@ -241,6 +241,16 @@ export const SETTINGS_DESTINATIONS = [
     group: "operations",
     adminOnly: false,
     href: "/v2/admin/settings/scheduling-rules",
+  },
+  {
+    // Cupboard view (build brief feature 1, 2026-12-20), behind its pilot:
+    // saved cupboard shapes reused by many properties. Inventory & stock pack.
+    key: "cupboard-types",
+    label: "Cupboard types",
+    description: "Saved stock cupboards with their size and levels, reused by many properties: where each item sits and what the cleaners count.",
+    group: "operations",
+    adminOnly: false,
+    href: "/v2/admin/settings/cupboards",
   },
   {
     key: "lost-found",
@@ -417,6 +427,16 @@ export const SETTINGS_DESTINATIONS = [
     group: "system",
     adminOnly: false,
     href: "/v2/admin/settings/pilots",
+  },
+  {
+    // Maintenance mode (build brief feature 3, 2026-12-20), behind its pilot:
+    // closes the system for everyone except administrators. Administrators only.
+    key: "system-maintenance",
+    label: "Maintenance mode",
+    description: "Close the whole system for everyone except administrators, with a message from the office; unsent work on phones waits and sends afterwards.",
+    group: "system",
+    adminOnly: true,
+    href: "/v2/admin/settings/maintenance",
   },
   {
     // System health (was Diagnostics, 2026-11-16): scheduled work, the

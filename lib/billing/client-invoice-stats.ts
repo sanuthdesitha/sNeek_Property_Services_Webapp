@@ -14,6 +14,11 @@
  *                      approved/sent credit notes (lib/finance/receivables);
  *                      fully credited invoices are not counted. Overdue count
  *                      from the PDF's due-date rule.
+ *                      `overdueOwing` is what is still owing on those
+ *                      overdue invoices (lib/billing/overdue-owing.ts).
+ *   Started, not finished — jobs a cleaner has started or paused and not yet
+ *                      finished, on no live invoice. They are counted only;
+ *                      the generator bills finished jobs.
  *   Drafts include draft credit notes, whose negative totals net the sum.
  *   Paid this month  — invoices whose status is PAID and whose paid stamp falls
  *                      in this calendar month (organisation timezone), as
@@ -25,12 +30,14 @@
  *                      CREDIT_NOTE documents sent this month; VOID documents
  *                      are excluded. Approved-but-unsent is not yet invoiced.
  */
-import { ClientInvoiceStatus, type Prisma } from "@prisma/client";
+import { ClientInvoiceStatus, JobStatus, type Prisma } from "@prisma/client";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { db } from "@/lib/db";
 import { getOutstandingReceivables, OUTSTANDING_INVOICE_STATUSES } from "@/lib/finance/receivables";
 import { loadListContext, overdueWhere } from "./client-invoice-list";
 import { getReadyToBill, type ReadyToBillSummary } from "./ready-to-bill";
+import { getOverdueOwing } from "./overdue-owing";
+import { NOT_INVOICED_JOB_WHERE } from "@/lib/invoicing/invoiced-job-rule";
 import { draftsWithMissingRates } from "./missing-rates";
 
 export type ClientInvoiceStats = {
@@ -40,10 +47,21 @@ export type ClientInvoiceStats = {
     count: number;
     owing: number;
     overdue: number;
+    /** Still owing on the overdue invoices. */
+    overdueOwing: number;
     oldest: { invoiceNumber: string; clientName: string; createdAt: string } | null;
   };
   paidThisMonth: { count: number; total: number; monthStart: string };
   invoicedThisMonth: InvoicedThisMonth;
+  /** Jobs started or paused, not finished, on no live invoice. Not billable yet. */
+  startedNotFinishedJobs: number;
+};
+
+/** Started or paused work the generator does not bill until it is finished. */
+export const STARTED_NOT_FINISHED_JOB_WHERE: Prisma.JobWhereInput = {
+  status: { in: [JobStatus.IN_PROGRESS, JobStatus.PAUSED, JobStatus.WAITING_CONTINUATION_APPROVAL] },
+  cleanSkipStatus: { not: "SKIPPED" },
+  ...NOT_INVOICED_JOB_WHERE,
 };
 
 export type InvoicedThisMonth = {
@@ -91,7 +109,7 @@ export async function getClientInvoiceStats(now = new Date()): Promise<ClientInv
   const monthKey = formatInTimeZone(now, context.timezone, "yyyy-MM");
   const monthStart = fromZonedTime(`${monthKey}-01T00:00:00`, context.timezone);
   const nextMonthStart = fromZonedTime(`${nextMonthKey(monthKey)}-01T00:00:00`, context.timezone);
-  const [ready, missingRates, drafts, receivables, overdue, oldest, paid, sentInvoices, sentCredits] = await Promise.all([
+  const [ready, missingRates, drafts, receivables, overdue, oldest, paid, sentInvoices, sentCredits, overdueOwing, startedNotFinishedJobs] = await Promise.all([
     getReadyToBill(),
     draftsWithMissingRates(),
     db.clientInvoice.aggregate({
@@ -117,6 +135,8 @@ export async function getClientInvoiceStats(now = new Date()): Promise<ClientInv
     }),
     db.clientInvoice.aggregate({ where: sentInMonthWhere("INVOICE", monthStart, nextMonthStart), _count: { _all: true }, _sum: { totalAmount: true } }),
     db.clientInvoice.aggregate({ where: sentInMonthWhere("CREDIT_NOTE", monthStart, nextMonthStart), _count: { _all: true }, _sum: { totalAmount: true } }),
+    getOverdueOwing(context),
+    db.job.count({ where: STARTED_NOT_FINISHED_JOB_WHERE }),
   ]);
   return {
     readyToBill: {
@@ -136,6 +156,7 @@ export async function getClientInvoiceStats(now = new Date()): Promise<ClientInv
       count: receivables.outstandingCount,
       owing: receivables.outstandingAud,
       overdue,
+      overdueOwing: overdueOwing.amount,
       oldest: oldest
         ? { invoiceNumber: oldest.invoiceNumber, clientName: oldest.client.name, createdAt: oldest.createdAt.toISOString() }
         : null,
@@ -150,5 +171,6 @@ export async function getClientInvoiceStats(now = new Date()): Promise<ClientInv
       creditNotes: { count: sentCredits._count._all, sum: sentCredits._sum.totalAmount },
       monthStart: `${monthKey}-01`,
     }),
+    startedNotFinishedJobs,
   };
 }

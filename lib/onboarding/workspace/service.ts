@@ -35,6 +35,8 @@ import {
   type SurveyEditState,
 } from "./values";
 import { SECTION_PATCH_SCHEMAS } from "./schemas";
+import { isPilotOn } from "@/lib/pilots/state";
+import { cupboardTypeChoices } from "@/lib/inventory/cupboard-service";
 import type {
   AnswerRevisionView,
   ClientLinkView,
@@ -42,6 +44,7 @@ import type {
   OnboardingBoardResponse,
   OnboardingBoardRow,
   OnboardingBoardTab,
+  OnboardingCupboardView,
   OnboardingStatus,
   OnboardingWorkspaceView,
   SaveConflictView,
@@ -452,7 +455,7 @@ function activationWarnings(adminNotes: string | null): string[] {
     .map((part) => part.replace(/^⚠\s*/, ""));
 }
 
-export async function loadWorkspaceView(surveyId: string, viewerRole: string): Promise<OnboardingWorkspaceView | null> {
+export async function loadWorkspaceView(surveyId: string, viewerRole: string, viewerUserId: string | null = null): Promise<OnboardingWorkspaceView | null> {
   const now = new Date();
   const row = await loadSurveyRow(db, surveyId);
   if (!row) return null;
@@ -519,7 +522,16 @@ export async function loadWorkspaceView(surveyId: string, viewerRole: string): P
         }
       : null,
     canDeleteDrafts: viewerRole === "ADMIN",
+    cupboard: await onboardingCupboardView(viewerUserId, state.workspace.stock.cupboardTypeId),
   };
+}
+
+/** The stock step's cupboard choices, only while the cupboard view pilot is on for the viewer. */
+async function onboardingCupboardView(viewerUserId: string | null, chosenTypeId: string | null): Promise<OnboardingCupboardView> {
+  if (!viewerUserId) return { enabled: false, types: [] };
+  const enabled = await isPilotOn("cupboard-view", { userId: viewerUserId });
+  if (!enabled) return { enabled: false, types: [] };
+  return { enabled: true, types: await cupboardTypeChoices(chosenTypeId) };
 }
 
 const BOARD_INCLUDE = {

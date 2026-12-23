@@ -137,6 +137,8 @@ const timeVsExpected: BriefRule = (ctx) => {
   const actual = ctx.job.actualHours;
   if (!expected || expected <= 0 || actual == null || actual <= 0) return null;
   const ratio = actual / expected;
+  // Before the submission the clock may still be running: not a short clean yet.
+  if (ratio < 0.7 && !ctx.submission) return null;
   if (ratio < 0.7) {
     return {
       id: "time-under",

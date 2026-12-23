@@ -1,3 +1,4 @@
+import { settleEarlyInspection } from "@/lib/qa/early-inspection";
 import { findForeignUploadKeys } from "@/lib/uploads/ownership-server";
 import { FOREIGN_UPLOAD_CODE, FOREIGN_UPLOAD_MESSAGE } from "@/lib/uploads/ownership";
 import { belongsToAnotherJob } from "@/lib/cleaner/evidence-review";
@@ -1238,6 +1239,9 @@ export async function POST(
         }, { transaction: db, afterCommit });
     }
 
+
+    // QA already inspected this clean before the form came in: apply that result now.
+    await settleEarlyInspection(db, { jobId: job.id, propertyId: job.propertyId, actorId: session.user.id });
 
     await clearSharedCleanerJobDraft(params.id, db);
     await enqueueSubmissionFollowups(db, {

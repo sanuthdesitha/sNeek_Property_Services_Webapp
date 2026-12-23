@@ -15,6 +15,7 @@
  *   text: no secrets, tokens, client names, addresses or phone numbers.
  */
 import { formatInTimeZone } from "date-fns-tz";
+import { describeDiskReading, formatMegabytes, type DiskReading } from "./disk-space-rules";
 import { cronIntervalMinutes, describeCron, nextCronRun, previousCronRun } from "./cron-schedule";
 import { scheduledTaskInfo } from "./scheduled-tasks";
 import { redactSupportText } from "./support-redaction";
@@ -478,6 +479,7 @@ function attentionItems(facts: HealthFacts, areas: HealthArea[], tasks: TaskRow[
       items.push({ key: `task:${row.name}`, title: row.plainName, text: `${row.lastRunText}.` });
     }
   }
+  for (const item of diskAttentionItems(facts.server.disk)) items.push(item);
   for (const area of areas) {
     if (area.key === "scheduled") continue;
     if (area.state !== "attention" && area.state !== "failing") continue;
@@ -486,6 +488,19 @@ function attentionItems(facts: HealthFacts, areas: HealthArea[], tasks: TaskRow[
     items.push({ key: area.key, title: area.title, text: areaAttentionText(area), fix: area.fix });
   }
   return items;
+}
+
+/** A disk that is low or nearly full; uploads and saves fail when it fills. */
+export function diskAttentionItems(disk: DiskReading[] | null): AttentionItem[] {
+  return (disk ?? []).flatMap((reading): AttentionItem[] => {
+    if (reading.level === "critical") {
+      return [{ key: `disk:${reading.label}`, title: reading.label, text: `nearly full (${describeDiskReading(reading)}). Uploads, video compression and saves fail when it fills. Remove old deploy images on the server (see Server below).` }];
+    }
+    if (reading.level === "low") {
+      return [{ key: `disk:${reading.label}`, title: reading.label, text: `running low (${describeDiskReading(reading)}). Remove old deploy images on the server before it fills.` }];
+    }
+    return [];
+  });
 }
 
 function areaAttentionText(area: HealthArea): string {
@@ -542,6 +557,9 @@ export function buildSupportText(view: Omit<SystemHealthView, "support">, facts:
   else lines.push("Queue: not readable");
   lines.push(`Database: ${view.database.reachable ? `reachable, ${view.database.runningQueries ?? "?"} queries running, longest ${view.database.longestSeconds ?? "?"} s` : "not reachable"}`);
   lines.push(`Server (web process): up ${Math.floor(view.server.uptimeSeconds / 3600)} h, memory ${view.server.rssMB} MB of ${view.server.totalMemMB} MB`);
+  if (view.server.disk === null) lines.push("Disk: not readable");
+  else for (const reading of view.server.disk) lines.push(`${reading.label}: ${describeDiskReading(reading)}`);
+  lines.push(`Database size: ${view.server.databaseMB === null ? "not readable" : formatMegabytes(view.server.databaseMB)}`);
   return lines.map((line) => redactSupportText(line, 600)).join("\n");
 }
 

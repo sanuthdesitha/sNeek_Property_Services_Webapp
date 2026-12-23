@@ -13,6 +13,12 @@ import {
   ESectionHeading,
   useSaveStatus,
 } from "./estate-form";
+import dynamic from "next/dynamic";
+
+const LinenSettings = dynamic(() => import("./linen-settings").then((module) => module.LinenSettings), {
+  ssr: false,
+  loading: () => <p className="text-[0.8125rem] text-[hsl(var(--e-muted-foreground))]">Loading linen settings…</p>,
+});
 
 /**
  * Laundry portal controls + operational defaults + location dropdowns. Keys
@@ -131,6 +137,8 @@ function LocationList({
 }
 
 export function LaundrySection({ initial, readOnly }: { initial: LaundrySettings; readOnly: boolean }) {
+  // Linen is a secondary tool: loaded the first time it is opened, and kept (with any draft) when closed.
+  const [linenOpened, setLinenOpened] = useState(false);
   const [form, setForm] = useState<LaundrySettings>(initial);
   const [saving, setSaving] = useState(false);
   const { status, flash } = useSaveStatus();
@@ -356,6 +364,17 @@ export function LaundrySection({ initial, readOnly }: { initial: LaundrySettings
           <p className="text-[0.8125rem] text-[hsl(var(--e-text-faint))]">Read-only — administrator access required to edit.</p>
         )}
       </div>
+
+      <details
+        id="linen"
+        className="rounded-[var(--e-radius-lg)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface))]"
+        onToggle={(event) => { if (event.currentTarget.open) setLinenOpened(true); }}
+      >
+        <summary className="cursor-pointer px-6 py-4 text-[0.9375rem] font-semibold text-[hsl(var(--e-foreground))]">
+          Linen: kits, pieces and tracking method
+        </summary>
+        <div className="border-t border-[hsl(var(--e-border))] p-4 sm:p-6">{linenOpened ? <LinenSettings /> : null}</div>
+      </details>
     </div>
   );
 }
