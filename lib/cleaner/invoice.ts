@@ -50,6 +50,9 @@ import {
   invoiceWorkState,
   priorJobPayments,
   unfinishedPaidHours,
+  officePayRule,
+  pausedJobAmount,
+  type OfficePayRule,
   type InvoiceWorkState,
   type PartJobRecord,
 } from "@/lib/cleaner/invoice-started-jobs";
@@ -110,6 +113,12 @@ interface InvoiceOptions {
   includeStartedJobs?: boolean;
   /** Paused jobs the cleaner chose to add to this invoice. */
   includedPausedJobIds?: string[];
+  /**
+   * The payee's own amount for a paused job they added (2026-12-23), base pay
+   * only. Absent: the office's figure. Above the office's figure, zero or not
+   * a number: refused with a message naming the job.
+   */
+  pausedJobAmounts?: Record<string, number>;
   /**
    * Job ids the cleaner has removed from THIS invoice (transient — they stay
    * available for a future invoice). Also excludes matching expense/shopping runs
@@ -219,6 +228,13 @@ export interface CleanerInvoiceData {
     recordedHours?: number;
     /** Base pay earlier invoices already paid for this job while it was unfinished. */
     alreadyPaidBase?: number;
+    /** A paused job: how the office set the job to be paid. */
+    officePayRule?: OfficePayRule;
+    /**
+     * A paused job whose amount the payee changed: the office's figure for
+     * the same work. Absent when the line pays the office's figure.
+     */
+    officeBaseAmount?: number;
   }>;
   /**
    * Paused jobs in the period that are NOT on this invoice. The cleaner is
@@ -233,6 +249,8 @@ export interface CleanerInvoiceData {
     jobType: string;
     recordedHours: number;
     amount: number;
+    /** How the office set the job to be paid; `amount` follows it. */
+    officePayRule?: OfficePayRule;
   }>;
   /** Job lines by group (finished, started, paused and added), with what is left off. */
   workSummary?: {
@@ -483,22 +501,27 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
     })
     .catch(() => []);
 
-  // Which fetched jobs become lines. A paused job the cleaner did not add, and
-  // an unfinished job with a fixed payout, are not on this invoice, so their
-  // extras must not fold into it either (they would be marked settled without
-  // being paid).
+  // Which fetched jobs become lines. A paused job the cleaner did not add, a
+  // started job with a fixed payout and an unfinished rework are not on this
+  // invoice, so their extras must not fold into it either (they would be
+  // marked settled without being paid). A paused job with a fixed payout is
+  // paid that payout when the cleaner adds it (owner request 2026-12-23).
   const fixedPayoutFor = (job: (typeof payableJobs)[number]): number | undefined => {
     if (job.isRework) {
       return typeof job.reworkPayAmount === "number" && Number.isFinite(job.reworkPayAmount) ? job.reworkPayAmount : 0;
     }
     return parseJobInternalNotes(job.internalNotes).cleanerPayouts?.[options.userId];
   };
+  const unfinishedJobOffered = (job: (typeof payableJobs)[number], state: InvoiceWorkState): boolean => {
+    if (job.isRework) return false;
+    return state === "PAUSED" || typeof fixedPayoutFor(job) !== "number";
+  };
   const isLineJob = (job: (typeof payableJobs)[number]): boolean => {
     // Only a job known to be started or paused is treated as unfinished: the
     // query above already limits the statuses, so anything else is finished.
     const state = invoiceWorkState(job.status) ?? "FINISHED";
     if (state === "FINISHED") return true;
-    if (typeof fixedPayoutFor(job) === "number") return false;
+    if (!unfinishedJobOffered(job, state)) return false;
     return state === "STARTED" || (state === "PAUSED" && chosenPausedIds.has(job.id));
   };
   const lineJobIds = new Set(payableJobs.filter(isLineJob).map((job) => job.id));
@@ -833,14 +856,18 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
       const timerHours = Math.max(0, spentByJob.get(job.id) ?? 0);
       const workState = invoiceWorkState(job.status) ?? "FINISHED";
       const unfinished = workState !== "FINISHED";
-      // An unfinished job is paid for the time recorded so far, capped at this
-      // cleaner's share of the allocated time. Typed hours do not apply to it:
-      // the invoice screen sends every line's hours back, which would freeze
-      // the time at the first preview while the timer is still running.
+      // A started job is paid for the time recorded so far, capped at this
+      // cleaner's share of the allocated time. A paused job is paid as the
+      // office set the job: its fixed pay, its pay hours, or the clocked time
+      // when no pay hours are set (owner request 2026-12-23); the cleaner may
+      // lower that amount below. Typed hours apply to neither: the invoice
+      // screen sends every line's hours back, which would freeze the time at
+      // the first preview while the timer is still running.
       const typedOverride = unfinished ? undefined : options.jobHourOverrides?.[job.id];
-      const overrideRaw = unfinished
-        ? unfinishedPaidHours({ recordedHours: timerHours, allocatedHours: job.estimatedHours, split: splitCount })
-        : typedOverride;
+      const overrideRaw =
+        workState === "STARTED"
+          ? unfinishedPaidHours({ recordedHours: timerHours, allocatedHours: job.estimatedHours, split: splitCount })
+          : typedOverride;
       const hasOverride =
         overrideRaw != null &&
         Number.isFinite(Number(overrideRaw)) &&
@@ -856,8 +883,9 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
       // can't leak an unpaid rework back into pay at the hourly rate.
       const effectiveCustomPayout = fixedPayoutFor(job);
       // A fixed payout (or a rework at QA's amount) is one sum for the whole
-      // job: there is no part of it to pay early. It waits until the job is finished.
-      if (unfinished && typeof effectiveCustomPayout === "number") return null;
+      // job: a started job with one waits until it is finished, and so does an
+      // unfinished rework. A paused job the cleaner adds is paid the payout.
+      if (unfinished && !unfinishedJobOffered(job, workState)) return null;
       // Travel is paid once, with the finished job.
       const transportForLine = unfinished ? undefined : jobMeta.transportAllowances?.[options.userId];
 
@@ -907,7 +935,20 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
         typedOverride != null && hasOverride && Math.abs(pay.hours - original.hours) > 0.0001;
       // Earlier invoices may have paid part of this job while it was unfinished.
       const alreadyPaidBase = Math.min(pay.base, partPaidBase.get(job.id) ?? 0);
-      const baseAmount = baseStillOwed(pay.base, alreadyPaidBase);
+      const officeBase = baseStillOwed(pay.base, alreadyPaidBase);
+      // A paused job the cleaner added may carry their own, lower amount.
+      let baseAmount = officeBase;
+      let officeBaseAmount: number | undefined;
+      if (workState === "PAUSED" && chosenPausedIds.has(job.id)) {
+        const checked = pausedJobAmount({
+          officeBase,
+          requested: options.pausedJobAmounts?.[job.id],
+          jobLabel: `${job.property.name} (${new Date(job.scheduledDate).toLocaleDateString("en-AU", { timeZone: "Australia/Sydney" })})`,
+        });
+        if (!checked.ok) throw new Error(checked.error);
+        baseAmount = checked.base;
+        if (checked.changed) officeBaseAmount = officeBase;
+      }
       const lineAmount = Math.round((pay.total - (pay.base - baseAmount)) * 100) / 100;
 
       return {
@@ -916,6 +957,8 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
         workState,
         recordedHours: unfinished ? Math.round(timerHours * 100) / 100 : undefined,
         alreadyPaidBase: alreadyPaidBase > 0 ? alreadyPaidBase : undefined,
+        officePayRule: workState === "PAUSED" ? officePayRule(pay) : undefined,
+        officeBaseAmount,
         // Use the SCHEDULED date (matches the jobs page + the scheduledDate sort
         // order). Using completedAt here caused a job scheduled late one day but
         // completed after the Sydney midnight boundary to display as the next
@@ -960,6 +1003,7 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
       jobType: row.jobType,
       recordedHours: row.recordedHours ?? 0,
       amount: row.amount,
+      officePayRule: row.officePayRule,
     }));
   const rows = allJobRows.filter((row) => lineJobIds.has(row.jobId));
   // Counts and amounts per group, so no screen has to add lines up itself.
@@ -976,7 +1020,12 @@ export async function getCleanerInvoiceData(options: InvoiceOptions): Promise<Cl
   const partJobs: Record<string, PartJobRecord> = {};
   for (const row of rows) {
     if (row.workState === "FINISHED") continue;
-    partJobs[row.jobId] = { paidBase: row.baseAmount, hours: row.hours, state: row.workState };
+    partJobs[row.jobId] = {
+      paidBase: row.baseAmount,
+      hours: row.hours,
+      state: row.workState,
+      ...(typeof row.officeBaseAmount === "number" ? { officeBase: row.officeBaseAmount } : {}),
+    };
   }
 
   const excludedRunSet = new Set(options.excludedRunIds ?? []);
