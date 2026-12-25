@@ -39,6 +39,12 @@ export type CleanerLineWork = {
   partJob: boolean;
   /** A paused job the cleaner chose to add. */
   addedByCleaner: boolean;
+  /**
+   * The cleaner changed the amount of a paused job they added (2026-12-23):
+   * the office's figure for the same base pay. Null when the line pays the
+   * office's figure, or the snapshot predates this.
+   */
+  officeBaseAmount: number | null;
   state: "FINISHED" | "IN_PROGRESS" | "PAUSED" | "WAITING_APPROVAL" | "OTHER";
   /** A job form has been submitted for the job. */
   formSubmitted: boolean;
@@ -131,11 +137,14 @@ function recordedMinutesOf(logs: WorkJob["timeLogs"], now: Date): number | null 
   return minutes;
 }
 
-function lineWork(job: WorkJob, part: { state?: unknown } | undefined, now: Date): CleanerLineWork {
+type StoredPartJob = { state?: unknown; officeBase?: unknown };
+
+function lineWork(job: WorkJob, part: StoredPartJob | undefined, now: Date): CleanerLineWork {
   return {
     jobId: job.id,
     partJob: Boolean(part),
     addedByCleaner: part?.state === "PAUSED",
+    officeBaseAmount: part?.state === "PAUSED" ? finiteOrNull(part.officeBase) : null,
     state: workStateOf(job.status),
     formSubmitted: job.formSubmissions.length > 0,
     recordedMinutes: recordedMinutesOf(job.timeLogs, now),
@@ -193,7 +202,7 @@ export async function cleanerInvoiceLines(row: Pick<CleanerInvoiceRow, "cleanerI
       })
     : [];
   const jobById = new Map(jobs.map((job) => [job.id, job]));
-  const partJobs = ((row.lineData as { partJobs?: Record<string, { state?: unknown }> } | null)?.partJobs ?? {}) as Record<string, { state?: unknown }>;
+  const partJobs = ((row.lineData as { partJobs?: Record<string, StoredPartJob> } | null)?.partJobs ?? {}) as Record<string, StoredPartJob>;
   const now = new Date();
   return lines.map((line, index) => {
     const description = String(line.description ?? line.label ?? line.jobNumber ?? "Line");

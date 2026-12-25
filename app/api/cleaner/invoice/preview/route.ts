@@ -32,6 +32,13 @@ const schema = z.object({
   // Paused jobs the payee chose to add in the paused-jobs popup. A paused job
   // is never added without being named here.
   includedPausedJobIds: z.array(z.string().min(1)).max(500).optional(),
+  // The payee's own amount (base pay) for a paused job they added. Checked
+  // against the office's figure by getCleanerInvoiceData, which refuses a
+  // higher, zero or non-numeric amount with a message naming the job.
+  pausedJobAmounts: z
+    .record(z.string().min(1), z.number())
+    .refine((value) => Object.keys(value).length <= 500, "Too many paused job amounts.")
+    .optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -83,6 +90,7 @@ export async function POST(req: NextRequest) {
       excludedAdjustmentIds: body.excludedAdjustmentIds,
       includeStartedJobs: body.includeStartedJobs === true,
       includedPausedJobIds: body.includedPausedJobIds,
+      pausedJobAmounts: body.pausedJobAmounts,
     });
 
     return NextResponse.json(data);

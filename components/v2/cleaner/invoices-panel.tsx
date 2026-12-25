@@ -22,6 +22,7 @@
 import { postUploadForm } from "@/lib/uploads/upload-form";
 import type { PayeeAmendmentView } from "@/lib/cleaner/invoice-amend-history";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { OfficePayRule } from "@/lib/cleaner/invoice-started-jobs";
 import { cleanerExtraText, type CleanerExtraDetail } from "@/lib/pay-adjustments/invoice-text";
 import {
   Download,
@@ -56,6 +57,7 @@ import {
   FinishJobsNotice,
   JobGroupHeading,
   PausedJobsCard,
+  PausedJobAmountField,
   PausedJobsDialog,
   WorkStatePill,
   WorkSummaryLines,
@@ -90,6 +92,10 @@ interface InvoiceRow {
   recordedHours?: number;
   /** Base pay an earlier invoice already billed for this job. */
   alreadyPaidBase?: number;
+  /** A paused job: how the office set the job to be paid. */
+  officePayRule?: OfficePayRule;
+  /** A paused job whose amount the payee changed: the office's figure. */
+  officeBaseAmount?: number;
 }
 
 /** What is generated once the paused-jobs popup is answered. */
@@ -335,6 +341,9 @@ export function InvoicesPanel({
   // before a PDF is generated rather than on every button.
   const [includedPausedJobIds, setIncludedPausedJobIds] = useState<string[]>([]);
   const [pausedAsked, setPausedAsked] = useState(false);
+  // The payee's own amount for a paused job they added, as typed. Empty or
+  // absent means the office's figure; the server checks every amount.
+  const [pausedAmountsInput, setPausedAmountsInput] = useState<Record<string, string>>({});
   const [pausedNextStep, setPausedNextStep] = useState<PausedNextStep | null>(null);
   const previewRequest = useRef(0);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
@@ -413,6 +422,14 @@ export function InvoicesPanel({
         .map(([id, value]) => [id, Number(value)] as const)
         .filter(([, value]) => Number.isFinite(value) && value >= 0)
     );
+    // Sent for every paused job with a typed amount; the server uses only the
+    // ones on this invoice and refuses an amount above the office's figure.
+    const pausedJobAmounts = Object.fromEntries(
+      Object.entries(pausedAmountsInput)
+        .filter(([, value]) => value.trim() !== "")
+        .map(([id, value]) => [id, Number(value)] as const)
+        .filter(([, value]) => Number.isFinite(value))
+    );
 
     return {
       startDate: startDate || undefined,
@@ -428,6 +445,7 @@ export function InvoicesPanel({
       // started jobs.
       includeStartedJobs: true,
       includedPausedJobIds: pausedIds,
+      pausedJobAmounts,
     };
   }
 
@@ -496,6 +514,7 @@ export function InvoicesPanel({
   // A new period has its own paused jobs: the choice starts again.
   useEffect(() => {
     setIncludedPausedJobIds((prev) => (prev.length > 0 ? [] : prev));
+    setPausedAmountsInput((prev) => (Object.keys(prev).length > 0 ? {} : prev));
     setPausedAsked(false);
     setPausedNextStep(null);
   }, [startDate, endDate]);
@@ -603,6 +622,7 @@ export function InvoicesPanel({
     setExcludedJobIds([]);
     setExcludedRunIds([]);
     setIncludedPausedJobIds([]);
+    setPausedAmountsInput({});
     setPausedAsked(false);
     void loadInvoicePreview([]);
     void loadSubmissions();
@@ -612,7 +632,15 @@ export function InvoicesPanel({
   const pausedChoices: PausedJobChoice[] = [
     ...(invoicePreview?.rows ?? [])
       .filter((row) => row.workState === "PAUSED")
-      .map((row) => ({ jobId: row.jobId, date: row.date, property: row.property ?? row.jobName, jobType: row.jobType, recordedHours: row.recordedHours ?? 0, amount: row.amount })),
+      .map((row) => ({
+        jobId: row.jobId,
+        date: row.date,
+        property: row.property ?? row.jobName,
+        jobType: row.jobType,
+        recordedHours: row.recordedHours ?? 0,
+        amount: row.amount,
+        officePayRule: row.officePayRule,
+      })),
     ...(invoicePreview?.pausedJobs ?? []),
   ];
 
@@ -642,6 +670,12 @@ export function InvoicesPanel({
   function leaveOutJob(row: InvoiceRow) {
     if (row.workState === "PAUSED") {
       setIncludedPausedJobIds((prev) => prev.filter((id) => id !== row.jobId));
+      setPausedAmountsInput((prev) => {
+        if (!(row.jobId in prev)) return prev;
+        const next = { ...prev };
+        delete next[row.jobId];
+        return next;
+      });
       return;
     }
     removeJobFromInvoice(row.jobId);
@@ -1069,6 +1103,18 @@ export function InvoicesPanel({
                         <li key={detail.id} className="break-words">{cleanerExtraText(detail)}</li>
                       ))}
                     </ul>
+                  ) : null}
+
+                  {row.workState === "PAUSED" ? (
+                    <div className="mt-3">
+                      <PausedJobAmountField
+                        row={row}
+                        value={pausedAmountsInput[row.jobId] ?? ""}
+                        disabled={loadingPreview}
+                        onChange={(value) => setPausedAmountsInput((prev) => ({ ...prev, [row.jobId]: value }))}
+                        onApply={() => void loadInvoicePreview()}
+                      />
+                    </div>
                   ) : null}
 
                   <div className={unfinished ? "mt-3" : "mt-3 grid gap-3 sm:grid-cols-2"}>
