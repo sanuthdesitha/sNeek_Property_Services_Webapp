@@ -23,6 +23,18 @@ export interface ClockRuleResult {
   allowedDurationMinutes: number | null;
 }
 
+/** True when "Stop at a multiple of the assigned hours" governs this job: the rule is set and the job has assigned hours. */
+export function assignedMultipleApplies(job: ClockRuleJobInput, settings: AppSettings): boolean {
+  const multiple = Number(settings.autoClockOut.assignedHoursMultiple ?? 0);
+  return (
+    Number.isFinite(multiple) &&
+    multiple > 0 &&
+    typeof job.estimatedHours === "number" &&
+    Number.isFinite(job.estimatedHours) &&
+    job.estimatedHours > 0
+  );
+}
+
 function localCutoffUtc(scheduledDate: Date, timeValue: string, timezone: string) {
   const scheduledLocal = toZonedTime(scheduledDate, timezone);
   const datePart = scheduledLocal.toISOString().slice(0, 10);
@@ -48,15 +60,9 @@ export function resolveClockRuleForLog(params: {
   // set, a job with assigned hours stops only at that multiple of them (less
   // earlier segments). Its due or end time, midnight, the estimate switch and
   // the maximum job length do not apply to it. 0 = off: unchanged below.
-  const multiple = Number(settings.autoClockOut.assignedHoursMultiple ?? 0);
-  if (
-    Number.isFinite(multiple) &&
-    multiple > 0 &&
-    typeof job.estimatedHours === "number" &&
-    Number.isFinite(job.estimatedHours) &&
-    job.estimatedHours > 0
-  ) {
-    const totalAllowedMinutes = Math.max(0, Math.round(job.estimatedHours * multiple * 60) - completedDurationMinutes);
+  if (assignedMultipleApplies(job, settings)) {
+    const multiple = Number(settings.autoClockOut.assignedHoursMultiple);
+    const totalAllowedMinutes = Math.max(0, Math.round(Number(job.estimatedHours) * multiple * 60) - completedDurationMinutes);
     candidates.push({ at: addMinutes(startedAt, totalAllowedMinutes), source: "ASSIGNED_MULTIPLE" });
     return pickCutoff(candidates, startedAt);
   }
@@ -138,10 +144,16 @@ export function buildClockReview(params: {
   now?: Date;
 }) {
   const now = params.now ?? new Date();
+  // "Stop at a multiple of the assigned hours" is a limit on the whole job, so
+  // on submit it counts earlier segments, as the auto clock-out sweep does.
+  // The other rules keep their earlier submit behaviour (current segment only).
   const rule = resolveClockRuleForLog({
     job: params.job,
     startedAt: params.startedAt,
     settings: params.settings,
+    completedDurationMinutes: assignedMultipleApplies(params.job, params.settings)
+      ? params.completedDurationMinutes
+      : undefined,
   });
   const runningDurationMinutes = minutesBetween(params.startedAt, now);
   const cappedRunningDurationMinutes =

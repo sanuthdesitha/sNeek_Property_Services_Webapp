@@ -84,6 +84,40 @@ describe("clock cutoff at four times the assigned hours", () => {
   });
 });
 
+describe("submitting a job that was paused and resumed", () => {
+  const four = settingsWith({ assignedHoursMultiple: 4 });
+
+  it("counts earlier segments on submit, as the sweep does", () => {
+    // 2 assigned hours × 4 = 480 minutes; 300 already worked before this segment.
+    const later = new Date(startedAt.getTime() + 4 * 3600_000);
+    const review = buildClockReview({ job, startedAt, completedDurationMinutes: 300, settings: four, now: later });
+    const sweep = resolveClockRuleForLog({ job, startedAt, settings: four, completedDurationMinutes: 300 });
+    expect(review.allowedDurationMinutes).toBe(180);
+    expect(review.allowedDurationMinutes).toBe(sweep.allowedDurationMinutes);
+    expect(review.cutoffAt?.getTime()).toBe(sweep.cutoffAt?.getTime());
+    expect(review.exceedsAllowedDuration).toBe(true);
+    expect(review.cappedRunningDurationMinutes).toBe(180);
+    expect(review.cappedTotalDurationMinutes).toBe(480);
+  });
+
+  it("keeps the earlier submit behaviour when the rule is off", () => {
+    const tenHoursLater = new Date(startedAt.getTime() + 10 * 3600_000);
+    const off = settingsWith({ assignedHoursMultiple: 0 });
+    const job8 = { ...job, dueTime: null };
+    const review = buildClockReview({ job: job8, startedAt, completedDurationMinutes: 300, settings: off, now: tenHoursLater });
+    // The 8-hour maximum is still measured from this segment alone on submit (unchanged).
+    expect(review.source).toBe("MAX_JOB_LENGTH");
+    expect(review.allowedDurationMinutes).toBe(8 * 60);
+  });
+
+  it("keeps the earlier submit behaviour for a job with no assigned hours", () => {
+    const later = new Date(startedAt.getTime() + 10 * 3600_000);
+    const review = buildClockReview({ job: { ...job, estimatedHours: null, dueTime: null }, startedAt, completedDurationMinutes: 300, settings: four, now: later });
+    expect(review.source).toBe("MAX_JOB_LENGTH");
+    expect(review.allowedDurationMinutes).toBe(8 * 60);
+  });
+});
+
 describe("the stored setting", () => {
   const stored = (autoClockOut: unknown) =>
     getTransactionAppSettings({ appSetting: { findUnique: async () => ({ value: { autoClockOut } }) } } as never);
