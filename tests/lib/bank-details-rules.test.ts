@@ -85,7 +85,7 @@ describe("planBankWrite", () => {
   });
 
   it("refuses a BSB that is not six digits and an account number out of range", () => {
-    expect(refusal(() => planBankWrite({ submitted: { bsb: "06224", accountNumber: "12345678" }, confirmation: null, formRecord: null })).code).toBe("BANK_FORMAT");
+    expect(refusal(() => planBankWrite({ submitted: { bsb: "00024", accountNumber: "12345678" }, confirmation: null, formRecord: null })).code).toBe("BANK_FORMAT");
     expect(refusal(() => planBankWrite({ submitted: { bsb: "000245", accountNumber: "12345" }, confirmation: null, formRecord: null })).field).toBe("accountNumber");
   });
 
