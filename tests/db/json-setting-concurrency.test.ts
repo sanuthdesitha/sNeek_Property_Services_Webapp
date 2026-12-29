@@ -47,12 +47,12 @@ describe.skipIf(!url)("saves to a shared settings row at the same moment", () =>
     const id = ids[0];
     await Promise.all([
       upsertUserExtendedProfile(id, { department: "Operations" }),
-      upsertUserExtendedProfile(id, { bankDetails: { accountName: "Test", bankName: "Bank", bsb: "062245", accountNumber: "10614398" } }),
+      upsertUserExtendedProfile(id, { bankDetails: { accountName: "Test", bankName: "Bank", bsb: "000245", accountNumber: "12345678" } }),
       upsertUserExtendedProfile(id, { baseLocation: "Sydney" }),
     ]);
     const profile = await getUserExtendedProfile(id);
     expect(profile).toMatchObject({ department: "Operations", baseLocation: "Sydney", address: "0 Test Street" });
-    expect(profile?.bankDetails?.bsb).toBe("062245");
+    expect(profile?.bankDetails?.bsb).toBe("000245");
   });
 
   it("keeps every person's sign-in state when forty are saved together", async () => {

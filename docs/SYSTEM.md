@@ -4652,7 +4652,7 @@ The app refuses to be framed (`X-Frame-Options: DENY`, CSP `frame-ancestors 'non
 
 ## Bank details: two records kept the same (2026-12-20)
 
-**Why.** A cleaner's BSB read 062225 in the pay record and 062245 in the profile record. No code changes a digit: the numbers were typed on two screens, saved to two places, and nothing compared them.
+**Why.** A cleaner's BSB read 000225 in the pay record and 000245 in the profile record. No code changes a digit: the numbers were typed on two screens, saved to two places, and nothing compared them.
 
 **The two records.** The pay record is the User row (`bankBsb`, `bankAccountNumber`, `bankAccountName`): pay runs (`lib/payroll/engine.ts`), ABA files (`lib/payroll/aba.ts`) and cleaner invoices (`lib/cleaner/invoice.ts`) read it. The profile record is `bankDetails` in the extended profile (`lib/accounts/user-details.ts`): onboarding and the office account editor read it. Before this change `PATCH /api/me/profile` wrote only the pay record, and `PATCH /api/me/onboarding`, `PATCH /api/admin/users/[id]` and account creation wrote only the profile record, so an office correction never reached payroll.
 
@@ -4709,6 +4709,10 @@ A second deployment of the same image on a recent copy of production data, for t
 - **Migrations by hand, beta first** (`scripts/migrate-once.sh`): on beta it first confirms the mark; elsewhere it refuses without `SNEEK_BETA_MIGRATED=yes`.
 
 ## Change Log
+
+### 2026-12-29 — MIT licence
+
+- `LICENSE` (MIT) at the root, named in `package.json` and the README. Fonts and `.claude/skills` keep their own licences. Test fixtures use invented details only; never copy a real person's details into tests, docs or commit messages, because the repository is public.
 
 ### 2026-12-22 — QA can inspect and submit before the cleaner submits
 

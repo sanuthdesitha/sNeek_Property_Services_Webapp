@@ -1,6 +1,6 @@
 /**
- * Bank details safeguards (2026-12-20). A cleaner's BSB was 062225 in the pay
- * record and 062245 in the profile record: two screens, two saves, nothing
+ * Bank details safeguards (2026-12-20). A cleaner's BSB was 000225 in the pay
+ * record and 000245 in the profile record: two screens, two saves, nothing
  * comparing them. These are the rules that now stop it.
  */
 import { describe, expect, it } from "vitest";
@@ -13,7 +13,7 @@ import {
 } from "@/lib/banking/bank-details";
 import { bankConfirmationPayload, bankNumberProblems, bankNumbersChanged, emptyBankNumberDraft } from "@/lib/banking/bank-form";
 
-const onFile = { bsb: "062225", accountNumber: "10614398" };
+const onFile = { bsb: "000225", accountNumber: "12345678" };
 
 function refusal(run: () => unknown): BankDetailsError {
   try {
@@ -27,13 +27,13 @@ function refusal(run: () => unknown): BankDetailsError {
 
 describe("planBankWrite", () => {
   it("leaves the numbers alone when the form did not change them", () => {
-    expect(planBankWrite({ submitted: { bsb: "062-225", accountNumber: "1061 4398" }, confirmation: null, formRecord: onFile })).toEqual({
+    expect(planBankWrite({ submitted: { bsb: "000-225", accountNumber: "1234 5678" }, confirmation: null, formRecord: onFile })).toEqual({
       action: "leave-numbers",
     });
   });
 
   it("refuses a changed BSB that was typed once", () => {
-    const error = refusal(() => planBankWrite({ submitted: { ...onFile, bsb: "062245" }, confirmation: null, formRecord: onFile }));
+    const error = refusal(() => planBankWrite({ submitted: { ...onFile, bsb: "000245" }, confirmation: null, formRecord: onFile }));
     expect(error.code).toBe("BANK_CONFIRM_REQUIRED");
     expect(error.field).toBe("bsb");
   });
@@ -41,8 +41,8 @@ describe("planBankWrite", () => {
   it("refuses when the second BSB entry differs by one digit", () => {
     const error = refusal(() =>
       planBankWrite({
-        submitted: { bsb: "062245", accountNumber: "10614398" },
-        confirmation: { bsb: "062225", accountNumber: "10614398" },
+        submitted: { bsb: "000245", accountNumber: "12345678" },
+        confirmation: { bsb: "000225", accountNumber: "12345678" },
         formRecord: null,
       }),
     );
@@ -53,8 +53,8 @@ describe("planBankWrite", () => {
   it("refuses when the second account number entry differs", () => {
     const error = refusal(() =>
       planBankWrite({
-        submitted: { bsb: "062245", accountNumber: "10614398" },
-        confirmation: { bsb: "062245", accountNumber: "10614389" },
+        submitted: { bsb: "000245", accountNumber: "12345678" },
+        confirmation: { bsb: "000245", accountNumber: "12345687" },
         formRecord: null,
       }),
     );
@@ -64,7 +64,7 @@ describe("planBankWrite", () => {
 
   it("needs both numbers typed twice even when only one changed", () => {
     const error = refusal(() =>
-      planBankWrite({ submitted: { ...onFile, bsb: "062245" }, confirmation: { bsb: "062245" }, formRecord: onFile }),
+      planBankWrite({ submitted: { ...onFile, bsb: "000245" }, confirmation: { bsb: "000245" }, formRecord: onFile }),
     );
     expect(error.code).toBe("BANK_CONFIRM_REQUIRED");
     expect(error.field).toBe("accountNumber");
@@ -73,11 +73,11 @@ describe("planBankWrite", () => {
   it("writes both records, digits only, when both entries agree", () => {
     expect(
       planBankWrite({
-        submitted: { bsb: "062-245", accountNumber: "1061 4398" },
-        confirmation: { bsb: "062245", accountNumber: "10614398" },
+        submitted: { bsb: "000-245", accountNumber: "1234 5678" },
+        confirmation: { bsb: "000245", accountNumber: "12345678" },
         formRecord: onFile,
       }),
-    ).toEqual({ action: "write-both", numbers: { bsb: "062245", accountNumber: "10614398" } });
+    ).toEqual({ action: "write-both", numbers: { bsb: "000245", accountNumber: "12345678" } });
   });
 
   it("treats untouched numbers typed twice as a deliberate re-entry", () => {
@@ -85,8 +85,8 @@ describe("planBankWrite", () => {
   });
 
   it("refuses a BSB that is not six digits and an account number out of range", () => {
-    expect(refusal(() => planBankWrite({ submitted: { bsb: "06224", accountNumber: "10614398" }, confirmation: null, formRecord: null })).code).toBe("BANK_FORMAT");
-    expect(refusal(() => planBankWrite({ submitted: { bsb: "062245", accountNumber: "12345" }, confirmation: null, formRecord: null })).field).toBe("accountNumber");
+    expect(refusal(() => planBankWrite({ submitted: { bsb: "00024", accountNumber: "12345678" }, confirmation: null, formRecord: null })).code).toBe("BANK_FORMAT");
+    expect(refusal(() => planBankWrite({ submitted: { bsb: "000245", accountNumber: "12345" }, confirmation: null, formRecord: null })).field).toBe("accountNumber");
   });
 
   it("lets the numbers be cleared without a second entry", () => {
@@ -99,13 +99,13 @@ describe("planBankWrite", () => {
 
 describe("compareBankRecords", () => {
   it("names the field that differs", () => {
-    const comparison = compareBankRecords(onFile, { bsb: "062-245", accountNumber: "10614398" });
+    const comparison = compareBankRecords(onFile, { bsb: "000-245", accountNumber: "12345678" });
     expect(comparison).toEqual({ state: "differs", fields: ["BSB"] });
     expect(bankMismatchMessage(comparison)).toBe("The BSB is different in the two bank records.");
   });
 
   it("ignores spacing and dashes", () => {
-    expect(compareBankRecords(onFile, { bsb: "062-225", accountNumber: "1061 4398" })).toEqual({ state: "match" });
+    expect(compareBankRecords(onFile, { bsb: "000-225", accountNumber: "1234 5678" })).toEqual({ state: "match" });
   });
 
   it("does not call one filled record a conflict, and says which holds the numbers", () => {
@@ -116,7 +116,7 @@ describe("compareBankRecords", () => {
   });
 
   it("names both fields when both differ", () => {
-    expect(bankMismatchMessage(compareBankRecords(onFile, { bsb: "062245", accountNumber: "1" }))).toBe(
+    expect(bankMismatchMessage(compareBankRecords(onFile, { bsb: "000245", accountNumber: "1" }))).toBe(
       "The BSB and account number are different in the two bank records.",
     );
   });
@@ -131,15 +131,15 @@ describe("what the form shows", () => {
   });
 
   it("asks for the second entry once a number changes, and flags a different one", () => {
-    const draft = { ...emptyBankNumberDraft(onFile), bsb: "062245" };
+    const draft = { ...emptyBankNumberDraft(onFile), bsb: "000245" };
     expect(bankNumberProblems(draft, onFile)).toEqual({
       bsbConfirm: "Type the BSB again.",
       accountNumberConfirm: "Type the account number again.",
     });
-    expect(bankNumberProblems({ ...draft, bsbConfirm: "062225", accountNumberConfirm: "10614398" }, onFile)).toEqual({
+    expect(bankNumberProblems({ ...draft, bsbConfirm: "000225", accountNumberConfirm: "12345678" }, onFile)).toEqual({
       bsbConfirm: "This is different from the BSB above. Check both.",
     });
-    expect(bankNumberProblems({ ...draft, bsbConfirm: "062245", accountNumberConfirm: "10614398" }, onFile)).toEqual({});
+    expect(bankNumberProblems({ ...draft, bsbConfirm: "000245", accountNumberConfirm: "12345678" }, onFile)).toEqual({});
   });
 
   it("asks for the second entry when the two records disagree, even untouched", () => {
@@ -149,7 +149,7 @@ describe("what the form shows", () => {
   });
 
   it("formats a six digit BSB and leaves anything else as typed", () => {
-    expect(formatBsb("062245")).toBe("062-245");
+    expect(formatBsb("000245")).toBe("000-245");
     expect(formatBsb("0622")).toBe("0622");
   });
 });

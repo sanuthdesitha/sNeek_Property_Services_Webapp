@@ -44,7 +44,7 @@ export function digitsOnly(value: string | null | undefined): string {
   return String(value ?? "").replace(/\D/g, "");
 }
 
-/** "062245" as "062-245"; anything that is not six digits is returned as typed. */
+/** "000245" as "000-245"; anything that is not six digits is returned as typed. */
 export function formatBsb(value: string | null | undefined): string {
   const digits = digitsOnly(value);
   return digits.length === 6 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : String(value ?? "").trim();

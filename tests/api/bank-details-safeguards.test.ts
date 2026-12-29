@@ -74,15 +74,15 @@ import * as profileRoute from "@/app/api/me/profile/route";
 import * as onboardingRoute from "@/app/api/me/onboarding/route";
 import * as adminRoute from "@/app/api/admin/users/[id]/route";
 
-const PAY = { bsb: "062225", accountNumber: "10614398" };
-const PROFILE: ExtendedBank = { accountName: "M Perera", bankName: "Commonwealth Bank", bsb: "062245", accountNumber: "10614398" };
+const PAY = { bsb: "000225", accountNumber: "12345678" };
+const PROFILE: ExtendedBank = { accountName: "J Citizen", bankName: "Commonwealth Bank", bsb: "000245", accountNumber: "12345678" };
 
 function cleaner(bank: { bsb: string; accountNumber: string } | null): UserRow {
   return {
     id: "cleaner-1",
     role: "CLEANER",
     email: "cleaner@example.test",
-    name: "M Perera",
+    name: "J Citizen",
     phone: null,
     image: null,
     isActive: true,
@@ -91,7 +91,7 @@ function cleaner(bank: { bsb: string; accountNumber: string } | null): UserRow {
     passwordHash: null,
     bankBsb: bank?.bsb ?? null,
     bankAccountNumber: bank?.accountNumber ?? null,
-    bankAccountName: bank ? "M Perera" : null,
+    bankAccountName: bank ? "J Citizen" : null,
   };
 }
 
@@ -122,7 +122,7 @@ beforeEach(() => {
 
 describe("PATCH /api/me/profile", () => {
   it("refuses a changed BSB that was typed once, and writes nothing", async () => {
-    const res = await profileRoute.PATCH(patch({ bankBsb: "062245" }));
+    const res = await profileRoute.PATCH(patch({ bankBsb: "000245" }));
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: "BANK_CONFIRM_REQUIRED", field: "bsb" });
     expect(m.userUpdate).not.toHaveBeenCalled();
@@ -131,7 +131,7 @@ describe("PATCH /api/me/profile", () => {
 
   it("refuses when the second entry is a digit off", async () => {
     const res = await profileRoute.PATCH(
-      patch({ bankBsb: "062245", bankBsbConfirm: "062225", bankAccountNumber: "10614398", bankAccountNumberConfirm: "10614398" }),
+      patch({ bankBsb: "000245", bankBsbConfirm: "000225", bankAccountNumber: "12345678", bankAccountNumberConfirm: "12345678" }),
     );
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: "BANK_CONFIRM_MISMATCH", field: "bsb" });
@@ -140,20 +140,20 @@ describe("PATCH /api/me/profile", () => {
 
   it("writes the pay record and the profile record together when both entries agree", async () => {
     const res = await profileRoute.PATCH(
-      patch({ bankBsb: "062-245", bankBsbConfirm: "062245", bankAccountNumber: "10614398", bankAccountNumberConfirm: "10614398" }),
+      patch({ bankBsb: "000-245", bankBsbConfirm: "000245", bankAccountNumber: "12345678", bankAccountNumberConfirm: "12345678" }),
     );
     expect(res.status).toBe(200);
     const { payWrites, profileWrites } = writes();
-    expect(payWrites).toEqual([{ bankBsb: "062245", bankAccountNumber: "10614398", bankAccountName: "M Perera" }]);
-    expect(profileWrites).toEqual([{ accountName: "M Perera", bankName: "Commonwealth Bank", bsb: "062245", accountNumber: "10614398" }]);
+    expect(payWrites).toEqual([{ bankBsb: "000245", bankAccountNumber: "12345678", bankAccountName: "J Citizen" }]);
+    expect(profileWrites).toEqual([{ accountName: "J Citizen", bankName: "Commonwealth Bank", bsb: "000245", accountNumber: "12345678" }]);
     const audit = m.audit.mock.calls.map(([args]) => (args as { data: { action: string; after: unknown } }).data);
     expect(audit).toHaveLength(1);
     expect(audit[0].action).toBe("UPDATE_BANK_DETAILS");
-    expect(JSON.stringify(audit[0])).not.toContain("062245");
+    expect(JSON.stringify(audit[0])).not.toContain("000245");
   });
 
   it("does not touch either bank record when another field is saved with the numbers unchanged", async () => {
-    const res = await profileRoute.PATCH(patch({ suburb: "Parramatta", bankBsb: "062225", bankAccountNumber: "10614398" }));
+    const res = await profileRoute.PATCH(patch({ suburb: "Parramatta", bankBsb: "000225", bankAccountNumber: "12345678" }));
     expect(res.status).toBe(200);
     expect(writes()).toEqual({ payWrites: [], profileWrites: [] });
     expect(m.userUpdate).toHaveBeenCalledTimes(1);
@@ -161,12 +161,12 @@ describe("PATCH /api/me/profile", () => {
 });
 
 describe("PATCH /api/me/onboarding", () => {
-  const bank = { accountName: "M Perera", bankName: "Commonwealth Bank" };
+  const bank = { accountName: "J Citizen", bankName: "Commonwealth Bank" };
 
   it("refuses new numbers typed once", async () => {
     m.store.user = cleaner(null);
     m.store.bank = null;
-    const res = await onboardingRoute.PATCH(patch({ bankDetails: { ...bank, bsb: "062245", accountNumber: "10614398" } }));
+    const res = await onboardingRoute.PATCH(patch({ bankDetails: { ...bank, bsb: "000245", accountNumber: "12345678" } }));
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: "BANK_CONFIRM_REQUIRED" });
     expect(m.upsertExtended).not.toHaveBeenCalled();
@@ -176,12 +176,12 @@ describe("PATCH /api/me/onboarding", () => {
     m.store.user = cleaner(null);
     m.store.bank = null;
     const res = await onboardingRoute.PATCH(
-      patch({ bankDetails: { ...bank, bsb: "062245", accountNumber: "10614398", bsbConfirm: "062245", accountNumberConfirm: "10614398" } }),
+      patch({ bankDetails: { ...bank, bsb: "000245", accountNumber: "12345678", bsbConfirm: "000245", accountNumberConfirm: "12345678" } }),
     );
     expect(res.status).toBe(200);
     const { payWrites, profileWrites } = writes();
-    expect(payWrites).toEqual([{ bankBsb: "062245", bankAccountNumber: "10614398", bankAccountName: "M Perera" }]);
-    expect(profileWrites.at(-1)).toEqual({ ...bank, bsb: "062245", accountNumber: "10614398" });
+    expect(payWrites).toEqual([{ bankBsb: "000245", bankAccountNumber: "12345678", bankAccountName: "J Citizen" }]);
+    expect(profileWrites.at(-1)).toEqual({ ...bank, bsb: "000245", accountNumber: "12345678" });
   });
 
   it("leaves two records that disagree as they are when the numbers were not touched", async () => {
@@ -196,10 +196,10 @@ describe("PATCH /api/me/onboarding", () => {
 
 describe("PATCH /api/admin/users/[id]", () => {
   const params = { params: { id: "cleaner-1" } };
-  const names = { accountName: "M Perera", bankName: "Commonwealth Bank" };
+  const names = { accountName: "J Citizen", bankName: "Commonwealth Bank" };
 
   it("holds the office to the same rule: a changed number typed once is refused", async () => {
-    const res = await adminRoute.PATCH(patch({ bankDetails: { ...names, bsb: "062225", accountNumber: "10614398" } }), params);
+    const res = await adminRoute.PATCH(patch({ bankDetails: { ...names, bsb: "000225", accountNumber: "12345678" } }), params);
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: "BANK_CONFIRM_REQUIRED", field: "bsb" });
     expect(writes()).toEqual({ payWrites: [], profileWrites: [] });
@@ -207,16 +207,16 @@ describe("PATCH /api/admin/users/[id]", () => {
 
   it("writes the pay record too when the office types the numbers twice", async () => {
     const res = await adminRoute.PATCH(
-      patch({ bankDetails: { ...names, bsb: "062245", accountNumber: "10614398", bsbConfirm: "062245", accountNumberConfirm: "10614398" } }),
+      patch({ bankDetails: { ...names, bsb: "000245", accountNumber: "12345678", bsbConfirm: "000245", accountNumberConfirm: "12345678" } }),
       params,
     );
     expect(res.status).toBe(200);
     const { payWrites } = writes();
-    expect(payWrites).toEqual([{ bankBsb: "062245", bankAccountNumber: "10614398", bankAccountName: "M Perera" }]);
+    expect(payWrites).toEqual([{ bankBsb: "000245", bankAccountNumber: "12345678", bankAccountName: "J Citizen" }]);
   });
 
   it("saving another field with the numbers untouched never changes the pay record", async () => {
-    const res = await adminRoute.PATCH(patch({ jobTitle: "Lead cleaner", bankDetails: { ...names, bsb: "062245", accountNumber: "10614398" } }), params);
+    const res = await adminRoute.PATCH(patch({ jobTitle: "Lead cleaner", bankDetails: { ...names, bsb: "000245", accountNumber: "12345678" } }), params);
     expect(res.status).toBe(200);
     expect(writes().payWrites).toEqual([]);
   });
