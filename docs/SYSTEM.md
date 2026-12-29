@@ -4710,6 +4710,10 @@ A second deployment of the same image on a recent copy of production data, for t
 
 ## Change Log
 
+### 2026-12-29 — MIT licence
+
+- `LICENSE` (MIT) at the root, named in `package.json` and the README. Fonts and `.claude/skills` keep their own licences. Test fixtures use invented details only; never copy a real person's details into tests, docs or commit messages, because the repository is public.
+
 ### 2026-12-22 — QA can inspect and submit before the cleaner submits
 
 - An inspector assigned to a job can start from the inspection page while the clean is still open (Start inspection now, with a reason), grade it and submit. The job stays open for the cleaner, and the result is applied when they submit. Score edits and QA reset no longer change the status of a clean that is still open. No schema change. See "Inspecting and submitting before the cleaner submits (2026-12-22)".

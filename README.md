@@ -138,3 +138,7 @@ npm run workers:dev
 | `report-generate` | On-demand (triggered on job submission) |
 
 `npm run start` runs the automation worker beside the web server (`scripts/embedded-worker.cjs`), so a single container runs iCal sync and other scheduled work. Set `SNEEK_WORKERS_DISABLED=true` on the web process when you run a dedicated worker service instead; that worker needs explicit `SNEEK_WORKERS_ENABLED=true` and no master/per-job disable switch blocking it. Production uses `npm run workers:start`; `npm run workers:ical` limits this process to iCal only. Page navigation never schedules work. See [runtime verification](docs/ops/scheduler-and-mobile-outbox.md#unattended-ical-follow-up-2026-10-23) before calling a deployment healthy.
+
+## Licence
+
+[MIT](LICENSE). Third-party files keep their own licences: the fonts in `app/fonts` and the skills in `.claude/skills`.

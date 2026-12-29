@@ -3541,3 +3541,9 @@ Migration `20261203120000_video_compression` (additive). SYSTEM.md › A6 "Video
 - **Tours:** `qa.inspection` and `qa.today` at version 3.
 - **Verified:** TypeScript clean; full suite 1,336 files passed, 1 skipped (13,904 tests); production build. Chromium at 390 (light) and 1280 (dark): start with a reason, remote review, grade, sign and submit; the job stayed IN_PROGRESS with the result saved; one h1, one main, no overflow. A blocked start kept the reason. With the job marked submitted mid-inspection, the page kept the step and typed notes.
 - **Not checked:** the cleaner's form submitted from the browser after an early inspection (covered by the route and database tests); production deployment.
+
+## 2026-12-29 — MIT licence
+
+- **Changed:** MIT `LICENSE`, `package.json` and README; bank details test fixtures tidied to plainly invented values. No application behaviour changed.
+- **Checked:** TypeScript and the bank details tests (unit, route and PostgreSQL).
+- **Not run:** the full suite, production build and browser checks, as no runtime code changed.
