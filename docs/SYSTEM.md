@@ -4714,6 +4714,10 @@ A second deployment of the same image on a recent copy of production data, for t
 
 ## Change Log
 
+### 2026-12-29 — MIT licence
+
+- `LICENSE` (MIT) at the root, named in `package.json` and the README. Fonts and `.claude/skills` keep their own licences. Test fixtures use invented details only; never copy a real person's details into tests, docs or commit messages, because the repository is public.
+
 ### 2026-12-23 — Auto clock-out: optional stop at a multiple of the assigned hours
 
 - Owner: auto clock-outs should not happen just because a clean runs past its assigned duration; only after about four times it, or a clearly unusual length. New scheduling rule "Stop at a multiple of the assigned hours" (Settings › Operations › Scheduling rules, Jobs › Clocks and sweeps): set to 4, a job with assigned hours stops only at four times them, not at its due or end time, midnight or the 8-hour maximum. Jobs with no assigned hours keep today's rules; leaving the site still stops a clock; the 24-hour auto-pause still applies.

@@ -3572,3 +3572,8 @@ Migration `20261203120000_video_compression` (additive). SYSTEM.md › A6 "Video
 - **Submit review (follow-up, PR review comment by an automated reviewer, 2026-12-27):** `buildClockReview` did not pass earlier segments to the rule, so on submit a resumed job got the full multiple again on its last segment. It now passes them when the multiple applies (`assignedMultipleApplies`, shared with the sweep). With the rule off, or for a job with no assigned hours, submit is unchanged: the estimate and maximum are still measured from the current segment only (pre-existing, left for the owner to decide, as it would change how much time is kept today). Tests: 3 added to `tests/lib/auto-clockout-assigned-multiple.test.ts` (submit equals the sweep with earlier segments; off and no-hours unchanged); the first fails without the fix.
 - **Tours:** the Scheduling rules page has no tour; recorded in `lib/tutorials/releases.ts`.
 
+## 2026-12-29 — MIT licence
+
+- **Changed:** MIT `LICENSE`, `package.json` and README; bank details test fixtures tidied to plainly invented values. No application behaviour changed.
+- **Checked:** TypeScript and the bank details tests (unit, route and PostgreSQL).
+- **Not run:** the full suite, production build and browser checks, as no runtime code changed.
