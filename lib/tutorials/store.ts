@@ -7,7 +7,8 @@
  * Callers decide WHO: routes pass the genuinely signed-in person and refuse to
  * record while testing as someone else (see app/api/me/tours).
  */
-import type { Prisma, PrismaClient, TourProgress } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import type { PrismaClient, TourProgress } from "@prisma/client";
 import { findTour, TOURS } from "./registry";
 import { effectiveVersion } from "./engine";
 import type {
@@ -133,10 +134,52 @@ export async function recordTourProgress(db: TourDb, userId: string, input: Prog
   const seen = input.seenSteps.filter((id) => known.has(id));
   const missing = input.missingSteps.filter((id) => known.has(id));
 
+  const write: TourProgressWrite = {
+    userId,
+    tourKey: tour.key,
+    version,
+    status: input.status,
+    seen,
+    missing,
+    currentStep: input.currentStep,
+  };
+  try {
+    return await mergeTourProgress(db, write);
+  } catch (error) {
+    // Two first saves for the same person and tour can both find no row; the
+    // second create then hits the (userId, tourKey) unique index. Its
+    // transaction is rolled back, so read again and merge onto the row the
+    // first save created. A second conflict is not expected and is reported.
+    if (!isUniqueViolation(error)) throw error;
+    return mergeTourProgress(db, write);
+  }
+}
+
+type TourProgressWrite = {
+  userId: string;
+  tourKey: string;
+  version: number;
+  status: ProgressInput["status"];
+  seen: string[];
+  missing: string[];
+  currentStep: number;
+};
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+}
+
+/** Read the person's row for this tour and merge the write into it, or create it. */
+async function mergeTourProgress(db: TourDb, write: TourProgressWrite): Promise<TourProgressRecord> {
+  const { userId, tourKey, version, status, seen, missing, currentStep } = write;
   return db.$transaction(async (tx) => {
-    const existing = await tx.tourProgress.findUnique({ where: { userId_tourKey: { userId, tourKey: tour.key } } });
+    // Lock the row (if any) so simultaneous saves merge one after another:
+    // without it two updates read the same row and the later write can undo a
+    // DONE the earlier one recorded. The read after the lock sees that commit.
+    await tx.$queryRaw`SELECT id FROM "TourProgress" WHERE "userId" = ${userId} AND "tourKey" = ${tourKey} FOR UPDATE`;
+    const existing = await tx.tourProgress.findUnique({ where: { userId_tourKey: { userId, tourKey } } });
     const now = new Date();
-    if (existing && existing.status === "DONE" && existing.version >= version && input.status !== "DONE") {
+    if (existing && existing.status === "DONE" && existing.version >= version && status !== "DONE") {
       const merged = await tx.tourProgress.update({
         where: { id: existing.id },
         data: { seenSteps: union(existing.seenSteps, seen), missingSteps: union(existing.missingSteps, missing) },
@@ -146,16 +189,16 @@ export async function recordTourProgress(db: TourDb, userId: string, input: Prog
     const sameVersion = existing && existing.version === version;
     const data = {
       version,
-      status: input.status,
+      status,
       seenSteps: sameVersion ? union(existing.seenSteps, seen) : seen,
       missingSteps: sameVersion ? union(existing.missingSteps, missing) : missing,
-      currentStep: input.currentStep,
-      startedAt: existing?.startedAt ?? (input.status === "NOT_STARTED" ? null : now),
-      completedAt: input.status === "DONE" ? now : existing?.completedAt ?? null,
+      currentStep,
+      startedAt: existing?.startedAt ?? (status === "NOT_STARTED" ? null : now),
+      completedAt: status === "DONE" ? now : existing?.completedAt ?? null,
     };
     const row = existing
       ? await tx.tourProgress.update({ where: { id: existing.id }, data })
-      : await tx.tourProgress.create({ data: { ...data, userId, tourKey: tour.key } });
+      : await tx.tourProgress.create({ data: { ...data, userId, tourKey } });
     return toRecord(row);
   });
 }

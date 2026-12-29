@@ -24,6 +24,28 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    release: "2026.12.23-clock-assigned-multiple",
+    date: "2026-12-23",
+    author: "Auto clock-out at a multiple of the assigned hours",
+    items: [
+      {
+        change: "Settings › Scheduling rules › Jobs: new rule \"Stop at a multiple of the assigned hours\" (off until published); the cleaner's clock message names it when it applies.",
+        noVisibleChange: "The Scheduling rules page has no tour, and no tour step points at the cleaner's clock message.",
+      },
+    ],
+  },
+  {
+    release: "2026.12.23-paused-job-amounts",
+    date: "2026-12-23",
+    author: "Paused jobs paid as the office set the job",
+    items: [
+      {
+        change: "Pay › Invoices: a paused job the cleaner adds is paid as the office set the job (fixed pay, pay hours or clocked time), with an amount field to lower it; the office review shows the office's figure beside a changed amount.",
+        noVisibleChange: "The change is on the Invoices tab of Pay and the office's cleaner invoice review. The Request extra pay tour covers the Requests tab, where no control changed; the review page has no tour.",
+      },
+    ],
+  },
+  {
     release: "2026.12.22-inspect-before-submission",
     date: "2026-12-22",
     author: "QA inspections before the cleaner submits",

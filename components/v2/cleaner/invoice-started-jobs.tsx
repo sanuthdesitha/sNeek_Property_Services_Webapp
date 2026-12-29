@@ -6,7 +6,9 @@
  *
  * - Started jobs are on the invoice for the time recorded so far.
  * - Paused jobs are added only when the payee ticks them in the popup, which
- *   opens before a PDF is generated.
+ *   opens before a PDF is generated. They are paid as the office set the job
+ *   (fixed pay, pay hours or clocked time), and the payee may lower the
+ *   amount of each one they add (owner request 2026-12-23).
  * - Finishing the job and sending its form is compulsory, and that is said
  *   every time; it never stops the invoice being sent.
  *
@@ -16,7 +18,8 @@
 import { useEffect, useState } from "react";
 import { EButton } from "@/components/v2/ui/primitives";
 import { EModal } from "@/components/v2/admin/estate-kit";
-import { ECheckbox } from "@/components/v2/cleaner/fields";
+import { ECheckbox, EField, EInput } from "@/components/v2/cleaner/fields";
+import type { OfficePayRule } from "@/lib/cleaner/invoice-started-jobs";
 import { EToneNotice, ETonePill } from "@/components/v2/ui/tone-band";
 
 export type InvoiceWorkGroup = "FINISHED" | "STARTED" | "PAUSED";
@@ -28,6 +31,8 @@ export type PausedJobChoice = {
   jobType: string;
   recordedHours: number;
   amount: number;
+  /** How the office set the job to be paid; `amount` follows it. */
+  officePayRule?: OfficePayRule;
 };
 
 export type InvoiceWorkSummary = {
@@ -76,7 +81,7 @@ const GROUP_TEXT: Record<InvoiceWorkGroup, { title: string; hint: string | null 
   },
   PAUSED: {
     title: "Paused, added by you",
-    hint: "Paid for the time recorded so far. The rest is paid on a later invoice, once the job is finished.",
+    hint: "Paid as the office set each job. You can lower an amount. Anything still owed is paid once the job is finished.",
   },
 };
 
@@ -136,6 +141,106 @@ export function WorkSummaryLines({ summary, total }: { summary: InvoiceWorkSumma
         <dd className="e-numeral">{money(total)}</dd>
       </div>
     </dl>
+  );
+}
+
+/** How the office pays a job, in the payee's words. */
+export const OFFICE_PAY_RULE_TEXT: Record<OfficePayRule, string> = {
+  FIXED_PAY: "Fixed pay set by the office",
+  ASSIGNED_HOURS: "Pay hours set by the office",
+  CLOCKED_TIME: "Clocked time (the office set no pay hours)",
+};
+
+export type PausedAmountRow = {
+  jobId: string;
+  property?: string;
+  jobName: string;
+  hours: number;
+  /** Base pay on the invoice now. */
+  baseAmount: number;
+  officePayRule?: OfficePayRule;
+  /** Set by the server only when the payee's amount differs from the office's figure. */
+  officeBaseAmount?: number;
+};
+
+/** The office's figure for a paused line: kept by the server when the payee changed it. */
+export function officeFigureOf(row: PausedAmountRow): number {
+  return typeof row.officeBaseAmount === "number" ? row.officeBaseAmount : row.baseAmount;
+}
+
+/**
+ * The problem with a typed amount, or null. The server checks the same and
+ * its refusal is what counts; this only says it before the request.
+ */
+export function pausedAmountProblem(value: string, officeFigure: number): string | null {
+  const text = value.trim();
+  if (text === "") return null;
+  const amount = Number(text);
+  if (!Number.isFinite(amount) || amount <= 0) return "Enter an amount above $0.00, or leave the job out.";
+  if (Math.round(amount * 100) > Math.round(officeFigure * 100)) return `Up to ${money(officeFigure)}, the office's figure.`;
+  return null;
+}
+
+/**
+ * The amount field on a paused job the payee added. Empty means the office's
+ * figure. The new amount is used when the field is left or Enter is pressed;
+ * the total is the server's.
+ */
+export function PausedJobAmountField({
+  row,
+  value,
+  disabled,
+  onChange,
+  onApply,
+}: {
+  row: PausedAmountRow;
+  value: string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+  onApply: () => void;
+}) {
+  const officeFigure = officeFigureOf(row);
+  const problem = pausedAmountProblem(value, officeFigure);
+  const changed = typeof row.officeBaseAmount === "number";
+  const hint =
+    problem ??
+    (changed
+      ? `Changed by you from ${money(officeFigure)}. The office sees both. Clear it to use the office's figure.`
+      : "Lower it if you did only part of the job. Empty uses the office's figure. Extras and travel are not part of it.");
+  const rule = row.officePayRule ? OFFICE_PAY_RULE_TEXT[row.officePayRule] : null;
+  return (
+    <div className="space-y-1.5 rounded-[var(--e-radius)] border border-[hsl(var(--e-border))] bg-[hsl(var(--e-surface-raised))] p-3">
+      <p className="text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
+        {rule ? `${rule} · ` : ""}office figure <span className="e-numeral">{money(officeFigure)}</span>
+        {row.officePayRule === "FIXED_PAY" ? null : ` for ${row.hours.toFixed(2)} h`}
+      </p>
+      <EField
+        label="Amount for this work ($)"
+        hint={<span className={problem ? "text-[hsl(var(--e-danger))]" : undefined}>{hint}</span>}
+      >
+        <EInput
+          type="number"
+          inputMode="decimal"
+          min="0.01"
+          step="0.01"
+          max={officeFigure.toFixed(2)}
+          placeholder={officeFigure.toFixed(2)}
+          value={value}
+          disabled={disabled}
+          aria-invalid={problem ? true : undefined}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={() => {
+            if (!problem) onApply();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !problem) {
+              event.preventDefault();
+              onApply();
+            }
+          }}
+        />
+      </EField>
+    </div>
   );
 }
 
@@ -254,6 +359,11 @@ export function PausedJobsDialog({
                     <span className="mt-0.5 block text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
                       {job.date} · paused after {recordedTimeText(job.recordedHours)}
                     </span>
+                    {job.officePayRule ? (
+                      <span className="mt-0.5 block text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">
+                        {OFFICE_PAY_RULE_TEXT[job.officePayRule]} · you can lower the amount once added
+                      </span>
+                    ) : null}
                     <span className="mt-0.5 block text-[0.75rem] text-[hsl(var(--e-muted-foreground))]">Not finished · form not sent</span>
                   </span>
                 </label>

@@ -6,8 +6,8 @@ import { db } from "@/lib/db";
 import { parseIntegrationNotes } from "@/lib/ical/options";
 import { getRecurringJobRules } from "@/lib/ops/recurring";
 import { scheduleFromRow } from "@/lib/laundry/partner-schedule";
-import { canonicalRuleValues, validateRuleValues, type SchedulingRuleValues } from "./values";
-import { loadSchedulingRuleBook, SCHEDULING_RULES_SCHEMA_VERSION, systemAuditUserId } from "./store";
+import { canonicalRuleValues, type SchedulingRuleValues } from "./values";
+import { loadSchedulingRuleBook, readValuesOfFormat, SCHEDULING_RULES_SCHEMA_VERSION, systemAuditUserId } from "./store";
 import type { RuleBook, RuleVersionRecord } from "./book";
 
 /**
@@ -192,12 +192,14 @@ export function readSchedulingRulesBackup(text: string): BackupReadResult {
   const parsed = backupSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, problems: ["This is not a scheduling rules backup file.", ...parsed.error.issues.slice(0, 5).map((issue) => `${issue.path.join(".")}: ${issue.message}`)] };
   const document = parsed.data;
-  if (document.schemaVersion !== SCHEDULING_RULES_SCHEMA_VERSION) {
-    return { ok: false, problems: [`The backup uses rules format ${document.schemaVersion}; this app reads format ${SCHEDULING_RULES_SCHEMA_VERSION}.`] };
+  // Format 1 backups (downloaded before 2026-12-23) are read by their own
+  // keys; the rules format 2 added take the values that keep their behaviour.
+  if (document.schemaVersion !== SCHEDULING_RULES_SCHEMA_VERSION && document.schemaVersion !== 1) {
+    return { ok: false, problems: [`The backup uses rules format ${document.schemaVersion}; this app reads formats 1 and ${SCHEDULING_RULES_SCHEMA_VERSION}.`] };
   }
   const { checksum, ...body } = raw as SchedulingRulesBackup;
   if (backupChecksum(body) !== checksum) return { ok: false, problems: ["The file's checksum does not match its contents: it was changed or damaged after it was downloaded."] };
-  const values = validateRuleValues(document.live.values);
+  const values = readValuesOfFormat(document.schemaVersion, document.live.values);
   if (!values.ok) return { ok: false, problems: values.problems };
   return { ok: true, backup: { values: values.values, sourceVersion: document.live.version, exportedAt: document.exportedAt, versionCount: document.versions.length, extras: document.extras } };
 }

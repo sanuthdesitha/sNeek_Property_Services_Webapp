@@ -41,7 +41,7 @@ import {
 } from "@/lib/scheduling-rules/values";
 import { RULES, RULE_BY_EDITABLE_KEY, ruleSentence } from "@/lib/scheduling-rules/registry";
 import { buildRuleBook, type RuleVersionRecord } from "@/lib/scheduling-rules/book";
-import { checksumOf, originalValuesFromSettings } from "@/lib/scheduling-rules/store";
+import { SCHEDULING_RULES_SCHEMA_VERSION, checksumOf, originalValuesFromSettings } from "@/lib/scheduling-rules/store";
 import { DEFAULT_SETTINGS, keepSchedulingRuleFields, schedulingRuleFieldsChanged } from "@/lib/settings";
 import { buildLaundrySyncDraft, computeDraftItem, laundryResolverFromBook } from "@/lib/laundry/planner";
 import { computeKeyLostDraftItem } from "@/lib/laundry/key-lost";
@@ -67,7 +67,7 @@ function versionRecord(values: SchedulingRuleValues, patch: Partial<RuleVersionR
   return {
     version: 1, kind: "ORIGINAL", values, effectiveFrom: "2000-01-01", appliesToExisting: false, reason: "Original",
     restoredFromVersion: null, createdById: null, createdAt: new Date("2026-01-01T00:00:00Z"), activatedAt: new Date("2026-01-01T00:00:00Z"),
-    checksum: checksumOf(values), schemaVersion: 1, ...patch,
+    checksum: checksumOf(values), schemaVersion: SCHEDULING_RULES_SCHEMA_VERSION, ...patch,
   };
 }
 
@@ -307,7 +307,8 @@ describe("clocks, sweeps and reminders (original rules)", () => {
     const noDue = resolveClockRuleForLog({ job: { ...job, dueTime: null }, startedAt, settings: DEFAULT_SETTINGS });
     expect(noDue.source).toBe("MAX_JOB_LENGTH");
     expect(noDue.allowedDurationMinutes).toBe(8 * 60);
-    expect(DEFAULT_SETTINGS.autoClockOut).toEqual({ enabled: true, stopAtEstimatedDuration: false, graceMinutes: 30, fallbackAtMidnight: true, maxJobLengthHours: 8, geofenceExit: true });
+    // assignedHoursMultiple (2026-12-23) starts off, so the original rules apply.
+    expect(DEFAULT_SETTINGS.autoClockOut).toEqual({ enabled: true, stopAtEstimatedDuration: false, graceMinutes: 30, fallbackAtMidnight: true, maxJobLengthHours: 8, geofenceExit: true, assignedHoursMultiple: 0 });
   });
 });
 

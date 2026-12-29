@@ -35,6 +35,12 @@ export function workStateText(work: CleanerLineWork): string {
   return work.addedByCleaner ? `${STATE_LABEL[work.state]} · cleaner added` : STATE_LABEL[work.state];
 }
 
+/** "Amount changed by the cleaner · office figure $120.00", or null when unchanged. */
+export function changedAmountText(work: CleanerLineWork): string | null {
+  if (typeof work.officeBaseAmount !== "number") return null;
+  return `Amount changed by the cleaner · office figure ${aud(work.officeBaseAmount)}`;
+}
+
 export function recordedText(minutes: number | null): string {
   if (minutes === null) return "No time recorded";
   const hours = Math.floor(minutes / 60);

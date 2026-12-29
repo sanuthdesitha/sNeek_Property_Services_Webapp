@@ -20,7 +20,7 @@ import { aud, audOr, plural, stamp } from "../../pay-records/format";
 import { HistoryList, MUTED, RailCard, SMALL } from "../../pay-records/record-parts";
 import { EButton } from "@/components/v2/ui/primitives";
 import type { CleanerInvoiceLineView } from "@/lib/cleaner/invoice-review-extras";
-import { WorkStatePill, isOpenPartLine, recordedText, workStateText } from "./unfinished-jobs";
+import { WorkStatePill, changedAmountText, isOpenPartLine, recordedText, workStateText } from "./unfinished-jobs";
 
 /** "Hold job" on a line: offered by the page only while the server would allow it. */
 export type LineHold = { busy: boolean; onHold: (line: CleanerInvoiceLineView) => void };
@@ -121,6 +121,9 @@ export function LinesCard({ review, hold }: { review: CleanerInvoiceReview; hold
                             <WorkStatePill work={line.work} />
                             <span className={cn("mt-1 block text-[0.75rem]", MUTED)}>Form {line.work.formSubmitted ? "submitted" : "not submitted"}</span>
                             <span className={cn("e-tnum block text-[0.75rem]", MUTED)}>{recordedText(line.work.recordedMinutes)}</span>
+                            {changedAmountText(line.work) ? (
+                              <span className="e-tnum mt-1 block text-[0.75rem] text-[hsl(var(--e-warning))]">{changedAmountText(line.work)}</span>
+                            ) : null}
                           </>
                         ) : (
                           <span className={MUTED}>–</span>
@@ -165,7 +168,12 @@ export function LinesCard({ review, hold }: { review: CleanerInvoiceReview; hold
                 </div>
                 {showWork && line.work ? (
                   <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-                    <span className={MUTED}>{workStateText(line.work)} · form {line.work.formSubmitted ? "submitted" : "not submitted"} · {recordedText(line.work.recordedMinutes)}</span>
+                    <span className={MUTED}>
+                      {workStateText(line.work)} · form {line.work.formSubmitted ? "submitted" : "not submitted"} · {recordedText(line.work.recordedMinutes)}
+                      {changedAmountText(line.work) ? (
+                        <span className="e-tnum block text-[hsl(var(--e-warning))]">{changedAmountText(line.work)}</span>
+                      ) : null}
+                    </span>
                     {hold && isOpenPartLine(line) ? (
                       <EButton size="sm" variant="outline" disabled={hold.busy} onClick={() => hold.onHold(line)} aria-label={`Hold job: ${line.description}`}>Hold job</EButton>
                     ) : null}
